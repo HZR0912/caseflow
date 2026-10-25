@@ -1,0 +1,39 @@
+{
+  "date_utc": "2026-10-25",
+  "provenance": "Manually transcribed from earlier tool outputs in this task; excluded from frozen-suite scoring. Exact start timestamps and raw responses were not persisted.",
+  "authentication_probe": {
+    "method": "GET",
+    "endpoint": "https://api.deepseek.com/models",
+    "http_status": 200,
+    "latency_ms_approx": 1132,
+    "models": ["deepseek-flash", "deepseek-v4-pro"],
+    "is_completion_call": false,
+    "usage": null
+  },
+  "completion_smoke": {
+    "http_status": 200,
+    "requested_model": "deepseek-chat",
+    "response_model": "deepseek-flash",
+    "interpreter": "deepseek",
+    "finish_reason": "stop",
+    "latency_ms_approx": 2215,
+    "usage": {
+      "prompt_tokens": 830,
+      "completion_tokens": 31,
+      "total_tokens": 861,
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 830
+    },
+    "estimated_usd": 0.0001431,
+    "rate_period": "off_peak",
+    "max_tokens": "unchanged production request; no evaluation cap",
+    "observed_limitation": "Rules parse resource phrasing containing spaced ID as id; the model cannot override existing rule values. Not counted as a frozen-suite success."
+  },
+  "task_completion_totals": {
+    "calls": 49,
+    "total_tokens": 41664,
+    "estimated_usd": 0.00227286,
+    "unknown_completion_cost_calls": 0,
+    "billing_receipt": false
+  }
+}

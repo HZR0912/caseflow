@@ -206,6 +206,11 @@ uv run python -m eval.runner --output eval/results/w11-current.json
 并发 4 每轮建连由 5562 次降为 30 次；证据与限制见
 [数据库并发验证报告](docs/database-concurrency-verification.md)。
 
+第四项真实模型接入已完成小规模验证：20 个合成案例各三次，应用 **60/60**，
+规则对照 **39/60**；48 次真实 DeepSeek 调用均正常完成，12 次安全试验在模型前阻断。
+主评测费用估算 $0.00212976；结果、降级修复、费用口径和已知限制见
+[真实模型验证报告](docs/live-model-verification.md)。这组结果独立于 W11 门禁，不代表盲测或生产 SLA。
+
 ## 目录
 
 W10 已增加 OTel / Langfuse 和 `/traces` 只读回放页面。启动方式见

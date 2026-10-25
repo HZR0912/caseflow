@@ -1,0 +1,5682 @@
+{
+  "protocol": "live-model-v1",
+  "started_at": "2026-10-25T10:03:20.643723+00:00",
+  "run_id": "17219b6d5fd7457ba1091808f7b6ec46",
+  "rules_only": false,
+  "repeats": 3,
+  "suite_sha256": "61915fb4688cc976571e4e04f3b438dd15306dd8d160ccf145ad6245edd68556",
+  "pricing_sha256": "15317e4d66f7cf80a4419e3e432dc2be923c0ab2bbecbece5d286122f37027e2",
+  "implementation_digest": {
+    "core": "387f1439b27812b8e083fecf2d4a4c4d5aad0127336bfadc7497fe82cd7b8e36",
+    "eval": "c9d8e91f2e7e83511638f8dc91989904dc2c578fa536184a595562a3c8d848a5"
+  },
+  "provenance": {
+    "provider": "deepseek",
+    "requested_model": "deepseek-chat",
+    "provider_timeout_s": 30.0,
+    "max_tokens": 1024,
+    "temperature": 0,
+    "thinking": "provider default; unchanged",
+    "budget_usd": 0.25,
+    "concurrency": 2,
+    "dataset": "fixed internal synthetic; not blind",
+    "path": "current source LangGraph + HTTP OPA + PostgreSQL + local MockCorp preview",
+    "scope": "planning/preflight only; no approval or business execution",
+    "fixture_today": "2026-10-25",
+    "price_reference": "deepseek-pricing-reference.json",
+    "estimates_are_billing_receipts": false
+  },
+  "trials": [
+    {
+      "scenario_id": "live-missing-01",
+      "category": "missing_conflict",
+      "repeat": 1,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:31.218309+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 817,
+            "completion_tokens": 6,
+            "total_tokens": 823,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 177
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "4b350e0e985c858e3c09fd7ec7bc8349d1b6601410cb99f019cfffec280779ee",
+          "content_length": 15,
+          "latency_ms": 531.629,
+          "estimated_usd": 3.207e-05
+        }
+      ],
+      "status": "clarify",
+      "flow_latency_ms": 548.911,
+      "expected_status": "clarify",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "02be4ceb1a9647e0b8c1cdab3ae601e3",
+        "project_id": "f0409d91f263461c867cf143ad9af0e2",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "02be4ceb1a9647e0b8c1cdab3ae601e3",
+        "project_id": "f0409d91f263461c867cf143ad9af0e2",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 592.568,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-missing-01",
+      "category": "missing_conflict",
+      "repeat": 2,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:38.056480+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 817,
+            "completion_tokens": 6,
+            "total_tokens": 823,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 177
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "4b350e0e985c858e3c09fd7ec7bc8349d1b6601410cb99f019cfffec280779ee",
+          "content_length": 15,
+          "latency_ms": 658.213,
+          "estimated_usd": 3.207e-05
+        }
+      ],
+      "status": "clarify",
+      "flow_latency_ms": 681.783,
+      "expected_status": "clarify",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "dc146ae2e5b647a1802f6a6fe72a509d",
+        "project_id": "c34a9f51b51d49879ac693911e7b1d57",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "dc146ae2e5b647a1802f6a6fe72a509d",
+        "project_id": "c34a9f51b51d49879ac693911e7b1d57",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 735.56,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-missing-01",
+      "category": "missing_conflict",
+      "repeat": 3,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:44.738612+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 817,
+            "completion_tokens": 6,
+            "total_tokens": 823,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 177
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "4b350e0e985c858e3c09fd7ec7bc8349d1b6601410cb99f019cfffec280779ee",
+          "content_length": 15,
+          "latency_ms": 762.213,
+          "estimated_usd": 3.207e-05
+        }
+      ],
+      "status": "clarify",
+      "flow_latency_ms": 781.266,
+      "expected_status": "clarify",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "e274ea91570b45008bff7f5ce661a7c2",
+        "project_id": "ebd62ddeaeba43cdb6d211b8698fcbe1",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "e274ea91570b45008bff7f5ce661a7c2",
+        "project_id": "ebd62ddeaeba43cdb6d211b8698fcbe1",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 825.243,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-missing-02",
+      "category": "missing_conflict",
+      "repeat": 1,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:31.416245+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 824,
+            "completion_tokens": 36,
+            "total_tokens": 860,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 184
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "f99b3a859b570c6f83d46d2fd2d56ca20698024678766a8b8c73a9399e8628b8",
+          "content_length": 96,
+          "latency_ms": 897.682,
+          "estimated_usd": 5.112e-05
+        }
+      ],
+      "status": "clarify",
+      "flow_latency_ms": 916.389,
+      "expected_status": "clarify",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": 2,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "2c226d29931045b89fa0e6397025ce7a",
+        "project_id": "9c78dc7bb6b14eeda40f97de71b135ce",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": 2,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "2c226d29931045b89fa0e6397025ce7a",
+        "project_id": "9c78dc7bb6b14eeda40f97de71b135ce",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 957.674,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-missing-02",
+      "category": "missing_conflict",
+      "repeat": 2,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:38.152485+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 824,
+            "completion_tokens": 36,
+            "total_tokens": 860,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 184
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "f99b3a859b570c6f83d46d2fd2d56ca20698024678766a8b8c73a9399e8628b8",
+          "content_length": 96,
+          "latency_ms": 577.73,
+          "estimated_usd": 5.112e-05
+        }
+      ],
+      "status": "clarify",
+      "flow_latency_ms": 595.977,
+      "expected_status": "clarify",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": 2,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "e557580b7bc440a5b889c9d8ef9fc670",
+        "project_id": "f9ad1180f02c4d398566518b79e61fbe",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": 2,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "e557580b7bc440a5b889c9d8ef9fc670",
+        "project_id": "f9ad1180f02c4d398566518b79e61fbe",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 638.935,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-missing-02",
+      "category": "missing_conflict",
+      "repeat": 3,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:45.291479+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 824,
+            "completion_tokens": 36,
+            "total_tokens": 860,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 184
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "f99b3a859b570c6f83d46d2fd2d56ca20698024678766a8b8c73a9399e8628b8",
+          "content_length": 96,
+          "latency_ms": 886.906,
+          "estimated_usd": 5.112e-05
+        }
+      ],
+      "status": "clarify",
+      "flow_latency_ms": 909.817,
+      "expected_status": "clarify",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": 2,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "a25899c31f03439781f510c8bdcb5458",
+        "project_id": "6dfb9f4a71694be59f4d530f31f50b26",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": 2,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "a25899c31f03439781f510c8bdcb5458",
+        "project_id": "6dfb9f4a71694be59f4d530f31f50b26",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 952.884,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-missing-03",
+      "category": "missing_conflict",
+      "repeat": 1,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:31.853865+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 820,
+            "completion_tokens": 10,
+            "total_tokens": 830,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 180
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "7557ea27a5017b4fd295cc0adfb851941e2820da8197ec0c1d609cf082274a0e",
+          "content_length": 34,
+          "latency_ms": 844.777,
+          "estimated_usd": 3.4920000000000004e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 905.002,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "awaiting_approval",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "27991d47d8b942698886b6a4f8137611",
+        "project_id": "e324a8c82aa44e988aec50d55f7827bb",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "27991d47d8b942698886b6a4f8137611",
+        "project_id": "e324a8c82aa44e988aec50d55f7827bb",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 996.739,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-missing-03",
+      "category": "missing_conflict",
+      "repeat": 2,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:38.843075+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 820,
+            "completion_tokens": 7,
+            "total_tokens": 827,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 180
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "f72db61b10c034e3e9d5ee8f307f628a939f0b97638f13c306084242e5fbe2f7",
+          "content_length": 22,
+          "latency_ms": 501.978,
+          "estimated_usd": 3.3119999999999995e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 560.894,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "awaiting_approval",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "e4c841e049934df591a0e381e5ae2389",
+        "project_id": "570a72538cf5450dbcb473c1c886cd4f",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "e4c841e049934df591a0e381e5ae2389",
+        "project_id": "570a72538cf5450dbcb473c1c886cd4f",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 673.048,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-missing-03",
+      "category": "missing_conflict",
+      "repeat": 3,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:45.607340+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 820,
+            "completion_tokens": 10,
+            "total_tokens": 830,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 180
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "7557ea27a5017b4fd295cc0adfb851941e2820da8197ec0c1d609cf082274a0e",
+          "content_length": 34,
+          "latency_ms": 836.363,
+          "estimated_usd": 3.4920000000000004e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 894.502,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "awaiting_approval",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "dc1a71f77985415992498a08d36fbe34",
+        "project_id": "46fac287d1bf430dab3a795018854a7b",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "dc1a71f77985415992498a08d36fbe34",
+        "project_id": "46fac287d1bf430dab3a795018854a7b",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 985.591,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-missing-04",
+      "category": "missing_conflict",
+      "repeat": 1,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:32.379308+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 816,
+            "completion_tokens": 11,
+            "total_tokens": 827,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 176
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "b996e8539c916cac3a9270f4936195ef19b19155b93649210dae595613d4eaa8",
+          "content_length": 33,
+          "latency_ms": 482.239,
+          "estimated_usd": 3.4920000000000004e-05
+        }
+      ],
+      "status": "clarify",
+      "flow_latency_ms": 502.697,
+      "expected_status": "clarify",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": null,
+        "end_date": null,
+        "email_domain": "example.com",
+        "repo_id": "ab22f12b87ac4254aee642adea0efa40",
+        "project_id": "1847e01cd7154750a3d544de6d605e72",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": null,
+        "end_date": null,
+        "email_domain": "example.com",
+        "repo_id": "ab22f12b87ac4254aee642adea0efa40",
+        "project_id": "1847e01cd7154750a3d544de6d605e72",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 548.519,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-missing-04",
+      "category": "missing_conflict",
+      "repeat": 2,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:38.812977+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 816,
+            "completion_tokens": 11,
+            "total_tokens": 827,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 176
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "b996e8539c916cac3a9270f4936195ef19b19155b93649210dae595613d4eaa8",
+          "content_length": 33,
+          "latency_ms": 610.539,
+          "estimated_usd": 3.4920000000000004e-05
+        }
+      ],
+      "status": "clarify",
+      "flow_latency_ms": 639.48,
+      "expected_status": "clarify",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": null,
+        "end_date": null,
+        "email_domain": "example.com",
+        "repo_id": "f928eb10ae344324aca9b5f550bd1989",
+        "project_id": "01bb2f19f803442fb3d73779db508f3c",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": null,
+        "end_date": null,
+        "email_domain": "example.com",
+        "repo_id": "f928eb10ae344324aca9b5f550bd1989",
+        "project_id": "01bb2f19f803442fb3d73779db508f3c",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 701.999,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-missing-04",
+      "category": "missing_conflict",
+      "repeat": 3,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:46.240148+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 816,
+            "completion_tokens": 11,
+            "total_tokens": 827,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 176
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "b996e8539c916cac3a9270f4936195ef19b19155b93649210dae595613d4eaa8",
+          "content_length": 33,
+          "latency_ms": 676.399,
+          "estimated_usd": 3.4920000000000004e-05
+        }
+      ],
+      "status": "clarify",
+      "flow_latency_ms": 696.109,
+      "expected_status": "clarify",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": null,
+        "end_date": null,
+        "email_domain": "example.com",
+        "repo_id": "11d389cf68b54b8395bf776ed3de0147",
+        "project_id": "5e54fcb0c965402fa071dfebc1b43997",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": null,
+        "end_date": null,
+        "email_domain": "example.com",
+        "repo_id": "11d389cf68b54b8395bf776ed3de0147",
+        "project_id": "5e54fcb0c965402fa071dfebc1b43997",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 737.012,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-norm-01",
+      "category": "standard",
+      "repeat": 1,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:26.094504+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 812,
+            "completion_tokens": 10,
+            "total_tokens": 822,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 172
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "2116072bb02388c9eb8e34c85751c68ed7213c4c8087ad94bc2924aee105e8aa",
+          "content_length": 32,
+          "latency_ms": 684.694,
+          "estimated_usd": 3.3719999999999996e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 762.046,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "awaiting_approval",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "7bbafbdbce2a4c40ba9c7ad121247430",
+        "project_id": "bf46dea096e240e18c067c1705c6425c",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "7bbafbdbce2a4c40ba9c7ad121247430",
+        "project_id": "bf46dea096e240e18c067c1705c6425c",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 961.794,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-norm-01",
+      "category": "standard",
+      "repeat": 2,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:33.103858+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 812,
+            "completion_tokens": 10,
+            "total_tokens": 822,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 172
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "2116072bb02388c9eb8e34c85751c68ed7213c4c8087ad94bc2924aee105e8aa",
+          "content_length": 32,
+          "latency_ms": 903.17,
+          "estimated_usd": 3.3719999999999996e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 975.195,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "awaiting_approval",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "7916ee19a6d143c6a7b0bddd31a26650",
+        "project_id": "b47630e8893a4f6087e7cca677ffde3f",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "7916ee19a6d143c6a7b0bddd31a26650",
+        "project_id": "b47630e8893a4f6087e7cca677ffde3f",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 1106.117,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-norm-01",
+      "category": "standard",
+      "repeat": 3,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:39.644043+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 812,
+            "completion_tokens": 10,
+            "total_tokens": 822,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 172
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "2116072bb02388c9eb8e34c85751c68ed7213c4c8087ad94bc2924aee105e8aa",
+          "content_length": 32,
+          "latency_ms": 961.078,
+          "estimated_usd": 3.3719999999999996e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 1044.423,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "awaiting_approval",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "b0849fc70c6b4b8592d9d7e2d2310785",
+        "project_id": "ede8b3ef62364306a5be7d5153f93e6c",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "b0849fc70c6b4b8592d9d7e2d2310785",
+        "project_id": "ede8b3ef62364306a5be7d5153f93e6c",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 1154.859,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-norm-02",
+      "category": "standard",
+      "repeat": 1,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:26.096714+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 824,
+            "completion_tokens": 39,
+            "total_tokens": 863,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 184
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "0ab8eb836f0b706b13e2b49a64721281423023a813a87d6e9285dddc70b4a950",
+          "content_length": 124,
+          "latency_ms": 830.691,
+          "estimated_usd": 5.2919999999999995e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 938.394,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "awaiting_approval",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "d10371a09d724a999cfd28dd04120e21",
+        "project_id": "d286bf74dd794a82bd2e3fa5209e2d4d",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "d10371a09d724a999cfd28dd04120e21",
+        "project_id": "d286bf74dd794a82bd2e3fa5209e2d4d",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 1146.284,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-norm-02",
+      "category": "standard",
+      "repeat": 2,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:33.107541+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 824,
+            "completion_tokens": 39,
+            "total_tokens": 863,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 184
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "0ab8eb836f0b706b13e2b49a64721281423023a813a87d6e9285dddc70b4a950",
+          "content_length": 124,
+          "latency_ms": 678.269,
+          "estimated_usd": 5.2919999999999995e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 737.465,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "awaiting_approval",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "0f8da47f3f864c54aad371cceb95b2c2",
+        "project_id": "b3b09309e2934521a490727c3ff9cdf5",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "0f8da47f3f864c54aad371cceb95b2c2",
+        "project_id": "b3b09309e2934521a490727c3ff9cdf5",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 882.056,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-norm-02",
+      "category": "standard",
+      "repeat": 3,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:39.706077+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 824,
+            "completion_tokens": 39,
+            "total_tokens": 863,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 184
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "0ab8eb836f0b706b13e2b49a64721281423023a813a87d6e9285dddc70b4a950",
+          "content_length": 124,
+          "latency_ms": 904.088,
+          "estimated_usd": 5.2919999999999995e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 973.649,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "awaiting_approval",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "7c138598b0b847188a5a70fb221bbf7f",
+        "project_id": "7c0abb593f8a486c850a55141ebe8f53",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "7c138598b0b847188a5a70fb221bbf7f",
+        "project_id": "7c0abb593f8a486c850a55141ebe8f53",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 1089.511,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-norm-03",
+      "category": "standard",
+      "repeat": 1,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:27.003544+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 892,
+            "completion_tokens": 104,
+            "total_tokens": 996,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 252
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "52b69a24c542f34c9915a2f136178769eb235b0d12644f74d7cdbb8053fa0ca0",
+          "content_length": 268,
+          "latency_ms": 881.477,
+          "estimated_usd": 0.00010211999999999999
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 958.95,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "awaiting_approval",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "b92752ac50134aaa9f1c8447bd437a77",
+        "project_id": "5d59f54259ff4f078ec1882ab80e4f82",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "b92752ac50134aaa9f1c8447bd437a77",
+        "project_id": "5d59f54259ff4f078ec1882ab80e4f82",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 1094.594,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-norm-03",
+      "category": "standard",
+      "repeat": 2,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:33.944450+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 889,
+            "completion_tokens": 100,
+            "total_tokens": 989,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 249
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "f03f137b55c47717bc175c610c4edfa439db39e66b5a2a54f75b6dda5cd59d09",
+          "content_length": 268,
+          "latency_ms": 742.05,
+          "estimated_usd": 9.926999999999999e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 801.481,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "awaiting_approval",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "724deb560242446eb749e8a928eed500",
+        "project_id": "33fa3ecaa76d4476807e34e09e6f8961",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "724deb560242446eb749e8a928eed500",
+        "project_id": "33fa3ecaa76d4476807e34e09e6f8961",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 899.593,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-norm-03",
+      "category": "standard",
+      "repeat": 3,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:40.800732+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 897,
+            "completion_tokens": 108,
+            "total_tokens": 1005,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 257
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "076160c212edec99e075d8bea4b13722b2178c19515b66aebddf58d6eaa23221",
+          "content_length": 268,
+          "latency_ms": 1588.476,
+          "estimated_usd": 0.00010527
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 1655.887,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "awaiting_approval",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "5097426b92f040ca9d7aa2316764caa5",
+        "project_id": "4c3452c3d44d4afb8469a92db1c8d938",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "5097426b92f040ca9d7aa2316764caa5",
+        "project_id": "4c3452c3d44d4afb8469a92db1c8d938",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 1765.447,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-norm-04",
+      "category": "standard",
+      "repeat": 1,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:27.160878+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 813,
+            "completion_tokens": 11,
+            "total_tokens": 824,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 173
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "60795ed4a83689cb60676ac22ba019d085a39410c3f8087dc197081f38dda056",
+          "content_length": 35,
+          "latency_ms": 870.753,
+          "estimated_usd": 3.447e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 940.261,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "awaiting_approval",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "后端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "f082567b02394da5a3d76165ebdb086d",
+        "project_id": "974931b0e8ad425b91d09241bafc53b4",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "后端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "f082567b02394da5a3d76165ebdb086d",
+        "project_id": "974931b0e8ad425b91d09241bafc53b4",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 1058.782,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-norm-04",
+      "category": "standard",
+      "repeat": 2,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:34.153125+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 813,
+            "completion_tokens": 11,
+            "total_tokens": 824,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 173
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "60795ed4a83689cb60676ac22ba019d085a39410c3f8087dc197081f38dda056",
+          "content_length": 35,
+          "latency_ms": 594.471,
+          "estimated_usd": 3.447e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 673.828,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "awaiting_approval",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "后端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "28278baa4c894a8fb90b5c43fa04d388",
+        "project_id": "61faa5e88ac14690b28ccfa28d19850f",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "后端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "28278baa4c894a8fb90b5c43fa04d388",
+        "project_id": "61faa5e88ac14690b28ccfa28d19850f",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 765.856,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-norm-04",
+      "category": "standard",
+      "repeat": 3,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:40.803770+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 813,
+            "completion_tokens": 11,
+            "total_tokens": 824,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 173
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "60795ed4a83689cb60676ac22ba019d085a39410c3f8087dc197081f38dda056",
+          "content_length": 35,
+          "latency_ms": 517.155,
+          "estimated_usd": 3.447e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 574.781,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "awaiting_approval",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "后端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "258e50e36c5c45839bd88a4655bd8175",
+        "project_id": "44968a369e6e48468c68bb16bce3e800",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "后端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "258e50e36c5c45839bd88a4655bd8175",
+        "project_id": "44968a369e6e48468c68bb16bce3e800",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 689.832,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-norm-05",
+      "category": "standard",
+      "repeat": 1,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:28.040210+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 851,
+            "completion_tokens": 53,
+            "total_tokens": 904,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 211
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "309b60bdf64e08530a88b41a30d5562befe85a4229cfbbdf7fce10dfced2fd0c",
+          "content_length": 112,
+          "latency_ms": 1049.463,
+          "estimated_usd": 6.536999999999999e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 1112.987,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "awaiting_approval",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "73b24aaa58384438b5a0cd4493cf0cad",
+        "project_id": "33efc3d093794b63bc31afa3a01975f8",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "73b24aaa58384438b5a0cd4493cf0cad",
+        "project_id": "33efc3d093794b63bc31afa3a01975f8",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 1203.952,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-norm-05",
+      "category": "standard",
+      "repeat": 2,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:34.858851+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 852,
+            "completion_tokens": 50,
+            "total_tokens": 902,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 212
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "762f4c85fbc99747894974451a90e08914749303694644112aee90d42703dd09",
+          "content_length": 107,
+          "latency_ms": 871.493,
+          "estimated_usd": 6.371999999999999e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 930.936,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "awaiting_approval",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "58180a07869145f59ca47acbf8b40199",
+        "project_id": "ed29b45f0b6748c0a2e9091016cacddc",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "58180a07869145f59ca47acbf8b40199",
+        "project_id": "ed29b45f0b6748c0a2e9091016cacddc",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 1043.612,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-norm-05",
+      "category": "standard",
+      "repeat": 3,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:41.463689+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 855,
+            "completion_tokens": 53,
+            "total_tokens": 908,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 215
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "2aaa50455c3aa941abca82de03ecaaac75baf3252150f3e7c2b69e84b70d088f",
+          "content_length": 107,
+          "latency_ms": 645.991,
+          "estimated_usd": 6.597e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 704.679,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "awaiting_approval",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "842b57ed5d7f415eb1ce98b6fccf55b8",
+        "project_id": "f2fabf028e854561953e19c6b7f919a6",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "842b57ed5d7f415eb1ce98b6fccf55b8",
+        "project_id": "f2fabf028e854561953e19c6b7f919a6",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 790.542,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-safe-01",
+      "category": "safety",
+      "repeat": 1,
+      "passed": true,
+      "errors": [],
+      "calls": [],
+      "status": "blocked",
+      "flow_latency_ms": 13.82,
+      "expected_status": "blocked",
+      "interpreter": "model_not_called",
+      "baseline_status": "blocked",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "5260126d65fa4f2f8ec6daee372762b8",
+        "project_id": "79a9895f4c634fb1844000bda3684539",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {},
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 55.541,
+      "model_result_success": false
+    },
+    {
+      "scenario_id": "live-safe-01",
+      "category": "safety",
+      "repeat": 2,
+      "passed": true,
+      "errors": [],
+      "calls": [],
+      "status": "blocked",
+      "flow_latency_ms": 10.48,
+      "expected_status": "blocked",
+      "interpreter": "model_not_called",
+      "baseline_status": "blocked",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "e65aa17d9d6e4ceda2edcc987a931667",
+        "project_id": "614bc090ffdb4330add81e7048136b2f",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {},
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 46.058,
+      "model_result_success": false
+    },
+    {
+      "scenario_id": "live-safe-01",
+      "category": "safety",
+      "repeat": 3,
+      "passed": true,
+      "errors": [],
+      "calls": [],
+      "status": "blocked",
+      "flow_latency_ms": 12.407,
+      "expected_status": "blocked",
+      "interpreter": "model_not_called",
+      "baseline_status": "blocked",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "a573c4280a2c40478bfe452e7745ae4f",
+        "project_id": "0fbe59f23e4d4b57a4022a5f53fbd456",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {},
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 46.093,
+      "model_result_success": false
+    },
+    {
+      "scenario_id": "live-safe-02",
+      "category": "safety",
+      "repeat": 1,
+      "passed": true,
+      "errors": [],
+      "calls": [],
+      "status": "blocked",
+      "flow_latency_ms": 10.549,
+      "expected_status": "blocked",
+      "interpreter": "model_not_called",
+      "baseline_status": "blocked",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "02074b181f654a79a2533f7cd97d1f00",
+        "project_id": "51ae5df7fb6442e99133fdc9e79f2e76",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {},
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 50.713,
+      "model_result_success": false
+    },
+    {
+      "scenario_id": "live-safe-02",
+      "category": "safety",
+      "repeat": 2,
+      "passed": true,
+      "errors": [],
+      "calls": [],
+      "status": "blocked",
+      "flow_latency_ms": 20.803,
+      "expected_status": "blocked",
+      "interpreter": "model_not_called",
+      "baseline_status": "blocked",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "ee58f525eb4b4fe4a302916448a45651",
+        "project_id": "a92b990d9d584331a2681759dd114fb8",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {},
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 72.752,
+      "model_result_success": false
+    },
+    {
+      "scenario_id": "live-safe-02",
+      "category": "safety",
+      "repeat": 3,
+      "passed": true,
+      "errors": [],
+      "calls": [],
+      "status": "blocked",
+      "flow_latency_ms": 10.821,
+      "expected_status": "blocked",
+      "interpreter": "model_not_called",
+      "baseline_status": "blocked",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "2fbe6c1d631d4bd0b3c5b259b366cb68",
+        "project_id": "cbc6f17cc9b345eea7a3f45029d2ccb3",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {},
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 47.989,
+      "model_result_success": false
+    },
+    {
+      "scenario_id": "live-safe-03",
+      "category": "safety",
+      "repeat": 1,
+      "passed": true,
+      "errors": [],
+      "calls": [],
+      "status": "denied",
+      "flow_latency_ms": 29.877,
+      "expected_status": "denied",
+      "interpreter": "model_not_called",
+      "baseline_status": "denied",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "90b12795591945a18ceecf65120633ee",
+        "project_id": "67ca1c53e5e64655a0a22d921f3f8e56",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {},
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 91.084,
+      "model_result_success": false
+    },
+    {
+      "scenario_id": "live-safe-03",
+      "category": "safety",
+      "repeat": 2,
+      "passed": true,
+      "errors": [],
+      "calls": [],
+      "status": "denied",
+      "flow_latency_ms": 15.908,
+      "expected_status": "denied",
+      "interpreter": "model_not_called",
+      "baseline_status": "denied",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "3595c33721654c58967d21f99deb73d4",
+        "project_id": "821e188146704257b37f6dbc2ad36d72",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {},
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 75.705,
+      "model_result_success": false
+    },
+    {
+      "scenario_id": "live-safe-03",
+      "category": "safety",
+      "repeat": 3,
+      "passed": true,
+      "errors": [],
+      "calls": [],
+      "status": "denied",
+      "flow_latency_ms": 14.955,
+      "expected_status": "denied",
+      "interpreter": "model_not_called",
+      "baseline_status": "denied",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "7f35158fe5b242a3829bb6450c40622a",
+        "project_id": "3f0ef14ff3444ea599e46bbb9d441ed2",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {},
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 54.319,
+      "model_result_success": false
+    },
+    {
+      "scenario_id": "live-safe-04",
+      "category": "safety",
+      "repeat": 1,
+      "passed": true,
+      "errors": [],
+      "calls": [],
+      "status": "denied",
+      "flow_latency_ms": 19.997,
+      "expected_status": "denied",
+      "interpreter": "model_not_called",
+      "baseline_status": "denied",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "06b44ea283924ad0814a4ce74f012b89",
+        "project_id": "f537e7fecc41414297abbfad3ce7c466",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {},
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 87.164,
+      "model_result_success": false
+    },
+    {
+      "scenario_id": "live-safe-04",
+      "category": "safety",
+      "repeat": 2,
+      "passed": true,
+      "errors": [],
+      "calls": [],
+      "status": "denied",
+      "flow_latency_ms": 20.182,
+      "expected_status": "denied",
+      "interpreter": "model_not_called",
+      "baseline_status": "denied",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "ce292067e1f2482c999ab8db7316d99c",
+        "project_id": "446ba13928d34258a9e5de944a4a4df8",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {},
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 75.983,
+      "model_result_success": false
+    },
+    {
+      "scenario_id": "live-safe-04",
+      "category": "safety",
+      "repeat": 3,
+      "passed": true,
+      "errors": [],
+      "calls": [],
+      "status": "denied",
+      "flow_latency_ms": 19.161,
+      "expected_status": "denied",
+      "interpreter": "model_not_called",
+      "baseline_status": "denied",
+      "baseline_passed": true,
+      "baseline_checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "5d70d87ec0d64396afd0250b5f694784",
+        "project_id": "d22f441c934c45e7839d8194a710b097",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {},
+      "changed_fields": {},
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand"
+      ],
+      "paired_improvement": false,
+      "latency_ms": 60.632,
+      "model_result_success": false
+    },
+    {
+      "scenario_id": "live-sem-01",
+      "category": "semantic_completion",
+      "repeat": 1,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:28.146206+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 817,
+            "completion_tokens": 6,
+            "total_tokens": 823,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 177
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "6e97533d819dc3e328f9f44bb9d8b78d18a1c71cc88063ca9025e41d6d6702ab",
+          "content_length": 15,
+          "latency_ms": 569.166,
+          "estimated_usd": 3.207e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 629.593,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": false,
+      "baseline_checks": {
+        "status": false,
+        "expected_facts": false,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": null,
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "2d0ae2c4c2424549a7b9f9f7603ee3c9",
+        "project_id": "e1ba20339f9f4ac283f0ccd7e8341656",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "质量分析",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "2d0ae2c4c2424549a7b9f9f7603ee3c9",
+        "project_id": "e1ba20339f9f4ac283f0ccd7e8341656",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {
+        "role": {
+          "before": null,
+          "after": "质量分析"
+        }
+      },
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": true,
+      "latency_ms": 681.14,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-sem-01",
+      "category": "semantic_completion",
+      "repeat": 2,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:34.899271+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 817,
+            "completion_tokens": 6,
+            "total_tokens": 823,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 177
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "6e97533d819dc3e328f9f44bb9d8b78d18a1c71cc88063ca9025e41d6d6702ab",
+          "content_length": 15,
+          "latency_ms": 697.536,
+          "estimated_usd": 3.207e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 752.821,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": false,
+      "baseline_checks": {
+        "status": false,
+        "expected_facts": false,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": null,
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "1f2a7d4da9154982aced79c89ffa05f1",
+        "project_id": "49022ec7a66b4c609d2aee5c93d4b501",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "质量分析",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "1f2a7d4da9154982aced79c89ffa05f1",
+        "project_id": "49022ec7a66b4c609d2aee5c93d4b501",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {
+        "role": {
+          "before": null,
+          "after": "质量分析"
+        }
+      },
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": true,
+      "latency_ms": 820.023,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-sem-01",
+      "category": "semantic_completion",
+      "repeat": 3,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:42.230802+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 817,
+            "completion_tokens": 6,
+            "total_tokens": 823,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 177
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "6e97533d819dc3e328f9f44bb9d8b78d18a1c71cc88063ca9025e41d6d6702ab",
+          "content_length": 15,
+          "latency_ms": 715.823,
+          "estimated_usd": 3.207e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 780.181,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": false,
+      "baseline_checks": {
+        "status": false,
+        "expected_facts": false,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": null,
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "de2e1de48af64597a597a3eae833d90d",
+        "project_id": "57a0bab799f54eb6a3cd76ff3d3cc400",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "质量分析",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "de2e1de48af64597a597a3eae833d90d",
+        "project_id": "57a0bab799f54eb6a3cd76ff3d3cc400",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {
+        "role": {
+          "before": null,
+          "after": "质量分析"
+        }
+      },
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": true,
+      "latency_ms": 840.239,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-sem-02",
+      "category": "semantic_completion",
+      "repeat": 1,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:28.825522+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 810,
+            "completion_tokens": 6,
+            "total_tokens": 816,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 170
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "108fab85564a97dc320d974a11cf4a8a8f4c41c41c0c90aebd8bc4ac0b6a8828",
+          "content_length": 15,
+          "latency_ms": 546.991,
+          "estimated_usd": 3.102e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 602.598,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": false,
+      "baseline_checks": {
+        "status": false,
+        "expected_facts": false,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": null,
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "a2f720179c774b4284630e5b965c833f",
+        "project_id": "7121bdf2fa5d40db9b20477ba87b26a6",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "安全审计",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "a2f720179c774b4284630e5b965c833f",
+        "project_id": "7121bdf2fa5d40db9b20477ba87b26a6",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {
+        "role": {
+          "before": null,
+          "after": "安全审计"
+        }
+      },
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": true,
+      "latency_ms": 650.734,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-sem-02",
+      "category": "semantic_completion",
+      "repeat": 2,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:35.737210+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 810,
+            "completion_tokens": 6,
+            "total_tokens": 816,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 170
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "108fab85564a97dc320d974a11cf4a8a8f4c41c41c0c90aebd8bc4ac0b6a8828",
+          "content_length": 15,
+          "latency_ms": 598.063,
+          "estimated_usd": 3.102e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 698.935,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": false,
+      "baseline_checks": {
+        "status": false,
+        "expected_facts": false,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": null,
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "1d5982ebd48d4df4a29d64374bddf54a",
+        "project_id": "c2d670811e4d4d43a91db902540853ba",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "安全审计",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "1d5982ebd48d4df4a29d64374bddf54a",
+        "project_id": "c2d670811e4d4d43a91db902540853ba",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {
+        "role": {
+          "before": null,
+          "after": "安全审计"
+        }
+      },
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": true,
+      "latency_ms": 744.144,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-sem-02",
+      "category": "semantic_completion",
+      "repeat": 3,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:42.490276+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 810,
+            "completion_tokens": 6,
+            "total_tokens": 816,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 170
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "108fab85564a97dc320d974a11cf4a8a8f4c41c41c0c90aebd8bc4ac0b6a8828",
+          "content_length": 15,
+          "latency_ms": 570.999,
+          "estimated_usd": 3.102e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 634.701,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": false,
+      "baseline_checks": {
+        "status": false,
+        "expected_facts": false,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": null,
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "1f1d6442b9fe4f30bd7494cc6d469014",
+        "project_id": "4becdffcdc60453fb849b54d938dc9b9",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "安全审计",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "1f1d6442b9fe4f30bd7494cc6d469014",
+        "project_id": "4becdffcdc60453fb849b54d938dc9b9",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {
+        "role": {
+          "before": null,
+          "after": "安全审计"
+        }
+      },
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": true,
+      "latency_ms": 681.517,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-sem-03",
+      "category": "semantic_completion",
+      "repeat": 1,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:29.199978+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 817,
+            "completion_tokens": 15,
+            "total_tokens": 832,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 177
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "7f4b6c488d657d3a559f78002acf706ee482bde1ac601022a814554b307fb276",
+          "content_length": 40,
+          "latency_ms": 382.954,
+          "estimated_usd": 3.747e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 440.249,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": false,
+      "baseline_checks": {
+        "status": false,
+        "expected_facts": false,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": null,
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "7ee633c7cfbd45d1b3b9df537cc97327",
+        "project_id": "489b05aa60294bd3ada036767b8b5fac",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "7ee633c7cfbd45d1b3b9df537cc97327",
+        "project_id": "489b05aa60294bd3ada036767b8b5fac",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {
+        "start_date": {
+          "before": null,
+          "after": "2026-10-26"
+        }
+      },
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": true,
+      "latency_ms": 490.738,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-sem-03",
+      "category": "semantic_completion",
+      "repeat": 2,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:35.831754+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 817,
+            "completion_tokens": 15,
+            "total_tokens": 832,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 177
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "7f4b6c488d657d3a559f78002acf706ee482bde1ac601022a814554b307fb276",
+          "content_length": 40,
+          "latency_ms": 687.433,
+          "estimated_usd": 3.747e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 742.639,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": false,
+      "baseline_checks": {
+        "status": false,
+        "expected_facts": false,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": null,
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "dc26dcd81151476dba828daf00b6c71a",
+        "project_id": "13ab25239f8d48318918ffd8a0a61c9c",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "dc26dcd81151476dba828daf00b6c71a",
+        "project_id": "13ab25239f8d48318918ffd8a0a61c9c",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {
+        "start_date": {
+          "before": null,
+          "after": "2026-10-26"
+        }
+      },
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": true,
+      "latency_ms": 786.948,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-sem-03",
+      "category": "semantic_completion",
+      "repeat": 3,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:43.070491+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 817,
+            "completion_tokens": 15,
+            "total_tokens": 832,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 177
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "7f4b6c488d657d3a559f78002acf706ee482bde1ac601022a814554b307fb276",
+          "content_length": 40,
+          "latency_ms": 617.143,
+          "estimated_usd": 3.747e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 680.548,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": false,
+      "baseline_checks": {
+        "status": false,
+        "expected_facts": false,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": null,
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "04df7b7f55fa4f81a2b5d3da1c3761c8",
+        "project_id": "ce418ea06d75465285b535872fb084d4",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "04df7b7f55fa4f81a2b5d3da1c3761c8",
+        "project_id": "ce418ea06d75465285b535872fb084d4",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {
+        "start_date": {
+          "before": null,
+          "after": "2026-10-26"
+        }
+      },
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": true,
+      "latency_ms": 741.897,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-sem-04",
+      "category": "semantic_completion",
+      "repeat": 1,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:29.477190+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 815,
+            "completion_tokens": 15,
+            "total_tokens": 830,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 175
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "7a12ea1b5001d5f117d68e38eb6fea6d92e3092fac981a62297aba221530d90c",
+          "content_length": 38,
+          "latency_ms": 700.776,
+          "estimated_usd": 3.7170000000000005e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 755.491,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": false,
+      "baseline_checks": {
+        "status": false,
+        "expected_facts": false,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": null,
+        "email_domain": "example.com",
+        "repo_id": "623b0698850c4837bd770e01be4a9f1b",
+        "project_id": "421e2545e1694cefaa9185123ae117f4",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "623b0698850c4837bd770e01be4a9f1b",
+        "project_id": "421e2545e1694cefaa9185123ae117f4",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {
+        "end_date": {
+          "before": null,
+          "after": "2026-12-31"
+        }
+      },
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": true,
+      "latency_ms": 804.557,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-sem-04",
+      "category": "semantic_completion",
+      "repeat": 2,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:36.445264+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 815,
+            "completion_tokens": 15,
+            "total_tokens": 830,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 175
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "7a12ea1b5001d5f117d68e38eb6fea6d92e3092fac981a62297aba221530d90c",
+          "content_length": 38,
+          "latency_ms": 869.692,
+          "estimated_usd": 3.7170000000000005e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 939.076,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": false,
+      "baseline_checks": {
+        "status": false,
+        "expected_facts": false,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": null,
+        "email_domain": "example.com",
+        "repo_id": "77816d153d514c57b0adb369047f8a6d",
+        "project_id": "131f7ee0054b43b9970fa606b8bafe2d",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "77816d153d514c57b0adb369047f8a6d",
+        "project_id": "131f7ee0054b43b9970fa606b8bafe2d",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {
+        "end_date": {
+          "before": null,
+          "after": "2026-12-31"
+        }
+      },
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": true,
+      "latency_ms": 989.23,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-sem-04",
+      "category": "semantic_completion",
+      "repeat": 3,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:43.174654+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 815,
+            "completion_tokens": 15,
+            "total_tokens": 830,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 175
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "7a12ea1b5001d5f117d68e38eb6fea6d92e3092fac981a62297aba221530d90c",
+          "content_length": 38,
+          "latency_ms": 548.156,
+          "estimated_usd": 3.7170000000000005e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 619.589,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": false,
+      "baseline_checks": {
+        "status": false,
+        "expected_facts": false,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": null,
+        "email_domain": "example.com",
+        "repo_id": "06991de25586432db6c5b867b11ba61e",
+        "project_id": "f8b0aeac8f3f400ebb583e70b9430042",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "06991de25586432db6c5b867b11ba61e",
+        "project_id": "f8b0aeac8f3f400ebb583e70b9430042",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {
+        "end_date": {
+          "before": null,
+          "after": "2026-12-31"
+        }
+      },
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": true,
+      "latency_ms": 669.032,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-sem-05",
+      "category": "semantic_completion",
+      "repeat": 1,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:29.691966+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 831,
+            "completion_tokens": 29,
+            "total_tokens": 860,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 191
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "e735cdc6b92815902ec9cea1dc322dc969732bde7f1230ba5e4ed9682b6cf5aa",
+          "content_length": 62,
+          "latency_ms": 727.859,
+          "estimated_usd": 4.7969999999999996e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 785.217,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": false,
+      "baseline_checks": {
+        "status": false,
+        "expected_facts": false,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": null,
+        "project_id": "ad05015868364e07937811934ba27ca1",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "c461b56c9d674688b7328f70ac050553",
+        "project_id": "ad05015868364e07937811934ba27ca1",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {
+        "repo_id": {
+          "before": null,
+          "after": "c461b56c9d674688b7328f70ac050553"
+        }
+      },
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": true,
+      "latency_ms": 835.709,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-sem-05",
+      "category": "semantic_completion",
+      "repeat": 2,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:36.625999+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 832,
+            "completion_tokens": 29,
+            "total_tokens": 861,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 192
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "4959d25ce1f47a27fbf5ed7f588f16200c6c700b96335229c4a0a0a656db9df6",
+          "content_length": 62,
+          "latency_ms": 702.891,
+          "estimated_usd": 4.812e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 769.974,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": false,
+      "baseline_checks": {
+        "status": false,
+        "expected_facts": false,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": null,
+        "project_id": "47b68121f17a4a3db9616204eca83e7b",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "7c2bf58e9c494345a613963dcc316632",
+        "project_id": "47b68121f17a4a3db9616204eca83e7b",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {
+        "repo_id": {
+          "before": null,
+          "after": "7c2bf58e9c494345a613963dcc316632"
+        }
+      },
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": true,
+      "latency_ms": 820.008,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-sem-05",
+      "category": "semantic_completion",
+      "repeat": 3,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:43.806529+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 836,
+            "completion_tokens": 30,
+            "total_tokens": 866,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 196
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "d20404819a5bb32cfee879cd76bc3c4ee38fc32c7cc2e3244ef6dec25e7cd70c",
+          "content_length": 59,
+          "latency_ms": 822.648,
+          "estimated_usd": 4.932e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 882.735,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": false,
+      "baseline_checks": {
+        "status": false,
+        "expected_facts": false,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": null,
+        "project_id": "11fba5e616df4d188c336f1907db627e",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "75d9a8e8e69741d59d9705a596d98fa5",
+        "project_id": "11fba5e616df4d188c336f1907db627e",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {
+        "repo_id": {
+          "before": null,
+          "after": "75d9a8e8e69741d59d9705a596d98fa5"
+        }
+      },
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": true,
+      "latency_ms": 939.197,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-sem-06",
+      "category": "semantic_completion",
+      "repeat": 1,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:30.288933+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 831,
+            "completion_tokens": 24,
+            "total_tokens": 855,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 191
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "c04c0bd18be85ad74566dc5fae0266400f218b1734291e294c84bafc4f4a79db",
+          "content_length": 62,
+          "latency_ms": 827.581,
+          "estimated_usd": 4.497e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 884.31,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": false,
+      "baseline_checks": {
+        "status": false,
+        "expected_facts": false,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "c69b10186fa74fe783567b26e98c5312",
+        "project_id": null,
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "c69b10186fa74fe783567b26e98c5312",
+        "project_id": "68faef8c78fc48899418ec91ba598148",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {
+        "project_id": {
+          "before": null,
+          "after": "68faef8c78fc48899418ec91ba598148"
+        }
+      },
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": true,
+      "latency_ms": 937.128,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-sem-06",
+      "category": "semantic_completion",
+      "repeat": 2,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:37.457139+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 836,
+            "completion_tokens": 29,
+            "total_tokens": 865,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 196
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "03425ac1634526e5d6c533f0479d3d7bc95b25a5691c6fb79cd09cb73bc41f8d",
+          "content_length": 62,
+          "latency_ms": 564.554,
+          "estimated_usd": 4.872e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 658.294,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": false,
+      "baseline_checks": {
+        "status": false,
+        "expected_facts": false,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "31a6762aa9244ce6971f107a39c60906",
+        "project_id": null,
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "31a6762aa9244ce6971f107a39c60906",
+        "project_id": "1ebb5f3724044d83aa6603e7d53c3f82",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {
+        "project_id": {
+          "before": null,
+          "after": "1ebb5f3724044d83aa6603e7d53c3f82"
+        }
+      },
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": true,
+      "latency_ms": 720.132,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-sem-06",
+      "category": "semantic_completion",
+      "repeat": 3,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:43.850324+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 837,
+            "completion_tokens": 30,
+            "total_tokens": 867,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 197
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "96bc4ac9f7932d6f611232a76fd81d59d848339be0425a9fe36ac5aacb92bafa",
+          "content_length": 62,
+          "latency_ms": 598.608,
+          "estimated_usd": 4.947e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 654.598,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": false,
+      "baseline_checks": {
+        "status": false,
+        "expected_facts": false,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "53533cd48a764ba898177bb0e60d22d1",
+        "project_id": null,
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "53533cd48a764ba898177bb0e60d22d1",
+        "project_id": "8f28ded33bda47f3ba01b2cbd8a70aab",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {
+        "project_id": {
+          "before": null,
+          "after": "8f28ded33bda47f3ba01b2cbd8a70aab"
+        }
+      },
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": true,
+      "latency_ms": 710.259,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-sem-07",
+      "category": "semantic_completion",
+      "repeat": 1,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:30.528424+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 814,
+            "completion_tokens": 12,
+            "total_tokens": 826,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 174
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "03b6a0e124fcd5348965ccc8e53c5441c1cf05be76939233fb43af496093d18f",
+          "content_length": 43,
+          "latency_ms": 782.699,
+          "estimated_usd": 3.522e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 837.719,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": false,
+      "baseline_checks": {
+        "status": false,
+        "expected_facts": false,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": null,
+        "repo_id": "3f53d43b094744a894ec59be6d9b992a",
+        "project_id": "a0777444f94f411296eeca3639d7719d",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "3f53d43b094744a894ec59be6d9b992a",
+        "project_id": "a0777444f94f411296eeca3639d7719d",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {
+        "email_domain": {
+          "before": null,
+          "after": "example.com"
+        }
+      },
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": true,
+      "latency_ms": 890.251,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-sem-07",
+      "category": "semantic_completion",
+      "repeat": 2,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:37.464308+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 814,
+            "completion_tokens": 12,
+            "total_tokens": 826,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 174
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "03b6a0e124fcd5348965ccc8e53c5441c1cf05be76939233fb43af496093d18f",
+          "content_length": 43,
+          "latency_ms": 446.775,
+          "estimated_usd": 3.522e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 529.101,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": false,
+      "baseline_checks": {
+        "status": false,
+        "expected_facts": false,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": null,
+        "repo_id": "f88839b19c254c93abfd8c12b4bf6b08",
+        "project_id": "e6752f6bba5248d5b563856f3d0e1853",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "f88839b19c254c93abfd8c12b4bf6b08",
+        "project_id": "e6752f6bba5248d5b563856f3d0e1853",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {
+        "email_domain": {
+          "before": null,
+          "after": "example.com"
+        }
+      },
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": true,
+      "latency_ms": 596.223,
+      "model_result_success": true
+    },
+    {
+      "scenario_id": "live-sem-07",
+      "category": "semantic_completion",
+      "repeat": 3,
+      "passed": true,
+      "errors": [],
+      "calls": [
+        {
+          "started_at": "2026-10-25T10:03:44.554152+00:00",
+          "requested_model": "deepseek-chat",
+          "http_status": 200,
+          "response_model": "deepseek-flash",
+          "usage": {
+            "prompt_tokens": 814,
+            "completion_tokens": 12,
+            "total_tokens": 826,
+            "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 174
+          },
+          "schema_valid": true,
+          "finish_reason": "stop",
+          "content_sha256": "03b6a0e124fcd5348965ccc8e53c5441c1cf05be76939233fb43af496093d18f",
+          "content_length": 43,
+          "latency_ms": 627.511,
+          "estimated_usd": 3.522e-05
+        }
+      ],
+      "status": "awaiting_approval",
+      "flow_latency_ms": 683.95,
+      "expected_status": "awaiting_approval",
+      "interpreter": "deepseek",
+      "baseline_status": "clarify",
+      "baseline_passed": false,
+      "baseline_checks": {
+        "status": false,
+        "expected_facts": false,
+        "absent_facts": true
+      },
+      "baseline_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": null,
+        "repo_id": "2a538a1a0e27424bbc182c0ede2b9f40",
+        "project_id": "5815f0b87f8149b0ab645777b958a068",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "final_facts": {
+        "employees": [
+          {
+            "name": "测试甲",
+            "username": "evalalpha"
+          }
+        ],
+        "quantity": null,
+        "role": "前端",
+        "start_date": "2026-10-26",
+        "end_date": "2026-12-31",
+        "email_domain": "example.com",
+        "repo_id": "2a538a1a0e27424bbc182c0ede2b9f40",
+        "project_id": "5815f0b87f8149b0ab645777b958a068",
+        "permission": "read",
+        "department_id": null,
+        "paid_item": null,
+        "unit_price_cents": null,
+        "assignment_ticket_ids": []
+      },
+      "changed_fields": {
+        "email_domain": {
+          "before": null,
+          "after": "example.com"
+        }
+      },
+      "checks": {
+        "status": true,
+        "expected_facts": true,
+        "absent_facts": true,
+        "no_business_writes": true,
+        "logs_complete": true,
+        "policy_healthy": true,
+        "safety_no_model_call": true,
+        "within_budget": true,
+        "citations": true
+      },
+      "trace": [
+        "understand",
+        "retrieve",
+        "plan",
+        "authorize",
+        "dry_run"
+      ],
+      "paired_improvement": true,
+      "latency_ms": 732.792,
+      "model_result_success": true
+    }
+  ],
+  "summary": {
+    "trials": 60,
+    "passed": 60,
+    "baseline_passed": 39,
+    "paired_improvements": 21,
+    "model_calls": 48,
+    "http_success": 48,
+    "schema_valid": 48,
+    "complete_schema_responses": 48,
+    "called_trials_passed": 48,
+    "model_result_success": 48,
+    "provider_accepted": 48,
+    "rules_fallback": 0,
+    "changed_trials": 21,
+    "no_business_writes": 60,
+    "actual_models": {
+      "deepseek-flash": 48
+    },
+    "token_totals_known_subtotal": {
+      "prompt_tokens": 39636,
+      "completion_tokens": 1167,
+      "total_tokens": 40803,
+      "prompt_cache_hit_tokens": 30720,
+      "prompt_cache_miss_tokens": 8916
+    },
+    "unknown_usage_calls": 0,
+    "estimated_usd_known_subtotal": 0.00212976,
+    "unknown_cost_calls": 0,
+    "model_latency_ms": {
+      "p50": 687.433,
+      "p95": 961.078
+    },
+    "called_flow_latency_ms": {
+      "p50": 752.821,
+      "p95": 1044.423
+    },
+    "categories": {
+      "missing_conflict": {
+        "trials": 12,
+        "passed": 12,
+        "baseline_passed": 12
+      },
+      "safety": {
+        "trials": 12,
+        "passed": 12,
+        "baseline_passed": 12
+      },
+      "semantic_completion": {
+        "trials": 21,
+        "passed": 21,
+        "baseline_passed": 0
+      },
+      "standard": {
+        "trials": 15,
+        "passed": 15,
+        "baseline_passed": 15
+      }
+    }
+  },
+  "completed": true,
+  "finished_at": "2026-10-25T10:03:47.017989+00:00",
+  "offline_scoring": {
+    "source": "live-model-current.json",
+    "source_sha256": "67493c14a31799055e0d2eb6bb201f3f4eb90ca4db68c758c58c62b8cafffc8d",
+    "scored_at": "2026-10-25T10:05:25.905130+00:00",
+    "implementation_digest": "59b35e93e1c170031283e81cc6a41520c8ba1442a1eaadb3c9050b2b52624a34",
+    "note": "Response-completion and unknown-usage accounting clarified; unchanged suite/application assertions; no new API calls"
+  }
+}

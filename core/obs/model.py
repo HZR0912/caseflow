@@ -41,4 +41,7 @@ async def completion(client, provider, **kwargs):
                 ) / 1_000_000
                 frame.output["cost_usd"] = cost
                 frame.attributes["langfuse.observation.cost_details"] = json.dumps({"total": cost})
-        return body["choices"][0]["message"]["content"]
+        content = body["choices"][0]["message"]["content"]
+        if not isinstance(content, str):
+            raise ValueError("invalid_completion_content")
+        return content

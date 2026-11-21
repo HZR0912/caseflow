@@ -26,6 +26,8 @@ from datetime import date, timedelta
 WEEKDAYS = {"一": 0, "二": 1, "三": 2, "四": 3, "五": 4, "六": 5, "日": 6, "天": 6}
 
 _ABS_DATE = re.compile(r"(?:(\d{4})\s*年)?(\d{1,2})\s*月(\d{1,2})[日号]?")
+_ISO_DATE = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
+_YEAR_END = re.compile(r"(?:(今年|明年)|([0-9]{4})年)底|年底")
 _MONTH_END = re.compile(r"(\d{1,2})\s*月底|月底")
 _REL_DAY = re.compile(
     r"(今天|明天|后天|大后天|下下周([一二三四五六日天])"
@@ -36,7 +38,7 @@ _N_MONTHS = re.compile(r"(\d{1,2}|两|三|四|五|六|七|八|九|十|半)\s*个
 
 # 日期的所有候选模式。多日期场景（"下周一到岗，权限给到 6 月底"）必须逐段扫描，
 # 只取第一个会把起止日期搞混。
-_DATE_PATTERNS = (_MONTH_END, _ABS_DATE, _REL_DAY, _N_DAYS, _N_MONTHS)
+_DATE_PATTERNS = (_ISO_DATE, _YEAR_END, _MONTH_END, _ABS_DATE, _REL_DAY, _N_DAYS, _N_MONTHS)
 
 _CN_NUM = {"两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
 
@@ -74,6 +76,16 @@ def parse_dates(text: str, *, today: date) -> list[tuple[int, int, date]]:
 
 def parse_date(text: str, *, today: date) -> date | None:
     """从一段文本里解析出最可能的日期。解析不出来返回 None，不猜。"""
+    iso = _ISO_DATE.search(text)
+    if iso:
+        try:
+            return date.fromisoformat(iso.group(0))
+        except ValueError:
+            return None
+    year_end = _YEAR_END.search(text)
+    if year_end:
+        year = int(year_end[2]) if year_end[2] else today.year + (year_end[1] == "明年")
+        return date(year, 12, 31)
     month_match = _MONTH_END.search(text)
     if month_match and "月底" in text:
         raw = month_match.group(1)

@@ -1,0 +1,735 @@
+{
+  "original": {
+    "id": "e0049413-a548-5b02-bf07-5a89a2dff841",
+    "requester": "hr",
+    "plan_hash": "5358c7e2ac4823eac94c7e5c237247e94ce20bacd4eaf5b80f18aec81d8bde80",
+    "created_at": "2026-11-03T11:27:43.654079+08:00",
+    "expires_at": "2026-11-04T11:27:43.726428+08:00",
+    "decision": null,
+    "status": "blocked",
+    "expired": false,
+    "business_changes": [
+      {
+        "step_id": "order_1",
+        "basis": "receipt",
+        "status": "succeeded",
+        "field": "quantity",
+        "label": "购买数量",
+        "before": "不存在",
+        "after": "1"
+      },
+      {
+        "step_id": "order_1",
+        "basis": "receipt",
+        "status": "succeeded",
+        "field": "total_cents",
+        "label": "应付金额",
+        "before": "不存在",
+        "after": "¥55.00（CNY）"
+      },
+      {
+        "step_id": "order_1",
+        "basis": "receipt",
+        "status": "succeeded",
+        "field": "currency",
+        "label": "币种",
+        "before": "不存在",
+        "after": "人民币（CNY）"
+      },
+      {
+        "step_id": "order_2",
+        "basis": "receipt",
+        "status": "succeeded",
+        "field": "quantity",
+        "label": "购买数量",
+        "before": "不存在",
+        "after": "2"
+      },
+      {
+        "step_id": "order_2",
+        "basis": "receipt",
+        "status": "succeeded",
+        "field": "total_cents",
+        "label": "应付金额",
+        "before": "不存在",
+        "after": "¥9998.00（CNY）"
+      },
+      {
+        "step_id": "order_2",
+        "basis": "receipt",
+        "status": "succeeded",
+        "field": "currency",
+        "label": "币种",
+        "before": "不存在",
+        "after": "人民币（CNY）"
+      },
+      {
+        "step_id": "bind_1_1",
+        "basis": "receipt",
+        "status": "succeeded",
+        "field": "active",
+        "label": "席位状态",
+        "before": "不存在",
+        "after": "有效"
+      }
+    ],
+    "business_type": "procurement",
+    "workflow_version": 2,
+    "auto_execute": true,
+    "current_gate": "finance",
+    "corrections": [
+      {
+        "id": "15557d24-843b-5027-95c8-509e629e74bd",
+        "source_id": "e0049413-a548-5b02-bf07-5a89a2dff841",
+        "source_kind": "approval",
+        "business_type": "procurement",
+        "reason": "请补充用途和使用人",
+        "fields": ["purpose", "assignee_ids"],
+        "actor": "finance",
+        "source_version": "5358c7e2ac4823eac94c7e5c237247e94ce20bacd4eaf5b80f18aec81d8bde80",
+        "result_id": null,
+        "created_at": "2026-11-03T11:28:31.710785+08:00",
+        "submitted_at": null
+      }
+    ],
+    "can_return_correction": false,
+    "snapshot": {
+      "status": "awaiting_approval",
+      "procurement": {
+        "quotes": [
+          {
+            "name": "持续集成席位",
+            "tenant": "closed-9872ced9bbb64bcb9daec1d926bca593",
+            "vendor": "MockCorp CI",
+            "item_id": "ci-seat",
+            "purpose": "mockcorp_quote_v1",
+            "renewal": "disabled",
+            "currency": "CNY",
+            "quantity": 1,
+            "quote_id": "f8b1c54675bd4cb7bcba346d858b4d71",
+            "tax_cents": 0,
+            "term_days": 365,
+            "expires_at": 1793677360,
+            "fees_cents": 0,
+            "total_cents": 5500,
+            "valid_until": "2026-11-03T11:42:40+08:00",
+            "billing_model": "fixed_term_prepaid",
+            "discount_cents": 0,
+            "subtotal_cents": 5500,
+            "available_seats": 200,
+            "catalog_version": "a6a92295ca0f1288",
+            "unit_price_cents": 5500,
+            "next_charge_cents": 0
+          },
+          {
+            "name": "沙箱环境席位",
+            "tenant": "closed-9872ced9bbb64bcb9daec1d926bca593",
+            "vendor": "MockCorp Sandbox",
+            "item_id": "sandbox-seat",
+            "purpose": "mockcorp_quote_v1",
+            "renewal": "disabled",
+            "currency": "CNY",
+            "quantity": 2,
+            "quote_id": "0b7f236d91f346a49406dfdacc92e7d2",
+            "tax_cents": 0,
+            "term_days": 365,
+            "expires_at": 1793677362,
+            "fees_cents": 0,
+            "total_cents": 999800,
+            "valid_until": "2026-11-03T11:42:42+08:00",
+            "billing_model": "fixed_term_prepaid",
+            "discount_cents": 0,
+            "subtotal_cents": 999800,
+            "available_seats": 5,
+            "catalog_version": "fe2686b2aaa1d3e2",
+            "unit_price_cents": 499900,
+            "next_charge_cents": 0
+          }
+        ],
+        "refund": null,
+        "purpose": "部分交付后补充原许可使用人",
+        "version": 1,
+        "currency": "CNY",
+        "assignments": {
+          "ci-seat": [
+            {
+              "person_id": "emp",
+              "external_id": "d09d1ff8a20745b09d553648f8ccbc67",
+              "link_version": 1,
+              "identity_user_id": "d09d1ff8a20745b09d553648f8ccbc67"
+            }
+          ],
+          "sandbox-seat": []
+        },
+        "high_amount": true,
+        "total_cents": 1005300,
+        "assignee_ids": [],
+        "requester_id": "hr",
+        "department_id": "front",
+        "source_demand": null,
+        "policy_version": "procurement-threshold@default-500000-v1",
+        "review_reasons": [],
+        "reused_licenses": [],
+        "threshold_cents": 500000,
+        "exception_reason": null,
+        "onboarding_person_ids": []
+      },
+      "business_type": "procurement",
+      "execution_plan_hash": "37041515929f26da186816cd2a527c8f96156e1a0ef01ecb4bf4507878f339dd"
+    },
+    "gates": [],
+    "candidate_ids": [],
+    "can_decide": false,
+    "waiting_reason": "procurement_purchased_unassigned_requester_finance_followup",
+    "executable": false,
+    "recovery_needed": false,
+    "execution": {
+      "steps": [
+        {
+          "key": "cf7:9bf6878c861f0d0b616be5ac5288c2d56b4b1113418550af0e4f4eeb2c95282f",
+          "events": [
+            {
+              "code": "",
+              "actor": "hr",
+              "status": "succeeded",
+              "attempt": 1,
+              "replayed": false,
+              "started_at": "2026-11-03T11:28:03.55807+08:00"
+            }
+          ],
+          "result": {
+            "id": "5df6ff57556941768592585eddcd1738"
+          },
+          "status": "succeeded",
+          "step_id": "order_1",
+          "attempts": 1,
+          "operation": "money.create_order",
+          "outcome_unknown": false
+        },
+        {
+          "key": "cf7:db61135c8e0d3d9ba26ea88f204c8e8db5d6cfeaafb2b2996c6de14840f69a7d",
+          "events": [
+            {
+              "code": "",
+              "actor": "hr",
+              "status": "succeeded",
+              "attempt": 1,
+              "replayed": false,
+              "started_at": "2026-11-03T11:28:11.226217+08:00"
+            }
+          ],
+          "result": {
+            "id": "70efbaa28d614b689ea85fdef655127f"
+          },
+          "status": "succeeded",
+          "step_id": "order_2",
+          "attempts": 1,
+          "operation": "money.create_order",
+          "outcome_unknown": false
+        },
+        {
+          "key": "cf7:531e9496067e4f5f8be889fec4f803bab22c7d34fa64f721c4e7b9f6d318009b",
+          "events": [
+            {
+              "code": "",
+              "actor": "hr",
+              "status": "succeeded",
+              "attempt": 1,
+              "replayed": false,
+              "started_at": "2026-11-03T11:28:18.496234+08:00"
+            }
+          ],
+          "result": {
+            "id": "523a542f9ecb44f28a00b6ff011da283"
+          },
+          "status": "succeeded",
+          "step_id": "bind_1_1",
+          "attempts": 1,
+          "operation": "money.bind_seat",
+          "outcome_unknown": false
+        }
+      ],
+      "status": "blocked",
+      "summary": {
+        "failed": [],
+        "manual": [],
+        "unknown": [],
+        "retained": ["order_1", "order_2", "bind_1_1"],
+        "completed": ["order_1", "order_2", "bind_1_1"],
+        "compensated": [],
+        "not_started": [],
+        "compensation_unknown": []
+      },
+      "plan_hash": "5358c7e2ac4823eac94c7e5c237247e94ce20bacd4eaf5b80f18aec81d8bde80",
+      "request_id": "e0049413-a548-5b02-bf07-5a89a2dff841",
+      "compensation_executed": false
+    },
+    "followup": {
+      "action": "approval.reconcile",
+      "candidate_ids": ["admin", "security"],
+      "status": "qualified_contacts"
+    },
+    "procurement_result": {
+      "status": "partially_delivered",
+      "owner_id": "hr",
+      "expected_seats": 3,
+      "delivered_seats": 1,
+      "retained_orders": [],
+      "retained_seats": [],
+      "orders": [
+        "5df6ff57556941768592585eddcd1738",
+        "70efbaa28d614b689ea85fdef655127f"
+      ],
+      "seat_ids": ["523a542f9ecb44f28a00b6ff011da283"],
+      "automatic_refund": false
+    },
+    "revision_scope": {
+      "available": true,
+      "parent_id": "e0049413-a548-5b02-bf07-5a89a2dff841",
+      "parent_plan_hash": "5358c7e2ac4823eac94c7e5c237247e94ce20bacd4eaf5b80f18aec81d8bde80",
+      "paid_cents": 1005300,
+      "orders": [
+        {
+          "order_id": "5df6ff57556941768592585eddcd1738",
+          "item_id": "ci-seat",
+          "total_cents": 5500,
+          "quantity": 1,
+          "receipt_key": "cf7:9bf6878c861f0d0b616be5ac5288c2d56b4b1113418550af0e4f4eeb2c95282f",
+          "source_id": "e0049413-a548-5b02-bf07-5a89a2dff841"
+        },
+        {
+          "order_id": "70efbaa28d614b689ea85fdef655127f",
+          "item_id": "sandbox-seat",
+          "total_cents": 999800,
+          "quantity": 2,
+          "receipt_key": "cf7:db61135c8e0d3d9ba26ea88f204c8e8db5d6cfeaafb2b2996c6de14840f69a7d",
+          "source_id": "e0049413-a548-5b02-bf07-5a89a2dff841"
+        }
+      ],
+      "seats": [
+        {
+          "seat_id": "523a542f9ecb44f28a00b6ff011da283",
+          "order_id": "5df6ff57556941768592585eddcd1738",
+          "identity_user_id": "d09d1ff8a20745b09d553648f8ccbc67",
+          "item_id": "ci-seat",
+          "receipt_key": "cf7:531e9496067e4f5f8be889fec4f803bab22c7d34fa64f721c4e7b9f6d318009b",
+          "source_id": "e0049413-a548-5b02-bf07-5a89a2dff841"
+        }
+      ]
+    },
+    "procurement_rule_checks": [
+      {
+        "policy_version": "procurement-threshold@default-500000-v1",
+        "threshold_cents": 500000,
+        "state": "existing_gates_retained",
+        "observed_at": "2026-11-03T11:27:44.968212+08:00"
+      }
+    ],
+    "procurement_relations": []
+  },
+  "source": "tmp/p5-browser/p7-d1bc8be7b6/verification.json",
+  "correction": {
+    "id": "15557d24-843b-5027-95c8-509e629e74bd",
+    "source_id": "e0049413-a548-5b02-bf07-5a89a2dff841",
+    "source_kind": "approval",
+    "business_type": "procurement",
+    "reason": "请补充用途和使用人",
+    "fields": ["purpose", "assignee_ids"],
+    "actor": "finance",
+    "source_version": "5358c7e2ac4823eac94c7e5c237247e94ce20bacd4eaf5b80f18aec81d8bde80",
+    "result_id": null,
+    "created_at": "2026-11-03T11:28:31.710785+08:00",
+    "submitted_at": null
+  },
+  "final": {
+    "id": "9544900d-ecbf-5dcb-aae8-1e8df23a6fac",
+    "requester": "hr",
+    "plan_hash": "eeaad075870644caf2715813d009659986cf986461a2a3ed6fc617209a187723",
+    "created_at": "2026-11-03T11:28:44.793263+08:00",
+    "expires_at": "2026-11-04T11:28:44.912389+08:00",
+    "decision": null,
+    "status": "succeeded",
+    "expired": false,
+    "business_changes": [
+      {
+        "step_id": "reuse_1_1",
+        "basis": "receipt",
+        "status": "succeeded",
+        "field": "active",
+        "label": "席位状态",
+        "before": "不存在",
+        "after": "有效"
+      },
+      {
+        "step_id": "reuse_1_2",
+        "basis": "receipt",
+        "status": "succeeded",
+        "field": "active",
+        "label": "席位状态",
+        "before": "不存在",
+        "after": "有效"
+      }
+    ],
+    "business_type": "procurement",
+    "workflow_version": 2,
+    "auto_execute": true,
+    "current_gate": null,
+    "corrections": [
+      {
+        "id": "15557d24-843b-5027-95c8-509e629e74bd",
+        "source_id": "e0049413-a548-5b02-bf07-5a89a2dff841",
+        "source_kind": "approval",
+        "business_type": "procurement",
+        "reason": "请补充用途和使用人",
+        "fields": ["purpose", "assignee_ids"],
+        "actor": "finance",
+        "source_version": "5358c7e2ac4823eac94c7e5c237247e94ce20bacd4eaf5b80f18aec81d8bde80",
+        "result_id": "9544900d-ecbf-5dcb-aae8-1e8df23a6fac",
+        "created_at": "2026-11-03T11:28:31.710785+08:00",
+        "submitted_at": "2026-11-03T11:28:44.793263+08:00"
+      }
+    ],
+    "can_return_correction": false,
+    "snapshot": {
+      "status": "awaiting_approval",
+      "procurement": {
+        "quotes": [],
+        "refund": null,
+        "purpose": "保留首项席位，只交付剩余原许可",
+        "version": 1,
+        "currency": "CNY",
+        "assignments": {
+          "sandbox-seat": [
+            {
+              "person_id": "emp",
+              "external_id": "d09d1ff8a20745b09d553648f8ccbc67",
+              "link_version": 1,
+              "identity_user_id": "d09d1ff8a20745b09d553648f8ccbc67"
+            },
+            {
+              "person_id": "peer",
+              "external_id": "52e0944b2fed41489dd64e1a420b5302",
+              "link_version": 1,
+              "identity_user_id": "52e0944b2fed41489dd64e1a420b5302"
+            }
+          ]
+        },
+        "high_amount": true,
+        "total_cents": 0,
+        "assignee_ids": [],
+        "requester_id": "hr",
+        "department_id": "front",
+        "source_demand": null,
+        "policy_version": "procurement-threshold@default-500000-v1",
+        "review_reasons": [],
+        "reused_licenses": [
+          {
+            "item_id": "sandbox-seat",
+            "order_id": "70efbaa28d614b689ea85fdef655127f",
+            "quantity": 2
+          }
+        ],
+        "source_revision": {
+          "seats": [
+            {
+              "item_id": "ci-seat",
+              "seat_id": "523a542f9ecb44f28a00b6ff011da283",
+              "order_id": "5df6ff57556941768592585eddcd1738",
+              "source_id": "e0049413-a548-5b02-bf07-5a89a2dff841",
+              "receipt_key": "cf7:531e9496067e4f5f8be889fec4f803bab22c7d34fa64f721c4e7b9f6d318009b",
+              "identity_user_id": "d09d1ff8a20745b09d553648f8ccbc67"
+            }
+          ],
+          "orders": [
+            {
+              "item_id": "ci-seat",
+              "order_id": "5df6ff57556941768592585eddcd1738",
+              "quantity": 1,
+              "source_id": "e0049413-a548-5b02-bf07-5a89a2dff841",
+              "receipt_key": "cf7:9bf6878c861f0d0b616be5ac5288c2d56b4b1113418550af0e4f4eeb2c95282f",
+              "total_cents": 5500
+            },
+            {
+              "item_id": "sandbox-seat",
+              "order_id": "70efbaa28d614b689ea85fdef655127f",
+              "quantity": 2,
+              "source_id": "e0049413-a548-5b02-bf07-5a89a2dff841",
+              "receipt_key": "cf7:db61135c8e0d3d9ba26ea88f204c8e8db5d6cfeaafb2b2996c6de14840f69a7d",
+              "total_cents": 999800
+            }
+          ],
+          "parent_id": "e0049413-a548-5b02-bf07-5a89a2dff841",
+          "paid_cents": 1005300,
+          "parent_plan_hash": "5358c7e2ac4823eac94c7e5c237247e94ce20bacd4eaf5b80f18aec81d8bde80"
+        },
+        "threshold_cents": 500000,
+        "exception_reason": null,
+        "onboarding_person_ids": []
+      },
+      "business_type": "procurement",
+      "execution_plan_hash": "9cb35dfc621600fd0ce8392ad5a871c385cf286e652c79a275e7a5f4cd4a4105"
+    },
+    "gates": [
+      {
+        "gate_id": "procurement",
+        "ordinal": 1,
+        "status": "completed",
+        "contract": {
+          "steps": {},
+          "tenant": "closed-9872ced9bbb64bcb9daec1d926bca593",
+          "gate_id": "procurement",
+          "ordinal": 1,
+          "stage_id": "procurement",
+          "plan_hash": "eeaad075870644caf2715813d009659986cf986461a2a3ed6fc617209a187723",
+          "expires_at": "2026-11-04T11:28:44.912389+08:00",
+          "request_id": "9544900d-ecbf-5dcb-aae8-1e8df23a6fac",
+          "plan_version": 2,
+          "pass_condition": "one_current_qualified_independent_approver",
+          "quote_bindings": {},
+          "candidate_scope": {
+            "amount_cents": 1005300,
+            "business_type": "procurement",
+            "department_id": "front",
+            "policy_version": "procurement-threshold@default-500000-v1",
+            "threshold_cents": 500000,
+            "exclude_requester": true,
+            "exclude_prior_approvers": true
+          },
+          "confirmation_only": true,
+          "resource_bindings": {},
+          "required_capabilities": ["team_lead.approve"]
+        },
+        "decision": {
+          "actor": "lead",
+          "reason": "页面核对用途、整单报价和独立批准链",
+          "gate_id": "procurement",
+          "decision": "approve",
+          "plan_hash": "eeaad075870644caf2715813d009659986cf986461a2a3ed6fc617209a187723",
+          "decided_at": "2026-11-03T11:28:51.897791+08:00",
+          "operation_id": "6d07b82c-f9ed-4dc0-b040-195266bdfd60",
+          "payload_hash": "82f3ce992213542bbf5efa708d1202c762529ce5b76d0d58b1b4d404ad3531a9"
+        }
+      },
+      {
+        "gate_id": "finance",
+        "ordinal": 2,
+        "status": "completed",
+        "contract": {
+          "steps": {
+            "reuse_1_1": {
+              "operation": "money.bind_seat",
+              "arguments_digest": "191e8657faa5718034ed36b1a71873f32d03c55b984a12317d860b1149c8dfd9"
+            },
+            "reuse_1_2": {
+              "operation": "money.bind_seat",
+              "arguments_digest": "64f2c0f94d2e3e0a85f08045aa5f0a4db1bbd60878da8a9a05122fbad9a5cf53"
+            }
+          },
+          "tenant": "closed-9872ced9bbb64bcb9daec1d926bca593",
+          "gate_id": "finance",
+          "ordinal": 2,
+          "stage_id": "finance",
+          "plan_hash": "eeaad075870644caf2715813d009659986cf986461a2a3ed6fc617209a187723",
+          "expires_at": "2026-11-04T11:28:44.912389+08:00",
+          "request_id": "9544900d-ecbf-5dcb-aae8-1e8df23a6fac",
+          "plan_version": 2,
+          "pass_condition": "one_current_qualified_independent_approver",
+          "quote_bindings": {},
+          "candidate_scope": {
+            "amount_cents": 1005300,
+            "business_type": "procurement",
+            "department_id": "front",
+            "policy_version": "procurement-threshold@default-500000-v1",
+            "threshold_cents": 500000,
+            "exclude_requester": true,
+            "exclude_prior_approvers": true
+          },
+          "confirmation_only": false,
+          "resource_bindings": {},
+          "required_capabilities": ["finance.approve"]
+        },
+        "decision": {
+          "actor": "finance",
+          "reason": "页面核对用途、整单报价和独立批准链",
+          "gate_id": "finance",
+          "decision": "approve",
+          "plan_hash": "eeaad075870644caf2715813d009659986cf986461a2a3ed6fc617209a187723",
+          "decided_at": "2026-11-03T11:29:05.617922+08:00",
+          "operation_id": "8d53e03d-4de5-43e3-9b54-d3fcdd3448d3",
+          "payload_hash": "70ab711840c817ad4ba3f0dbe87cf2eb2312e77ea46303d5bf661ba8bba6ab96"
+        }
+      }
+    ],
+    "candidate_ids": [],
+    "can_decide": false,
+    "waiting_reason": "succeeded",
+    "executable": false,
+    "recovery_needed": false,
+    "execution": {
+      "steps": [
+        {
+          "key": "cf7:2dde75c486df5e782bfe879d0e971b66af78fe213fdc0d22cca47d4694298e21",
+          "events": [
+            {
+              "code": "",
+              "actor": "hr",
+              "status": "succeeded",
+              "attempt": 1,
+              "replayed": false,
+              "started_at": "2026-11-03T11:29:09.923209+08:00"
+            }
+          ],
+          "result": {
+            "id": "d6185e796c134a769db67f7c55e4ab93"
+          },
+          "status": "succeeded",
+          "step_id": "reuse_1_1",
+          "attempts": 1,
+          "operation": "money.bind_seat",
+          "outcome_unknown": false
+        },
+        {
+          "key": "cf7:10da18bea71ff48412d42d8afac415ff3f711975e0a0878780ed46d36ee45fa5",
+          "events": [
+            {
+              "code": "",
+              "actor": "hr",
+              "status": "succeeded",
+              "attempt": 1,
+              "replayed": false,
+              "started_at": "2026-11-03T11:29:17.772058+08:00"
+            }
+          ],
+          "result": {
+            "id": "2de91787c2194aa481817bd0f70ba33b"
+          },
+          "status": "succeeded",
+          "step_id": "reuse_1_2",
+          "attempts": 1,
+          "operation": "money.bind_seat",
+          "outcome_unknown": false
+        }
+      ],
+      "status": "succeeded",
+      "summary": {
+        "failed": [],
+        "manual": [],
+        "unknown": [],
+        "retained": ["reuse_1_1", "reuse_1_2"],
+        "completed": ["reuse_1_1", "reuse_1_2"],
+        "compensated": [],
+        "not_started": [],
+        "compensation_unknown": []
+      },
+      "plan_hash": "eeaad075870644caf2715813d009659986cf986461a2a3ed6fc617209a187723",
+      "request_id": "9544900d-ecbf-5dcb-aae8-1e8df23a6fac",
+      "compensation_executed": false
+    },
+    "procurement_result": {
+      "status": "delivered",
+      "owner_id": "hr",
+      "expected_seats": 3,
+      "delivered_seats": 3,
+      "retained_orders": [
+        {
+          "item_id": "ci-seat",
+          "order_id": "5df6ff57556941768592585eddcd1738",
+          "quantity": 1,
+          "source_id": "e0049413-a548-5b02-bf07-5a89a2dff841",
+          "receipt_key": "cf7:9bf6878c861f0d0b616be5ac5288c2d56b4b1113418550af0e4f4eeb2c95282f",
+          "total_cents": 5500
+        },
+        {
+          "item_id": "sandbox-seat",
+          "order_id": "70efbaa28d614b689ea85fdef655127f",
+          "quantity": 2,
+          "source_id": "e0049413-a548-5b02-bf07-5a89a2dff841",
+          "receipt_key": "cf7:db61135c8e0d3d9ba26ea88f204c8e8db5d6cfeaafb2b2996c6de14840f69a7d",
+          "total_cents": 999800
+        }
+      ],
+      "retained_seats": [
+        {
+          "item_id": "ci-seat",
+          "seat_id": "523a542f9ecb44f28a00b6ff011da283",
+          "order_id": "5df6ff57556941768592585eddcd1738",
+          "source_id": "e0049413-a548-5b02-bf07-5a89a2dff841",
+          "receipt_key": "cf7:531e9496067e4f5f8be889fec4f803bab22c7d34fa64f721c4e7b9f6d318009b",
+          "identity_user_id": "d09d1ff8a20745b09d553648f8ccbc67"
+        }
+      ],
+      "orders": [],
+      "seat_ids": [
+        "d6185e796c134a769db67f7c55e4ab93",
+        "2de91787c2194aa481817bd0f70ba33b"
+      ],
+      "automatic_refund": false
+    },
+    "revision_scope": {
+      "available": true,
+      "parent_id": "9544900d-ecbf-5dcb-aae8-1e8df23a6fac",
+      "parent_plan_hash": "eeaad075870644caf2715813d009659986cf986461a2a3ed6fc617209a187723",
+      "paid_cents": 1005300,
+      "orders": [
+        {
+          "order_id": "5df6ff57556941768592585eddcd1738",
+          "item_id": "ci-seat",
+          "total_cents": 5500,
+          "quantity": 1,
+          "receipt_key": "cf7:9bf6878c861f0d0b616be5ac5288c2d56b4b1113418550af0e4f4eeb2c95282f",
+          "source_id": "e0049413-a548-5b02-bf07-5a89a2dff841"
+        },
+        {
+          "order_id": "70efbaa28d614b689ea85fdef655127f",
+          "item_id": "sandbox-seat",
+          "total_cents": 999800,
+          "quantity": 2,
+          "receipt_key": "cf7:db61135c8e0d3d9ba26ea88f204c8e8db5d6cfeaafb2b2996c6de14840f69a7d",
+          "source_id": "e0049413-a548-5b02-bf07-5a89a2dff841"
+        }
+      ],
+      "seats": [
+        {
+          "seat_id": "2de91787c2194aa481817bd0f70ba33b",
+          "order_id": "70efbaa28d614b689ea85fdef655127f",
+          "identity_user_id": "52e0944b2fed41489dd64e1a420b5302",
+          "item_id": "sandbox-seat",
+          "receipt_key": "cf7:10da18bea71ff48412d42d8afac415ff3f711975e0a0878780ed46d36ee45fa5",
+          "source_id": "9544900d-ecbf-5dcb-aae8-1e8df23a6fac"
+        },
+        {
+          "seat_id": "523a542f9ecb44f28a00b6ff011da283",
+          "order_id": "5df6ff57556941768592585eddcd1738",
+          "identity_user_id": "d09d1ff8a20745b09d553648f8ccbc67",
+          "item_id": "ci-seat",
+          "receipt_key": "cf7:531e9496067e4f5f8be889fec4f803bab22c7d34fa64f721c4e7b9f6d318009b",
+          "source_id": "e0049413-a548-5b02-bf07-5a89a2dff841"
+        },
+        {
+          "seat_id": "d6185e796c134a769db67f7c55e4ab93",
+          "order_id": "70efbaa28d614b689ea85fdef655127f",
+          "identity_user_id": "d09d1ff8a20745b09d553648f8ccbc67",
+          "item_id": "sandbox-seat",
+          "receipt_key": "cf7:2dde75c486df5e782bfe879d0e971b66af78fe213fdc0d22cca47d4694298e21",
+          "source_id": "9544900d-ecbf-5dcb-aae8-1e8df23a6fac"
+        }
+      ]
+    },
+    "procurement_rule_checks": [
+      {
+        "policy_version": "procurement-threshold@default-500000-v1",
+        "threshold_cents": 500000,
+        "state": "existing_gates_retained",
+        "observed_at": "2026-11-03T11:28:47.899785+08:00"
+      }
+    ],
+    "procurement_relations": [
+      {
+        "id": "e0049413-a548-5b02-bf07-5a89a2dff841",
+        "status": "blocked",
+        "kind": "revision",
+        "direction": "parent"
+      }
+    ]
+  }
+}

@@ -23,7 +23,7 @@ header {
   display: flex;
   align-items: center;
   gap: 12px;
-  color: #008878;
+  color: #1f5fe0;
   font-size: 27px;
   font-weight: 800;
 }
@@ -38,8 +38,8 @@ header {
 .stage {
   margin-left: auto;
   font-size: 12px;
-  background: #e8f3ef;
-  color: #11735f;
+  background: #e6ebf5;
+  color: #1b53c9;
   padding: 5px 10px;
   border-radius: 6px;
 }
@@ -72,13 +72,13 @@ p {
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 2px;
-  color: #16816b;
+  color: #1e59da;
   margin: 0;
 }
 .shield {
   font-size: 12px;
-  color: #12654e;
-  background: #e3f2e9;
+  color: #1a4ebe;
+  background: #e1e7f4;
   padding: 12px 15px;
   border-radius: 8px;
   white-space: nowrap;
@@ -121,7 +121,7 @@ textarea {
 input:focus,
 select:focus,
 textarea:focus {
-  outline: 2px solid #85cebb;
+  outline: 2px solid #7094e3;
   outline-offset: 1px;
 }
 .background-status,
@@ -130,7 +130,7 @@ textarea:focus {
   padding: 16px;
   border: 1px solid #cbd7dd;
   border-radius: 8px;
-  background: #f7faf9;
+  background: #f6f8fb;
 }
 .reconciliation label,
 .reconciliation select {
@@ -141,7 +141,7 @@ textarea:focus {
 button {
   border: 1px solid transparent;
   border-radius: 7px;
-  background: #087d68;
+  background: #1f5fe0;
   color: white;
   font: inherit;
   font-size: 13px;
@@ -229,8 +229,8 @@ aside {
   gap: 10px;
 }
 .request-item.active {
-  background: #f0f8f5;
-  border-color: #5aaf98;
+  background: #eff2f9;
+  border-color: #3b6ace;
 }
 .request-item strong {
   font-size: 14px;
@@ -286,7 +286,7 @@ aside {
 }
 .impact strong {
   font-size: 24px;
-  color: #087d68;
+  color: #1f5fe0;
 }
 .impact span {
   margin: 0 12px;
@@ -368,7 +368,7 @@ pre {
 blockquote {
   font-size: 13px;
   line-height: 1.8;
-  border-left: 3px solid #82bda8;
+  border-left: 3px solid #6a8cd5;
   padding-left: 16px;
   margin: 12px 0;
 }
@@ -390,7 +390,7 @@ label {
 }
 .message {
   padding: 14px;
-  background: #e3f3eb;
+  background: #e1e8f5;
   border-radius: 7px;
   font-size: 14px;
 }

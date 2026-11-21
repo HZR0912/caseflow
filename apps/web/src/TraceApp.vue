@@ -44,13 +44,41 @@ const items = ref<Trace[]>([]),
   playing = ref(false);
 const selected = computed(() => detail.value?.frames[index.value]);
 let timer: ReturnType<typeof setInterval> | undefined;
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 let generation = 0;
+function scheduleRefresh(version: number) {
+  clearTimeout(refreshTimer);
+  if (version !== generation || !token.value) return;
+  refreshTimer = setTimeout(async () => {
+    const id = detail.value?.trace_id;
+    try {
+      const result = await read(id ? "/" + id : "");
+      if (version !== generation) return;
+      if (id) {
+        const span = selected.value?.span_id;
+        detail.value = result;
+        index.value = Math.max(
+          0,
+          result.frames.findIndex((frame: Frame) => frame.span_id === span),
+        );
+      } else items.value = result.items;
+      error.value = "";
+    } catch (e) {
+      if (version !== generation) return;
+      pause();
+      error.value = (e as Error).message;
+      if (!detail.value && !items.value.length) return;
+    }
+    scheduleRefresh(version);
+  }, 5000);
+}
 function pause() {
   clearInterval(timer);
   playing.value = false;
 }
 function reset() {
   generation++;
+  clearTimeout(refreshTimer);
   pause();
   detail.value = null;
   items.value = [];
@@ -64,11 +92,26 @@ function logout() {
   busy.value = false;
 }
 async function read(path: string) {
+  const current = generation;
+  const requestToken = token.value;
   const response = await fetch("/v1/traces" + path, {
-    headers: { Authorization: "Bearer " + token.value },
+    headers: { Authorization: "Bearer " + requestToken },
     cache: "no-store",
   });
-  if (!response.ok)
+  if (current !== generation || requestToken !== token.value)
+    throw new Error("会话已变化");
+  if (!response.ok) {
+    const failure = await response.json().catch(() => ({}));
+    if ([401, 403, 404].includes(response.status)) {
+      pause();
+      detail.value = null;
+      items.value = [];
+      index.value = 0;
+      if (response.status === 401 || failure.detail === "subject_inactive") {
+        token.value = "";
+        credential.value = "";
+      }
+    }
     throw new Error(
       response.status === 401
         ? "凭据无效，请重新连接"
@@ -78,6 +121,7 @@ async function read(path: string) {
             ? "记录不存在或不属于当前身份"
             : "记录暂时不可用，请稍后重试",
     );
+  }
   return response.json();
 }
 async function connect() {
@@ -91,6 +135,7 @@ async function connect() {
     if (version === generation) {
       items.value = result.items;
       if (!result.enabled) error.value = "追踪采集未开启；已有记录仍可查看";
+      scheduleRefresh(version);
     }
   } catch (e) {
     if (version === generation) error.value = (e as Error).message;
@@ -100,6 +145,7 @@ async function connect() {
 }
 async function open(id: string) {
   pause();
+  clearTimeout(refreshTimer);
   const version = ++generation;
   busy.value = true;
   error.value = "";
@@ -109,6 +155,7 @@ async function open(id: string) {
     if (version === generation) {
       detail.value = result;
       index.value = 0;
+      scheduleRefresh(version);
     }
   } catch (e) {
     if (version === generation) error.value = (e as Error).message;
@@ -241,9 +288,7 @@ onBeforeUnmount(logout);
           </div>
           <p v-if="detail.metrics.unfinished_count" class="trace-warning">
             存在
-            {{
-              detail.metrics.unfinished_count
-            }}
+            {{ detail.metrics.unfinished_count }}
             条未结束记录：可能仍在执行，也可能发生过进程中断；请结合业务结果判断。
           </p>
           <p v-if="detail.truncated" class="trace-warning">
@@ -326,13 +371,13 @@ onBeforeUnmount(logout);
   text-align: left;
   width: 100%;
   margin: 12px 0;
-  background: #f6f9f9;
+  background: #f6f7f9;
   color: #173042;
   border: 1px solid #dce4e8;
 }
 .trace-item[aria-pressed="true"] {
-  border-color: #16816b;
-  background: #ecf7f2;
+  border-color: #1e59da;
+  background: #ebeff8;
 }
 .trace-item small,
 .trace-item code {
@@ -348,7 +393,7 @@ onBeforeUnmount(logout);
   margin: 22px 0;
 }
 .trace-metrics div {
-  background: #f3f7f6;
+  background: #f2f4f8;
   border-radius: 8px;
   padding: 14px;
 }
@@ -398,8 +443,8 @@ onBeforeUnmount(logout);
   overflow-wrap: anywhere;
 }
 .trace-timeline .current {
-  border-color: #16816b;
-  background: #ecf7f2;
+  border-color: #1e59da;
+  background: #ebeff8;
 }
 .trace-timeline small {
   display: block;

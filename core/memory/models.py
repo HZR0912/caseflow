@@ -76,6 +76,7 @@ class OwnedSystem(StrictModel):
     kind: Literal["repo_id", "project_id", "email_domain"]
     resource_id: str = Field(min_length=1, max_length=100)
     owner_id: Identifier
+    is_default: bool = True
 
 
 class OrganizationWrite(StrictModel):
@@ -108,7 +109,7 @@ class OrganizationWrite(StrictModel):
                         raise ValueError("cyclic_organization")
                     path.add(current)
                     current = getattr(items[current], field)
-        leads, systems = set(), set()
+        leads, systems, instances = set(), set(), set()
         for dept in self.departments:
             safe_text(dept.name)
         for member in self.members:
@@ -121,14 +122,25 @@ class OrganizationWrite(StrictModel):
                     raise ValueError("ambiguous_department_lead")
                 leads.add(member.department_id)
         for system in self.systems:
+            instance = (system.department_id, system.kind, system.resource_id)
+            if instance in instances:
+                raise ValueError("ambiguous_system_default")
+            instances.add(instance)
             if system.department_id not in departments or system.owner_id not in members:
                 raise ValueError("unknown_system_owner_or_department")
             if not members[system.owner_id].active or not departments[system.department_id].active:
                 raise ValueError("inactive_system_owner_or_department")
-            key = (system.department_id, system.kind)
+            key = (
+                system.department_id,
+                system.kind,
+                None if system.is_default else system.resource_id,
+            )
             if key in systems:
                 raise ValueError("ambiguous_system_default")
             systems.add(key)
-            safe_text(system.resource_id)
+            # Machine resource IDs can legitimately contain phone-like digit sequences.
+            # Keep injection scanning and the field schema; do not classify IDs as prose PII.
+            if RuleInjectionDetector().check(normalize(system.resource_id)).blocked:
+                raise ValueError("unsafe_memory_content")
             OnboardingFacts.model_validate({system.kind: system.resource_id})
         return self

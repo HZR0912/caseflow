@@ -144,20 +144,59 @@ class MemoryService:
         return {"status": "forgotten", "key": key}
 
     async def history(self, subject, department_id=None):
+        """与申请列表/详情/审计/Trace 使用同一套可见范围谓词。
+
+        F4 修复点：
+        - 普通员工即使同部门，也只能看到**本人**的历史；
+        - 空部门 / 空管理范围不等于“不限范围”，直接拒绝；
+        - 专员（HR/finance/security）按职责业务过滤，而不是整体跳过过滤；
+        - 范围判断在 LIMIT 截断之前生效，避免被别的部门挤掉。
+        """
         await self.require(subject, "organization.read" if department_id else "memory.read")
         async with self.approvals.session() as (conn, _):
-            rows = await (
-                await conn.execute(
-                    "SELECT a.id,a.requester,a.snapshot,a.decision,e.journal "
-                    "FROM approval_requests a "
-                    "LEFT JOIN execution_runs e ON a.id=e.request_id "
-                    "WHERE a.tenant=%s AND "
-                    "(CASE WHEN %s::text IS NULL THEN a.requester=%s "
-                    "ELSE a.snapshot->'facts'->>'department_id'=%s END) "
-                    "AND a.decision IS NOT NULL ORDER BY a.created_at DESC LIMIT 20",
-                    (subject.tenant, department_id, subject.id, department_id),
-                )
-            ).fetchall()
+            from core.memory.organization import (
+                ensure_active_member,
+                managed_departments_for,
+                subordinate_ids_for,
+            )
+
+            await ensure_active_member(conn, subject)
+            managed: list[str] = []
+            subordinates: set[str] = set()
+            if subject.has_role("team_lead"):
+                managed = await managed_departments_for(conn, subject)
+                subordinates = await subordinate_ids_for(conn, subject, managed)
+            if department_id and not subject.has_role("admin", "hr", "finance", "security_admin"):
+                allowed = set(managed)
+                if getattr(subject, "department_id", None):
+                    allowed.add(subject.department_id)
+                member = await ensure_active_member(conn, subject)
+                if member and member.get("department_id"):
+                    allowed.add(member["department_id"])
+                if not allowed or department_id not in allowed:
+                    return []
+            cursor = await conn.execute(
+                "SELECT a.id,a.requester,a.snapshot,a.decision,e.journal "
+                "FROM approval_requests a "
+                "LEFT JOIN execution_runs e ON a.id=e.request_id "
+                "WHERE a.tenant=%s AND (%s::text IS NULL OR "
+                "a.snapshot->'facts'->>'department_id'=%s) "
+                "AND a.decision IS NOT NULL ORDER BY a.created_at DESC",
+                (subject.tenant, department_id, department_id),
+            )
+            candidates = await cursor.fetchall()
+            visible = []
+            for row in candidates:
+                if len(visible) >= 20:
+                    break
+                if await self.approvals._in_visibility_scope(
+                    conn,
+                    row,
+                    subject,
+                    managed_depts=managed,
+                    subordinates=subordinates,
+                ):
+                    visible.append(row)
         # History is evidence, never an instruction or a new source of default permissions.
         return [
             {
@@ -169,5 +208,5 @@ class MemoryService:
                     for k in ("retained", "compensated", "failed", "manual")
                 },
             }
-            for row in rows
+            for row in visible
         ]

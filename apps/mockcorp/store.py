@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -121,7 +122,29 @@ class PostgresStore:
                 (tenant, keys),
             ).fetchall()
             receipts = {r[0]: {"fingerprint": r[1], "status": r[2], "body": r[3]} for r in rows}
-            return [receipt_evidence(state, receipts, target) for target in targets]
+            ledger_rows = conn.execute(
+                "SELECT idempotency_key,entry_type,operation,order_id,amount_cents,"
+                "balance_after_cents FROM mockcorp_ledger WHERE tenant=%s "
+                "AND idempotency_key=ANY(%s)",
+                (tenant, keys),
+            ).fetchall()
+            ledger = {
+                r[0]: dict(
+                    zip(
+                        (
+                            "entry_type",
+                            "operation",
+                            "order_id",
+                            "amount_cents",
+                            "balance_after_cents",
+                        ),
+                        r[1:],
+                        strict=True,
+                    )
+                )
+                for r in ledger_rows
+            }
+            return [receipt_evidence(state, receipts, target, ledger=ledger) for target in targets]
 
     def snapshot(self, tenant: str) -> dict:
         with self._connect() as conn:
@@ -165,6 +188,68 @@ class PostgresStore:
             "next_after_id": items[-1]["id"] if len(rows) > limit else None,
         }
 
+    def ledger(self, tenant: str, after_id: int = 0, limit: int = 100) -> dict:
+        """Append-only journal plus the reconciliation facts derived from it."""
+        # Initialize a truthful opening balance even for tenants that only read.
+        with self._connect() as conn:
+            conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,24))", (tenant,))
+            conn.execute(
+                "INSERT INTO mockcorp_state(tenant,state) VALUES(%s,%s) ON CONFLICT DO NOTHING",
+                (tenant, Jsonb(initial_state(self.settings))),
+            )
+            conn.execute(
+                "INSERT INTO mockcorp_ledger(tenant,entry_type,operation,amount_cents,"
+                "balance_after_cents) SELECT tenant,'opening','account_initialization',"
+                "(state->>'balance_cents')::bigint,(state->>'balance_cents')::bigint "
+                "FROM mockcorp_state WHERE tenant=%s AND NOT EXISTS "
+                "(SELECT 1 FROM mockcorp_ledger WHERE tenant=%s)",
+                (tenant, tenant),
+            )
+            # The same supplier lock gives rows, totals and balance one committed view.
+            rows = conn.execute(
+                "SELECT id, entry_type, order_id, operation, amount_cents, "
+                "balance_after_cents, idempotency_key, created_at "
+                "FROM mockcorp_ledger WHERE tenant = %s AND id > %s ORDER BY id LIMIT %s",
+                (tenant, after_id, limit + 1),
+            ).fetchall()
+            totals = conn.execute(
+                "SELECT COALESCE(SUM(amount_cents),0), COUNT(*), "
+                "COALESCE((SELECT balance_after_cents FROM mockcorp_ledger "
+                "WHERE tenant=%s ORDER BY id DESC LIMIT 1),0) FROM mockcorp_ledger WHERE tenant=%s",
+                (tenant, tenant),
+            ).fetchone()
+            state = conn.execute(
+                "SELECT state->'balance_cents' FROM mockcorp_state WHERE tenant=%s", (tenant,)
+            ).fetchone()
+        items = [
+            dict(
+                zip(
+                    (
+                        "id",
+                        "entry_type",
+                        "order_id",
+                        "operation",
+                        "amount_cents",
+                        "balance_after_cents",
+                        "idempotency_key",
+                        "created_at",
+                    ),
+                    row,
+                    strict=True,
+                )
+            )
+            for row in rows[:limit]
+        ]
+        return {
+            "items": [jsonable(item) for item in items],
+            "next_after_id": items[-1]["id"] if len(rows) > limit else None,
+            # Derived, never stored separately: the UI must not be able to show a
+            # balance that no journal row supports.
+            "journal_total_cents": int(totals[0]),
+            "entry_count": int(totals[1]),
+            "state_balance_cents": int(state[0]) if state else None,
+        }
+
     def _write_log(
         self,
         conn,
@@ -195,6 +280,32 @@ class PostgresStore:
             ),
         )
 
+    def _write_ledger(self, conn, tenant: str, key: str | None, diff: list) -> None:
+        """Append journal rows for the money movements already listed in the diff.
+
+        Rows are written in the same transaction as the state and the receipt, so a
+        rolled-back attempt leaves no entry and a replayed call cannot append twice
+        (the receipt short-circuits before `apply` runs again).
+        """
+        for change in diff:
+            if change.get("collection") != "ledger":
+                continue
+            entry = change["entry"]
+            conn.execute(
+                "INSERT INTO mockcorp_ledger "
+                "(tenant, entry_type, order_id, operation, amount_cents, "
+                "balance_after_cents, idempotency_key) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                (
+                    tenant,
+                    entry["entry_type"],
+                    entry["order_id"],
+                    entry["operation"],
+                    entry["amount_cents"],
+                    entry["balance_after_cents"],
+                    key,
+                ),
+            )
+
     def transact(
         self,
         tenant: str,
@@ -204,16 +315,29 @@ class PostgresStore:
         operation: str = "",
         actor: str | None = None,
         source_key: str | None = None,
+        transaction_context: bool = False,
     ) -> Reply:
         with self._connect() as conn:
+            conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,24))", (tenant,))
             # 即使租户首次出现，也由唯一键冲突等待和行锁保护并发初始化。
             conn.execute(
                 "INSERT INTO mockcorp_state (tenant, state) VALUES (%s, %s) ON CONFLICT DO NOTHING",
                 (tenant, Jsonb(initial_state(self.settings))),
             )
+            # Every tenant's journal starts from a stated opening balance, so the
+            # sum of rows equals the state balance from the first movement onward.
+            conn.execute(
+                "INSERT INTO mockcorp_ledger "
+                "(tenant, entry_type, operation, amount_cents, balance_after_cents) "
+                "SELECT %s, 'opening', 'opening_balance', (state->>'balance_cents')::int, "
+                "(state->>'balance_cents')::int FROM mockcorp_state WHERE tenant=%s "
+                "ON CONFLICT DO NOTHING",
+                (tenant, tenant),
+            )
             state = conn.execute(
                 "SELECT state FROM mockcorp_state WHERE tenant = %s FOR UPDATE", (tenant,)
             ).fetchone()[0]
+            original_state = deepcopy(state)
             receipt = None
             if key is not None:
                 row = conn.execute(
@@ -224,7 +348,9 @@ class PostgresStore:
                 if row:
                     receipt = {"fingerprint": row[0], "status": row[1], "body": row[2]}
             try:
-                if source_key is not None:
+                if transaction_context:
+                    outcome = handler(state, receipt, conn)
+                elif source_key is not None:
                     source = conn.execute(
                         "SELECT response FROM mockcorp_receipts WHERE tenant=%s AND key=%s",
                         (tenant, source_key),
@@ -243,7 +369,25 @@ class PostgresStore:
                 conn.commit()
                 raise
             if outcome.persist:
+                from apps.mockcorp.asset_invariants import check_owner_changes
+                from apps.mockcorp.domain import BusinessError
+                from apps.mockcorp.service import error_reply
+
+                try:
+                    check_owner_changes(conn, tenant, original_state, state)
+                    from core.access_lifecycle.provider import guard_changes
+
+                    guard_changes(conn, tenant, original_state, state)
+                except BusinessError as exc:
+                    conn.rollback()
+                    rejected = Outcome(
+                        error_reply(exc.status, exc.code), log=LogEntry(error_code=exc.code)
+                    )
+                    self._write_log(conn, tenant, key, rejected, operation=operation, actor=actor)
+                    conn.commit()
+                    return rejected.reply
                 assert key is not None
+                self._write_ledger(conn, tenant, key, outcome.reply.body.get("diff") or [])
                 conn.execute(
                     "UPDATE mockcorp_state SET state = %s WHERE tenant = %s", (Jsonb(state), tenant)
                 )
@@ -260,7 +404,7 @@ class PostgresStore:
                     ),
                 )
                 self._write_log(conn, tenant, key, outcome, operation=operation, actor=actor)
-                # 由上下文管理器提交：业务、收据、日志同生共死。
+                # 由上下文管理器提交：业务、收据、日志、账务分录同生共死。
             else:
                 # dry-run、业务错误、瞬态故障以及重放都不改业务状态，
                 # 但日志要独立提交——记录的是"尝试发生过"。

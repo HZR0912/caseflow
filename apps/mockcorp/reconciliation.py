@@ -57,18 +57,23 @@ class ReceiptEvidence(StrictModel):
         return self
 
 
-def receipt_evidence(state, receipts, target):
+def receipt_evidence(state, receipts, target, *, ledger=None):
     """Only hashes and status leave the supplier; raw before-images can contain PII."""
     source = receipts.get(target.key)
     undo = receipts.get(compensation_key(target.key))
 
-    def valid(receipt, operation):
+    def valid(receipt, operation, key):
         return bool(
             receipt
             and 200 <= receipt["status"] < 300
             and receipt["body"].get("operation") == operation
             and receipt["body"].get("dry_run") is False
             and isinstance(receipt["body"].get("diff"), list)
+            and all(
+                isinstance(change.get("entry"), dict) and change["entry"] == (ledger or {}).get(key)
+                for change in receipt["body"]["diff"]
+                if change.get("collection") == "ledger"
+            )
         )
 
     forward = (
@@ -76,14 +81,15 @@ def receipt_evidence(state, receipts, target):
         if source is None
         else (
             "committed"
-            if valid(source, target.operation) and source["fingerprint"] == target.fingerprint
+            if valid(source, target.operation, target.key)
+            and source["fingerprint"] == target.fingerprint
             else "invalid"
         )
     )
     expected = hashlib.sha256(json.dumps([target.key, target.operation]).encode()).hexdigest()
     compensated = (
         forward == "committed"
-        and valid(undo, "saga.compensate")
+        and valid(undo, "saga.compensate", compensation_key(target.key))
         and undo["fingerprint"] == expected
     )
     compensation = "missing" if undo is None else "committed" if compensated else "invalid"
@@ -95,6 +101,10 @@ def receipt_evidence(state, receipts, target):
             # Shared account balance legitimately changes for unrelated orders. Order and
             # refund rows prove this refund; comparing the global balance would be spurious.
             if change["collection"] == "balance":
+                continue
+            if change["collection"] == "ledger":
+                # Already matched against the append-only row by receipt key.
+                observed.append(["ledger", change["entry"]])
                 continue
             current = state.get(change["collection"], {}).get(change["id"])
             observed.append([change["collection"], change["id"], current])
@@ -122,7 +132,9 @@ def receipt_evidence(state, receipts, target):
 def evidence(body: EvidenceQuery, subject: SubjectDep, request: Request):
     # The caller-facing API also authorizes approval.reconcile/resolve through OPA.
     # Supplier access uses the same server-authenticated identity, never a tenant body field.
-    if subject.role != "admin":
+    if not subject.has_role("admin") and not (
+        subject.has_role("security_admin") and "provider.inspect_tenant" in subject.capabilities
+    ):
         raise HTTPException(403, "reconciliation_policy_denied")
     store = request.app.state.mockcorp.store
     return {

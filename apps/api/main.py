@@ -15,6 +15,7 @@ from contextlib import asynccontextmanager
 from datetime import date
 from typing import Annotated
 
+import httpx
 from core.db.pools import approval_pool
 from core.graph.approval_service import ApprovalError, ApprovalService
 from core.graph.onboarding import PlanningRequest
@@ -25,20 +26,33 @@ from core.jobs.service import BackgroundJobs
 from core.memory.recall import RecallInterpreter
 from core.obs.runtime import Runtime
 from core.policy.opa_client import PolicyClient, PolicyQuery, PolicyResource, PolicySubject
+from core.tools.grant import CallAuthorizer
 from core.tools.payload import PlanCipher
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+from apps.api.access_lifecycle import router as lifecycle_router
 from apps.api.approvals import WEB_DIST
 from apps.api.approvals import router as approval_router
+from apps.api.assets import router as asset_router
+from apps.api.assistant import router as assistant_router
+from apps.api.assistant import routing_router as assistant_routing_router
 from apps.api.auth import SubjectDep
+from apps.api.evals import router as eval_router
 from apps.api.memory import MemoryDep
 from apps.api.memory import router as memory_router
+from apps.api.onboarding import router as onboarding_router
+from apps.api.personnel import router as personnel_router
+from apps.api.policies import router as policy_router
+from apps.api.procurement import router as procurement_router
+from apps.api.procurement_inquiries import router as procurement_inquiry_router
+from apps.api.procurement_workspace_drafts import router as procurement_workspace_router
 from apps.api.reconciliation import router as reconciliation_router
 from apps.api.settings import Settings, get_settings
 from apps.api.traces import router as trace_router
+from apps.api.workspace import router as workspace_router
 
 
 @asynccontextmanager
@@ -55,15 +69,46 @@ async def lifespan(app: FastAPI):
         if settings.execution_encryption_key.get_secret_value()
         else None,
         pool=pool,
+        approvers_provider=_approver_candidates,
+        settings_provider=get_settings,
     )
-    app.state.background_jobs = BackgroundJobs(app.state.approvals, Settings)
+    app.state.approvals.background_jobs = app.state.background_jobs = BackgroundJobs(
+        app.state.approvals,
+        Settings,
+        authorizer=CallAuthorizer(settings.provider_grant_secret.get_secret_value()),
+        service_identity=settings.provider_service_identity.get_secret_value() or None,
+    )
     try:
         await pool.open()
-        yield
+        async with httpx.AsyncClient(follow_redirects=False, trust_env=False) as supplier_client:
+            app.state.supplier_client = supplier_client
+            yield
     finally:
+        app.state.supplier_client = None
         await pool.close()
         await app.state.policy.aclose()
         await app.state.observability.close()
+
+
+def _approver_candidates():
+    """可信审批人候选：来自服务端凭证配置，用于 pending_assignment 判定。
+
+    只暴露判定需要的最小字段（id/roles/capabilities/额度/在职），不返回访问码。
+    """
+    return [
+        {
+            "id": identity.user_id,
+            "tenant": identity.tenant,
+            "role": identity.role,
+            "roles": list(identity.roles),
+            "department_id": identity.department_id,
+            "managed_departments": list(identity.managed_departments),
+            "capabilities": list(identity.capabilities),
+            "approval_limit_cents": identity.approval_limit_cents,
+            "active": identity.active,
+        }
+        for identity in get_settings().auth_credentials
+    ]
 
 
 app = FastAPI(
@@ -76,6 +121,18 @@ app.include_router(approval_router)
 app.include_router(memory_router)
 app.include_router(trace_router)
 app.include_router(reconciliation_router)
+app.include_router(policy_router)
+app.include_router(eval_router)
+app.include_router(asset_router)
+app.include_router(lifecycle_router)
+app.include_router(onboarding_router)
+app.include_router(personnel_router)
+app.include_router(procurement_router)
+app.include_router(procurement_inquiry_router)
+app.include_router(procurement_workspace_router)
+app.include_router(workspace_router)
+app.include_router(assistant_router)
+app.include_router(assistant_routing_router)
 app.mount(
     "/approval-assets",
     StaticFiles(directory=WEB_DIST, check_dir=False),
@@ -97,7 +154,16 @@ PolicyDep = Annotated[PolicyClient, Depends(get_policy_client)]
 
 def get_preview_client(request: Request) -> HttpPreviewClient:
     # 转发已经验证过的调用者 Bearer；不接受请求体里的 tenant 或另一份工具凭据。
-    return HttpPreviewClient(get_settings().mockcorp_url, request.headers["authorization"])
+    settings = get_settings()
+    if settings.mockcorp_transport == "mcp_stdio":
+        from core.tools.mcp_gateway import preview_client
+
+        return preview_client(settings, request.headers["authorization"])
+    return HttpPreviewClient(
+        settings.mockcorp_url,
+        request.headers["authorization"],
+        getattr(request.app.state, "supplier_client", None),
+    )
 
 
 PreviewDep = Annotated[HttpPreviewClient, Depends(get_preview_client)]
@@ -123,10 +189,66 @@ class ActionRequest(BaseModel):
         )
 
 
+async def _check_readiness(request: Request) -> tuple[int, dict[str, str]]:
+    import logging
+
+    import psycopg
+
+    from apps.api.auth import _classify_directory_error
+
+    settings = get_settings()
+    base = {"service": "caseflow-api", "env": settings.env}
+    approvals = getattr(request.app.state, "approvals", None)
+    if approvals is None:
+        return status.HTTP_503_SERVICE_UNAVAILABLE, {
+            "status": "unavailable",
+            **base,
+            "database": "unavailable",
+            "directory": "unavailable",
+            "reason": "approvals_not_initialized",
+        }
+    database_status = "unavailable"
+    try:
+        async with approvals.connection() as conn:
+            await (await conn.execute("SELECT 1")).fetchone()
+            database_status = "ok"
+            await (await conn.execute("SELECT 1 FROM org_members LIMIT 1")).fetchone()
+    except psycopg.Error as exc:
+        category = _classify_directory_error(exc)
+        logging.getLogger("caseflow.health").warning(
+            "readiness_check_failed category=%s cause=%s sqlstate=%s",
+            category,
+            type(exc).__name__,
+            getattr(exc, "sqlstate", None),
+        )
+        return status.HTTP_503_SERVICE_UNAVAILABLE, {
+            "status": "unavailable",
+            **base,
+            "database": database_status,
+            "directory": "unavailable",
+            "reason": category,
+        }
+    return status.HTTP_200_OK, {
+        "status": "ok",
+        **base,
+        "database": "ok",
+        "directory": "ok",
+    }
+
+
 @app.get("/healthz", tags=["ops"])
-async def healthz() -> dict[str, str]:
+async def healthz(request: Request, check_dependencies: bool = False):
+    if check_dependencies:
+        code, body = await _check_readiness(request)
+        return JSONResponse(status_code=code, content=body)
     settings = get_settings()
     return {"status": "ok", "service": "caseflow-api", "env": settings.env}
+
+
+@app.get("/readyz", tags=["ops"])
+async def readyz(request: Request):
+    code, body = await _check_readiness(request)
+    return JSONResponse(status_code=code, content=body)
 
 
 @app.post("/v1/policy/check", tags=["policy"])
@@ -192,14 +314,87 @@ async def plans_preview(
     memory: MemoryDep,
 ) -> dict:
     """W5：追问或生成 DAG 并预演，成功也只返回 awaiting_approval，不执行写操作。"""
+    from core.tools.preview_auth import PreviewAuthority
+
+    authority = PreviewAuthority(
+        memory.approvals, get_settings().provider_grant_secret.get_secret_value()
+    )
+    from core.access_lifecycle.personnel import route_intake
+    from core.graph.onboarding_p5 import resolve_request
+
+    intake = await route_intake(memory.approvals, subject, req)
+    if intake is not None:
+        return intake
+
+    from core.procurement.narrative_intake import route_intake as route_procurement
+
+    intake = await route_procurement(memory.approvals, subject, req)
+    if intake is not None:
+        return intake
+
+    from core.graph.onboarding_continuation import prepare_plan
+
+    correction_id = request.headers.get("Correction-Id")
+    resolved, onboarding_context = await resolve_request(
+        memory.approvals, subject, req, correction_id=correction_id
+    )
+    captured = []
+    continuation_metadata = {}
     graph = build_planning_graph(
-        req,
+        resolved,
         subject,
         policy,
         preview,
         interpreter=RecallInterpreter(
             FallbackInterpreter(get_settings().planning_providers), memory, subject
         ),
+        execution_sink=captured.append,
+        request_validator=lambda facts: memory.approvals.validate_request_facts(subject, facts),
+        plan_transform=lambda plan: prepare_plan(
+            memory.approvals,
+            subject,
+            plan,
+            onboarding_context,
+            request=req,
+            settings=get_settings(),
+            metadata=continuation_metadata,
+        ),
+        preview_authorizer=(
+            (
+                lambda plan, facts: authority.issue(
+                    subject, plan, facts, onboarding_correction_id=correction_id
+                )
+            )
+            if isinstance(preview, HttpPreviewClient)
+            else None
+        ),
     )
     async with request.app.state.observability.operation(subject, "planning.preview"):
-        return await graph.ainvoke({"trace": []})
+        result = await graph.ainvoke({"trace": []})
+        if result.get("status") == "awaiting_approval":
+            from core.graph.approval_service import digest
+
+            if onboarding_context:
+                result["onboarding_p5"] = onboarding_context
+            if continuation_metadata:
+                result.update(continuation_metadata)
+            elif req.procurement and captured:
+                from core.procurement.onboarding import attach
+
+                result, captured[0] = await attach(
+                    memory.approvals,
+                    get_settings(),
+                    subject,
+                    req,
+                    onboarding_context,
+                    result,
+                    captured[0],
+                )
+            result["confirmation_digest"] = digest(result["plan"])
+            if captured and memory.approvals.cipher is not None:
+                from core.graph.stages import issue_confirmation
+
+                result["auto_confirmation"] = issue_confirmation(
+                    memory.approvals, req, subject, captured[0], result
+                )
+        return result

@@ -26,6 +26,19 @@ EXCEPTIONS = {
 }
 
 
+def needs_reconciliation(journal):
+    if not journal:
+        return False
+    if journal["status"] in EXCEPTIONS:
+        return True
+    # Stage stop preserves step facts but replaces the aggregate execution status.
+    # Read those facts; never rewrite the journal to make manual handling reachable.
+    return journal["status"] in {"blocked", "cancelled", "expired", "rejected"} and any(
+        step.get("key") or step.get("attempts") or step.get("outcome_unknown")
+        for step in journal.get("steps", [])
+    )
+
+
 class ResolutionDecision(StrictModel):
     evidence_id: UUID
     journal_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
@@ -88,7 +101,7 @@ class ReconciliationService:
     def require_exception(journal):
         if journal and journal["status"] in ACTIVE:
             raise ApprovalError(409, "reconciliation_execution_active")
-        if not journal or journal["status"] not in EXCEPTIONS:
+        if not needs_reconciliation(journal):
             raise ApprovalError(409, "reconciliation_not_required")
 
     async def view(self, conn, request_id, journal):
@@ -114,7 +127,7 @@ class ReconciliationService:
             "status": "closed"
             if resolution
             else "open"
-            if journal and journal["status"] in EXCEPTIONS
+            if needs_reconciliation(journal)
             else "not_required",
             "latest_evidence": evidence,
             "resolution": resolution,

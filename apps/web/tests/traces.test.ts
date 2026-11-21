@@ -89,10 +89,77 @@ it("does not restore data when a pending response arrives after logout", async (
 it("reports authorization failure without exposing server response bodies", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => ({ ok: false, status: 403 })),
+    vi.fn(
+      async () =>
+        new Response(JSON.stringify({ detail: "sensitive-policy-detail" }), {
+          status: 403,
+        }),
+    ),
   );
   const w = mount(TraceApp);
   await connect(w);
   expect(w.find("[role=alert]").text()).toContain("没有查看权限");
+  expect(w.text()).not.toContain("sensitive-policy-detail");
   w.unmount();
+});
+
+it("revalidates an idle replay and clears revoked data without continuing polling", async () => {
+  vi.useFakeTimers();
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ enabled: true, items: [trace] })),
+    )
+    .mockResolvedValueOnce(new Response(JSON.stringify(detail)))
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: "subject_inactive" }), {
+        status: 403,
+      }),
+    );
+  vi.stubGlobal("fetch", fetch);
+  const w = mount(TraceApp);
+  await connect(w);
+  await w.find(".trace-item").trigger("click");
+  await flushPromises();
+  expect(w.text()).toContain(trace.trace_id);
+  await vi.advanceTimersByTimeAsync(5000);
+  await flushPromises();
+  expect(w.find(".trace-layout").exists()).toBe(false);
+  expect(w.text()).not.toContain(trace.trace_id);
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  w.unmount();
+});
+
+it("does not let an old authorization refresh replace the next identity", async () => {
+  vi.useFakeTimers();
+  let finish!: (value: Response) => void;
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ enabled: true, items: [trace] })),
+    )
+    .mockResolvedValueOnce(new Response(JSON.stringify(detail)))
+    .mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    )
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ enabled: true, items: [] })),
+    );
+  vi.stubGlobal("fetch", fetch);
+  const w = mount(TraceApp);
+  await connect(w);
+  await w.find(".trace-item").trigger("click");
+  await flushPromises();
+  await vi.advanceTimersByTimeAsync(5000);
+  await connect(w);
+  finish(new Response(JSON.stringify(detail)));
+  await flushPromises();
+  expect(w.text()).not.toContain(trace.trace_id);
+  expect(w.find(".trace-frame").exists()).toBe(false);
+  w.unmount();
+  expect(vi.getTimerCount()).toBe(0);
 });

@@ -17,10 +17,22 @@ class MemoryStore:
         self.states = {}
         self.receipts = {}
         self.logs = {}
+        self.ledgers = {}
         self.lock = Lock()
 
     def health(self):
         pass
+
+    def ledger(self, tenant, after_id=0, limit=100):
+        rows = [r for r in self.ledgers.get(tenant, []) if r["id"] > after_id]
+        state = self.states.get(tenant, initial_state(self.settings))
+        return {
+            "items": deepcopy(rows[:limit]),
+            "next_after_id": rows[limit - 1]["id"] if len(rows) > limit else None,
+            "journal_total_cents": sum(r["amount_cents"] for r in self.ledgers.get(tenant, [])),
+            "entry_count": len(self.ledgers.get(tenant, [])),
+            "state_balance_cents": state["balance_cents"],
+        }
 
     def snapshot(self, tenant):
         return deepcopy(self.states.get(tenant, initial_state(self.settings)))
@@ -58,6 +70,23 @@ class MemoryStore:
                     "status": outcome.reply.status,
                     "body": deepcopy(outcome.reply.body),
                 }
+                diff = outcome.reply.body.get("diff") or []
+                for change in diff:
+                    if isinstance(change, dict) and change.get("collection") == "ledger":
+                        entry = change["entry"]
+                        rows = self.ledgers.setdefault(tenant, [])
+                        rows.append(
+                            {
+                                "id": len(rows) + 1,
+                                "entry_type": entry["entry_type"],
+                                "order_id": entry["order_id"],
+                                "operation": entry["operation"],
+                                "amount_cents": entry["amount_cents"],
+                                "balance_after_cents": entry["balance_after_cents"],
+                                "idempotency_key": key,
+                                "created_at": None,
+                            }
+                        )
             self._record(tenant, key, outcome, operation, actor)
             return outcome.reply
 

@@ -9,9 +9,11 @@ from datetime import UTC, datetime, timedelta
 from cryptography.fernet import InvalidToken
 
 from core.graph.approval_service import ApprovalError
+from core.memory.organization import ensure_active_member
 from core.policy.opa_client import PolicySubject
 from core.tools.execution import ExecutionService
 from core.tools.gateway import HttpToolGateway
+from core.tools.grant import CallAuthorizer
 
 ACTIVE = {"queued", "running", "waiting"}
 CONTINUABLE = {"running", "retry_waiting", "compensating", "compensation_waiting"}
@@ -29,17 +31,70 @@ PUBLIC_FIELDS = (
 )
 
 
+class DeferredGateway:
+    """延迟到真正发生远程调用时才要求服务身份/授权配置。
+
+    审批被拒绝、已人工结案、无需继续等路径在 `prepare()` 阶段就会返回，
+    不应因为“没配供应方服务身份”反而变成 503 掩盖真实业务结论。
+    """
+
+    def __init__(self, build):
+        self._build = build
+        self._gateway = None
+        self._binding = None
+
+    def bind(self, grant, plan, journal):
+        self._binding = (grant, plan, journal)
+        if self._gateway is not None and hasattr(self._gateway, "bind"):
+            self._gateway.bind(grant, plan, journal)
+
+    def _target(self):
+        if self._gateway is None:
+            self._gateway = self._build()
+            if self._binding and hasattr(self._gateway, "bind"):
+                self._gateway.bind(*self._binding)
+        return self._gateway
+
+    async def call(self, step, arguments, key, *, dry_run=False):
+        if dry_run:
+            return await self._target().call(step, arguments, key, dry_run=True)
+        return await self._target().call(step, arguments, key)
+
+    async def compensate(self, operation, source_key, key):
+        return await self._target().compensate(operation, source_key, key)
+
+    async def receipt(self, step, key):
+        return await self._target().receipt(step, key)
+
+
 class BackgroundJobs:
     def __init__(
-        self, approvals, settings_provider, *, gateway_factory=None, retry=None, runtime=None
+        self,
+        approvals,
+        settings_provider,
+        *,
+        gateway_factory=None,
+        retry=None,
+        runtime=None,
+        authorizer=None,
+        service_identity=None,
+        provider_client=None,
     ):
         self.approvals = approvals
+        # Stage execution and procurement pre-flight receive the same worker
+        # wiring, including the restricted supplier identity and client.
+        # Keeping this back-reference here also covers embedded/test apps that
+        # construct BackgroundJobs without the API lifespan helper.
+        self.approvals.background_jobs = self
         self.settings_provider = settings_provider
-        self.gateway_factory = gateway_factory or (
-            lambda settings, authorization: HttpToolGateway(settings.mockcorp_url, authorization)
-        )
+        # None 表示走生产默认网关（受限服务身份 + 逐调用授权）；测试可注入替身网关。
+        self.gateway_factory = gateway_factory
         self.retry = retry
         self.runtime = runtime
+        # 供应方只接受专用受限服务身份 + 逐调用授权；个人 Bearer 只用于审计来源。
+        self.authorizer = authorizer
+        self.service_identity = service_identity
+        self.provider_client = provider_client
 
     def subject_for(self, authorization):
         scheme, _, token = authorization.partition(" ")
@@ -48,8 +103,18 @@ class BackgroundJobs:
         digest = hashlib.sha256(token.encode()).hexdigest()
         for identity in self.settings_provider().auth_credentials:
             if secrets.compare_digest(digest, identity.token_sha256):
+                if not identity.active:
+                    raise ApprovalError(403, "background_credentials_revoked")
                 return PolicySubject(
-                    id=identity.user_id, role=identity.role, tenant=identity.tenant
+                    id=identity.user_id,
+                    role=identity.role,
+                    tenant=identity.tenant,
+                    roles=tuple(identity.roles),
+                    department_id=identity.department_id,
+                    managed_departments=tuple(identity.managed_departments),
+                    capabilities=tuple(identity.capabilities),
+                    approval_limit_cents=identity.approval_limit_cents,
+                    active=identity.active,
                 )
         raise ApprovalError(401, "background_credentials_revoked")
 
@@ -91,6 +156,113 @@ class BackgroundJobs:
         except (InvalidToken, ValueError, KeyError, TypeError) as exc:
             raise ApprovalError(403, "background_credential_invalid") from exc
 
+    def service_bearer(self) -> str:
+        """供应方只认专用服务身份；个人 Bearer 不再直接传递给供应方。"""
+        identity = (
+            self.service_identity
+            or self.settings_provider().provider_service_identity.get_secret_value()
+        )
+        if not identity:
+            raise ApprovalError(503, "background_service_identity_not_configured")
+        service = self.subject_for("Bearer " + identity)
+        if service.role != "system_executor":
+            raise ApprovalError(403, "provider_service_identity_invalid")
+        return "Bearer " + identity
+
+    def _executor_for_row(
+        self, authorization, subject, conn, request_id, *, approved_by=None, expires_at=None
+    ):
+        return self._executor_for_session(
+            subject,
+            authorization,
+            expires_at,
+            request_id=request_id,
+            approved_by=approved_by,
+            guard_identity=True,
+        )
+
+    def _executor_for_session(
+        self,
+        subject,
+        authorization,
+        expires_at,
+        *,
+        request_id=None,
+        approved_by=None,
+        guard_identity=True,
+        mcp_required=False,
+    ):
+        """构造使用受限服务身份 + 逐调用授权的执行器。
+
+        - 供应方 Bearer 是专用服务身份（`service_bearer()`），不是申请人/审批人本人；
+        - 个人授权只作为审计来源（`approved_by`），不会被提权成 admin；
+        - `step_guard` 在每次远程调用前重查目录在职状态与批准人有效性。
+
+        测试或特殊部署可以注入 `gateway_factory`；此时会包装它而不是另造一个网关，
+        但仍要求它最终使用受限服务身份。
+        """
+        settings = self.settings_provider()
+
+        def build():
+            if self.gateway_factory is not None:
+                # 测试/特殊部署注入的网关：由注入方负责其身份语义，不再叠加服务身份。
+                return self.gateway_factory(settings, authorization)
+            if settings.mockcorp_transport == "mcp_stdio" or mcp_required:
+                from core.tools.mcp_gateway import McpToolGateway
+
+                return McpToolGateway(
+                    settings,
+                    self.service_bearer(),
+                    settings_provider=self.settings_provider,
+                    authorizer=self.authorizer
+                    or CallAuthorizer(settings.provider_grant_secret.get_secret_value()),
+                    tenant=subject.tenant,
+                    request_id=request_id,
+                    approved_by=approved_by or subject.id,
+                )
+            return HttpToolGateway(
+                settings.mockcorp_url,
+                self.service_bearer(),
+                self.provider_client,
+                authorizer=self.authorizer
+                or CallAuthorizer(settings.provider_grant_secret.get_secret_value()),
+                tenant=subject.tenant,
+                request_id=request_id,
+                approved_by=approved_by or subject.id,
+            )
+
+        gateway = DeferredGateway(build)
+        return ExecutionService(
+            self.approvals,
+            gateway,
+            self.retry,
+            # Worker 与手动执行均逐步复核当前身份；OPA 故障作为可退避故障。
+            identity_guard=self._execution_guard(
+                authorization, subject, expires_at, guard_identity
+            ),
+            abort_on_policy_outage=True,
+            authorization_expires_at=expires_at,
+        )
+
+    def _execution_guard(self, authorization, subject, expires_at, guard_identity: bool):
+        """逐步执行前的身份守卫。
+
+        - 手动执行（`execute()`）：完整校验凭据仍存在、未撤权、未过期；
+        - 后台续跑（`run()`）：使用原到期时间，逐步校验当前凭据与身份。
+        """
+
+        def guard():
+            if expires_at is not None:
+                self._guard_expiry(subject, expires_at)
+            if guard_identity:
+                self.guard(authorization, subject, expires_at)
+
+        return guard
+
+    def _guard_expiry(self, subject, expires_at):
+        if datetime.now(UTC) >= expires_at:
+            raise ApprovalError(403, "background_authorization_expired")
+
     async def execute(self, request_id, subject, authorization):
         """Record fresh consent under the same lock before the first external effect."""
         async with self.approvals.session(request_id) as (conn, graph):
@@ -99,37 +271,67 @@ class BackgroundJobs:
                 hours=settings.background_authorization_hours
             )
             self.guard(authorization, subject, expires_at)
-            gateway = self.gateway_factory(settings, authorization)
-            executor = ExecutionService(
-                self.approvals,
-                gateway,
-                self.retry,
-                identity_guard=lambda: self.guard(authorization, subject, expires_at),
+            await ensure_active_member(conn, subject)
+            row = await self.approvals.row(conn, request_id, subject)
+            if row.get("workflow_version") == 2:
+                raise ApprovalError(409, "stage_workflow_runs_automatically")
+            executor = self._executor_for_session(
+                subject,
+                authorization,
+                expires_at,
+                request_id=request_id,
             )
-            prepared = await executor.prepare(conn, graph, request_id, subject)
-            row, plan, journal = prepared
-            # Existing terminal/manual results never gain a new runnable background job.
-            if not executor.can_continue(plan, journal):
-                await self.finish(conn, request_id, journal)
-                return journal
-            credential = self.seal(authorization, subject, row, expires_at)
-            await conn.execute(
-                "INSERT INTO background_jobs(request_id,tenant,actor,role,plan_hash,credential,"
-                "authorized_at,expires_at,status) VALUES (%s,%s,%s,%s,%s,%s,now(),%s,'queued') "
-                "ON CONFLICT(request_id) DO UPDATE SET actor=EXCLUDED.actor,role=EXCLUDED.role,"
-                "credential=EXCLUDED.credential,authorized_at=now(),expires_at=EXCLUDED.expires_at,"
-                "status='queued',due_at=now(),failures=0,last_error=NULL,updated_at=now()",
-                (
-                    request_id,
-                    subject.tenant,
-                    subject.id,
-                    subject.role,
-                    row["plan_hash"],
-                    credential,
-                    expires_at,
-                ),
-            )
-            # Autocommit intent above survives process death before any execution journal exists.
+            async with conn.transaction():
+                prepared = await executor.prepare(conn, graph, request_id, subject)
+                row, plan, journal = prepared
+                if executor.grant.authorized_by != subject.id:
+                    raise ApprovalError(403, "execution_authorizer_mismatch")
+                if not executor.can_continue(plan, journal):
+                    await self.finish(conn, request_id, journal)
+                    return journal
+                expires_at = min(expires_at, datetime.fromisoformat(executor.grant.expires_at))
+                previous = await (
+                    await conn.execute(
+                        "SELECT * FROM background_jobs WHERE request_id=%s", (request_id,)
+                    )
+                ).fetchone()
+                if previous:
+                    expires_at = min(expires_at, previous["expires_at"])
+                    if previous["credential"]:
+                        self.unseal(previous)
+                credential = self.seal(authorization, subject, row, expires_at)
+                # The queued job row and its audit entry commit together; a worker must never
+                # be able to pick up a job whose start is not on the audit chain.
+                async with conn.transaction():
+                    await conn.execute(
+                        "INSERT INTO background_jobs "
+                        "(request_id,tenant,actor,role,plan_hash,credential,"
+                        "authorized_at,expires_at,status) "
+                        "VALUES (%s,%s,%s,%s,%s,%s,now(),%s,'queued') "
+                        "ON CONFLICT(request_id) DO UPDATE SET "
+                        "credential=EXCLUDED.credential,expires_at=EXCLUDED.expires_at,"
+                        "status='queued',due_at=now(),failures=0,last_error=NULL,updated_at=now()",
+                        (
+                            request_id,
+                            subject.tenant,
+                            subject.id,
+                            subject.role,
+                            row["plan_hash"],
+                            credential,
+                            expires_at,
+                        ),
+                    )
+                    await self.approvals.audit.append(
+                        conn,
+                        subject.tenant,
+                        f"user:{subject.id}",
+                        "execution.start",
+                        {
+                            "plan_hash": row["plan_hash"],
+                            "steps": len(plan.ordered_steps()),
+                        },
+                        request_id=request_id,
+                    )
             try:
                 result = await executor.run_prepared(conn, *prepared, subject)
                 await self.finish(conn, request_id, result)
@@ -150,16 +352,28 @@ class BackgroundJobs:
             return {"job": {key: job[key] for key in PUBLIC_FIELDS} if job else None}
 
     async def due(self, limit=100):
+        from core.access_lifecycle import expiry, personnel
+
+        await expiry.scan(self)
+        personnel_ids = await personnel.due(self.approvals, limit=min(limit, 50))
         async with self.approvals.connection() as conn:
             cursor = await conn.execute(
-                "SELECT request_id FROM background_jobs WHERE status IN "
-                "('queued','running','waiting') AND due_at<=now() ORDER BY due_at LIMIT %s",
+                "SELECT j.request_id FROM background_jobs j JOIN approval_requests a "
+                "ON a.id=j.request_id LEFT JOIN execution_runs r ON r.request_id=j.request_id "
+                "WHERE (j.status IN ('queued','running','waiting') AND j.due_at<=now()) OR "
+                "(a.workflow_version=2 AND r.journal @> "
+                '\'{"steps":[{"outcome_unknown":true}]}\'::jsonb) ORDER BY j.due_at LIMIT %s',
                 (limit,),
             )
-            return [row["request_id"] for row in await cursor.fetchall()]
+            return [row["request_id"] for row in await cursor.fetchall()] + personnel_ids
 
     async def run(self, request_id):
         """Duplicate wake-ups compete for the existing nonblocking approval advisory lock."""
+        if request_id.startswith("personnel:"):
+            from core.access_lifecycle import personnel
+
+            await personnel.run(self, request_id.removeprefix("personnel:"))
+            return
         try:
             async with self.approvals.session(request_id) as (conn, graph):
                 cursor = await conn.execute(
@@ -167,22 +381,52 @@ class BackgroundJobs:
                     (request_id,),
                 )
                 job = await cursor.fetchone()
-                if not job or job["status"] not in ACTIVE or job["due_at"] > datetime.now(UTC):
+                if not job:
+                    return
+                row = await (
+                    await conn.execute("SELECT * FROM approval_requests WHERE id=%s", (request_id,))
+                ).fetchone()
+                uncertain = (
+                    await (
+                        await conn.execute(
+                            "SELECT 1 FROM execution_runs WHERE request_id=%s AND journal @> "
+                            '\'{"steps":[{"outcome_unknown":true}]}\'::jsonb',
+                            (request_id,),
+                        )
+                    ).fetchone()
+                    if row and row.get("workflow_version") == 2
+                    else None
+                )
+                if (
+                    job["status"] not in ACTIVE or job["due_at"] > datetime.now(UTC)
+                ) and not uncertain:
+                    return
+                if row and row.get("workflow_version") == 2:
+                    from core.graph import stages
+
+                    await stages.run(self, conn, graph, row)
+                    from core.access_lifecycle.personnel import project_execution
+
+                    await project_execution(conn, row)
                     return
                 try:
                     authorization, subject = self.unseal(job)
                     self.guard(authorization, subject, job["expires_at"])
-                    executor = ExecutionService(
-                        self.approvals,
-                        self.gateway_factory(self.settings_provider(), authorization),
-                        self.retry,
-                        identity_guard=lambda: self.guard(
-                            authorization, subject, job["expires_at"]
-                        ),
+                    persisted = await (
+                        await conn.execute(
+                            "SELECT 1 FROM execution_authorizations WHERE request_id=%s",
+                            (request_id,),
+                        )
+                    ).fetchone()
+                    if not persisted:
+                        raise ApprovalError(409, "legacy_background_reauthorization_required")
+                    executor = self._executor_for_row(
+                        authorization, subject, conn, request_id, expires_at=job["expires_at"]
                     )
                     prepared = await executor.prepare(conn, graph, request_id, subject)
                     if prepared[0]["plan_hash"] != job["plan_hash"]:
                         raise ApprovalError(409, "background_plan_changed")
+                    # 续跑沿用首次批准的授权条件：不因重启获得更长有效期或更广权限。
                     # due_at is a bounded rescan delay, not an execution lease. The request
                     # advisory lock remains the sole exclusion mechanism, even past this time.
                     await conn.execute(
@@ -204,8 +448,10 @@ class BackgroundJobs:
                     await self.finish(conn, request_id, result)
                 except ApprovalError as exc:
                     await self.failed(conn, request_id, exc)
-                except Exception:
+                except Exception as exc:
                     # No exception text: it may contain DSNs, headers or tool arguments.
+                    if isinstance(exc, ApprovalError):
+                        raise
                     await self.failed(conn, request_id, ApprovalError(503, "background_run_failed"))
         except ApprovalError as exc:
             if exc.detail not in {"approval_busy_retry", "approval_storage_unavailable"}:

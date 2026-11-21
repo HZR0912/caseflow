@@ -1,0 +1,289 @@
+"""Ordinary assistant drafts: allocate current stock before requesting any supplier quote."""
+
+from typing import Annotated
+
+from pydantic import Field, ValidationError
+
+from core.assistant.procurement_goal import catalog_matches, require_resolved
+from core.errors import ApprovalError
+from core.graph.contracts import StrictModel
+from core.procurement import supplier
+
+
+class DraftLine(StrictModel):
+    item_id: str = Field(min_length=1, max_length=64)
+    quantity: int = Field(strict=True, ge=1, le=10)
+    assignee_ids: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(max_length=10)
+    reuse: bool = False
+
+
+class Draft(StrictModel):
+    lines: list[DraftLine] = Field(min_length=1, max_length=5)
+    purpose: str = Field(default="", max_length=500)
+    exception_reason: str = Field(default="", max_length=500)
+    revision_of: str = Field(default="", max_length=100)
+
+
+def save(state, raw):
+    try:
+        draft = Draft.model_validate_json(raw)
+    except (TypeError, ValidationError) as exc:
+        raise ApprovalError(422, "assistant_procurement_draft_invalid") from exc
+    if len({line.item_id for line in draft.lines}) != len(draft.lines) or any(
+        len(set(line.assignee_ids)) != len(line.assignee_ids)
+        or len(line.assignee_ids) > line.quantity
+        for line in draft.lines
+    ):
+        raise ApprovalError(422, "assistant_procurement_draft_invalid")
+    if not draft.revision_of:
+        require_resolved(state)
+        if not aligns(state, draft):
+            raise ApprovalError(409, "assistant_procurement_draft_requirement_changed")
+    return draft.model_dump(mode="json")
+
+
+def aligns(state, draft):
+    # The ordinary natural-language flow expresses a single product and total.
+    if not state.get("intent") and state.get("quantity") is None:
+        return True
+    if state.get("quantity") is not None and (
+        len(draft.lines) != 1 or draft.lines[0].quantity != state["quantity"]
+    ):
+        return False
+    return not state.get("item_id") or (draft.lines[0].item_id == state["item_id"])
+
+
+async def inventory(service, subject, *, item_id=None):
+    from apps.api.procurement import read_available_licenses
+
+    rows, complete = await read_available_licenses(subject, service, item_id=item_id)
+    if not complete:
+        raise ApprovalError(503, "assistant_procurement_inventory_incomplete")
+    return rows
+
+
+async def check_condition(service, subject, state):
+    from apps.api.procurement import people
+
+    item_id = state.get("item_id")
+    if not item_id:
+        raise ApprovalError(409, "assistant_procurement_item_required")
+    department = (await people(subject, service))["department_id"]
+    stock = await inventory(service, subject, item_id=item_id)
+    return {
+        "available": sum(
+            order["available"] for order in stock if order["department_id"] == department
+        ),
+        "required": state.get("quantity") or 1,
+    }
+
+
+async def resolve_condition_item(request, subject, text, selected):
+    import httpx
+    from apps.api.procurement import get_settings_dep, get_supplier_access
+
+    try:
+        async for access in get_supplier_access(request, get_settings_dep(request), subject):
+            catalog = await supplier.catalog(access.client, access.base_url, access.bearer)
+    except (httpx.HTTPError, TimeoutError) as exc:
+        raise ApprovalError(503, "assistant_procurement_catalog_unavailable") from exc
+    matches = catalog_matches(text, [item.model_dump(mode="json") for item in catalog])
+    ids = {item["item_id"] for item in matches}
+    if not selected and len(ids) == 1:
+        return next(iter(ids))
+    if selected and selected in {item.item_id for item in catalog} and (not ids or selected in ids):
+        return selected
+    raise ApprovalError(409, "assistant_procurement_item_required")
+
+
+def previous_plan(payload):
+    manifest = payload.get("preview", {}).get("manifest") or {}
+    if not manifest:
+        return None
+    totals = {}
+    for key, source in (("reuse", "reused_licenses"), ("purchase", "items")):
+        for line in manifest.get(source, []):
+            count = totals.setdefault(
+                line["item_id"], {"item_id": line["item_id"], "reuse": 0, "purchase": 0}
+            )
+            count[key] += line["quantity"]
+    return {"lines": list(totals.values()), "total_cents": manifest["total_cents"]}
+
+
+async def plan(service, subject, state, *, read_only=False):
+    from apps.api.procurement import people
+
+    require_resolved(state)
+    if state.get("draft") and not state["draft"].get("revision_of"):
+        draft = Draft.model_validate(state["draft"])
+    elif read_only and state.get("item_id") and state.get("quantity"):
+        draft = Draft(
+            lines=[
+                DraftLine(
+                    item_id=state["item_id"],
+                    quantity=state["quantity"],
+                    assignee_ids=state.get("assignee_ids", []),
+                )
+            ],
+            purpose=state.get("purpose", ""),
+        )
+    else:
+        raise ApprovalError(409, "assistant_procurement_draft_required")
+    if not aligns(state, draft):
+        raise ApprovalError(409, "assistant_procurement_draft_requirement_changed")
+    directory = await people(subject, service)
+    department = directory["department_id"]
+    allowed = {p["id"] for p in directory["items"] if p["department_id"] == department}
+    if any(not set(line.assignee_ids) <= allowed for line in draft.lines):
+        raise ApprovalError(403, "procurement_assignee_forbidden")
+    stock = (
+        await inventory(service, subject)
+        if (state.get("reuse") or any(line.reuse for line in draft.lines))
+        else []
+    )
+    lines, counts = [], []
+    for line in draft.lines:
+        available = (
+            [
+                order
+                for order in stock
+                if (order["department_id"] == department and order["item_id"] == line.item_id)
+            ]
+            if (state.get("reuse") or line.reuse)
+            else []
+        )
+        reuse = min(line.quantity, sum(order["available"] for order in available))
+        remaining = list(line.assignee_ids)
+        allocations = []
+        for order in available:
+            assigned, remaining = remaining[: order["available"]], remaining[order["available"] :]
+            if assigned:
+                allocations.append({"order_id": order["order_id"], "assignee_ids": assigned})
+        lines.append(
+            {
+                "item_id": line.item_id,
+                "quantity": line.quantity,
+                "assignee_ids": line.assignee_ids,
+                **({"reuse_allocations": allocations} if allocations else {}),
+            }
+        )
+        counts.append(
+            {
+                "item_id": line.item_id,
+                "quantity": line.quantity,
+                "reuse": reuse,
+                "purchase": line.quantity - reuse,
+            }
+        )
+    shortage = sum(line["purchase"] for line in counts)
+    if state.get("deferred_assignment"):
+        status = "deferred_assignment"
+    elif state.get("reuse") == "required" and shortage:
+        status = "condition_not_met"
+    elif (state.get("reuse") or any(line.reuse for line in draft.lines)) and shortage > (
+        sum(line.quantity for line in draft.lines)
+        if state.get("topup") == "fill"
+        else state.get("topup_limit") or 0
+    ):
+        status = "topup_required"
+    elif any(len(line.assignee_ids) != line.quantity for line in draft.lines):
+        status = "assignees_pending"
+    elif not draft.purpose.strip():
+        status = "purpose_pending"
+    else:
+        status = "ready"
+    return draft, department, lines, {"status": status, "lines": counts}
+
+
+async def quote_draft(service, subject, state, access):
+    draft, department, lines, result = await plan(service, subject, state)
+    if result["status"] != "ready":
+        return result
+    catalog = await supplier.catalog(access.client, access.base_url, access.bearer)
+    if not {line.item_id for line in draft.lines} <= {item.item_id for item in catalog}:
+        raise ApprovalError(422, "procurement_item_unknown")
+    total = 0
+    for line, count in zip(lines, result["lines"], strict=True):
+        if count["purchase"]:
+            quote = await supplier.quote(
+                access.client, access.base_url, access.bearer, line["item_id"], count["purchase"]
+            )
+            if quote.tenant != subject.tenant:
+                raise ApprovalError(403, "procurement_quote_tenant_mismatch")
+            total += quote.total_cents
+            line["quote"] = quote.quote
+    cap = state.get("budget_cents")
+    result.update(total_cents=total, budget_cents=cap)
+    if cap is not None and total > cap:
+        return {**result, "status": "over_budget", "excess_cents": total - cap}
+    return {
+        **result,
+        "request": {
+            "business_type": "procurement",
+            "text": "采购助手明确方案",
+            "purpose": draft.purpose,
+            "department_id": department,
+            "lines": lines,
+            "expected_total_cents": total,
+            **({"exception_reason": draft.exception_reason} if draft.exception_reason else {}),
+        },
+    }
+
+
+async def require_matching(service, subject, sid, state, request, correction_id=None):
+    """The proposal, confirmation and submission cannot substitute a caller's allocation."""
+    require_resolved(state)
+    if request.get("onboarding_person_ids"):
+        from core.assistant.onboarding_batches import membership
+
+        async with service.connection() as conn:
+            batch = await membership(conn, sid)
+        if batch and str(batch["demand_session_id"]) == sid:
+            return  # The original adapter validates the persisted batch and members.
+        raise ApprovalError(409, "assistant_procurement_onboarding_batch_required")
+    managed = bool(state.get("intent") or state.get("draft"))
+    revision = request.get("revision_of")
+    if revision or correction_id:
+        saved_revision = state.get("draft", {}).get("revision_of")
+        if not managed or (saved_revision and saved_revision == revision):
+            return  # The original adapter authorizes the predecessor and successor.
+        raise ApprovalError(409, "assistant_procurement_draft_requirement_changed")
+    if not managed:
+        lines = request.get("lines")
+        if isinstance(lines, list) and any(
+            isinstance(line, dict)
+            and isinstance(line.get("quantity"), int)
+            and isinstance(
+                ids := line.get("assignee_ids") or request.get("assignee_ids") or [], list
+            )
+            and len(set(p for p in ids if isinstance(p, str))) != line["quantity"]
+            for line in lines
+        ):
+            raise ApprovalError(409, "assistant_procurement_assignees_pending")
+        return
+    draft, department, expected, result = await plan(service, subject, state)
+    if result["status"] != "ready":
+        raise ApprovalError(409, "assistant_procurement_" + result["status"])
+    actual = [
+        {
+            key: line[key]
+            for key in ("item_id", "quantity", "assignee_ids", "reuse_allocations")
+            if key in line and line[key] is not None
+        }
+        for line in request.get("lines", [])
+    ]
+    if (
+        actual != expected
+        or request.get("department_id") != department
+        or request.get("purpose") != draft.purpose
+        or request.get("revision_of")
+        or request.get("assignee_ids")
+        or any(line.get("reuse_order_id") for line in request["lines"])
+    ):
+        raise ApprovalError(409, "assistant_procurement_draft_or_inventory_changed")
+
+
+def require_budget(state, total):
+    cap = state.get("budget_cents")
+    if cap is not None and total > cap:
+        raise ApprovalError(409, "assistant_procurement_over_budget")

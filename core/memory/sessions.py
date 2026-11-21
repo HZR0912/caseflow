@@ -97,6 +97,8 @@ class SessionService:
         ).fetchone()
         if row is None:
             raise ApprovalError(404, "memory_session_not_found")
+        if row["kind"] != "legacy_onboarding_v1":
+            raise ApprovalError(409, "memory_session_protocol_mismatch")
         if not allow_expired and row["expires_at"] <= self.memory.clock():
             raise ApprovalError(410, "memory_session_expired")
         return row

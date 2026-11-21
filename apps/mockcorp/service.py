@@ -78,7 +78,13 @@ class MockCorp:
                         raise BusinessError(int(fault), "injected_" + fault, retryable=True)
                     if dry_run:
                         raise BusinessError(422, "fault_requires_commit")
-                result, diff = compensate(state, source, operation)
+                result, diff = compensate(
+                    state,
+                    source,
+                    operation,
+                    quote_secret=self.settings.provider_grant_secret.get_secret_value(),
+                    tenant=tenant,
+                )
                 lost_response = fault == "timeout_after_commit"
                 return Outcome(
                     Reply(
@@ -118,6 +124,7 @@ class MockCorp:
         dry_run: bool = False,
         fault: str | None = None,
         actor: str | None = None,
+        transaction_guard=None,
     ) -> Reply:
         if not dry_run and key is None:
             return error_reply(400, "idempotency_key_required")
@@ -132,7 +139,7 @@ class MockCorp:
         delay = False
         lost_response = False
 
-        def handle(state: dict, receipt: dict | None) -> Outcome:
+        def handle(state: dict, receipt: dict | None, conn=None) -> Outcome:
             nonlocal delay, lost_response
             if receipt is not None:
                 if receipt["fingerprint"] != fingerprint:
@@ -145,6 +152,8 @@ class MockCorp:
                     log=LogEntry(replayed=True, result_id=_result_id(receipt["body"])),
                 )
             try:
+                if transaction_guard is not None:
+                    transaction_guard(conn)
                 if fault:
                     if not self.settings.faults_enabled:
                         raise BusinessError(403, "fault_injection_disabled")
@@ -162,7 +171,12 @@ class MockCorp:
                     if special and fault != "partial_success":
                         raise BusinessError(special[1], fault, retryable=special[1] in {429, 504})
                 result, diff, status = apply(
-                    state, operation, payload, partial=fault == "partial_success"
+                    state,
+                    operation,
+                    payload,
+                    partial=fault == "partial_success",
+                    quote_secret=self.settings.provider_grant_secret.get_secret_value(),
+                    tenant=tenant,
                 )
                 lost_response = fault == "timeout_after_commit"
                 return Outcome(
@@ -186,8 +200,9 @@ class MockCorp:
                     log=LogEntry(dry_run=dry_run, error_code=exc.code),
                 )
 
+        options = {"transaction_context": True} if transaction_guard is not None else {}
         reply = self.store.transact(
-            tenant, None if dry_run else key, handle, operation=operation, actor=actor
+            tenant, None if dry_run else key, handle, operation=operation, actor=actor, **options
         )
         # 不在睡眠期间持有数据库锁；提交后响应丢失可由另一个请求立即重放恢复。
         if delay:

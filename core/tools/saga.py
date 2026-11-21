@@ -149,14 +149,26 @@ class Saga:
                         await asyncio.sleep(remaining)
                 if executor.identity_guard is not None:
                     executor.identity_guard()
+                await executor.check_runtime(conn, subject)
+                if executor.step_guard is not None:
+                    await executor.step_guard(conn, by_id[item["step_id"]], {})
                 step = by_id[item["step_id"]]
+                executor.assert_step_authorized(step)
+                exec_subject, exec_ctx = executor._step_auth(subject)
+                exec_ctx = exec_ctx.model_copy(
+                    update={
+                        "compensation_source_step_id": item["step_id"],
+                        "compensation_source_key": item["source_key"],
+                    }
+                )
                 decision = await executor.authorize(
                     PolicyQuery(
-                        subject=subject,
+                        subject=exec_subject,
                         action=UNDO_ACTIONS[item["operation"]],
                         resource=PolicyResource(
                             type=step.operation.split(".")[0], id=step.arguments.get("repo_id")
                         ),
+                        context=exec_ctx,
                     )
                 )
                 if not decision.allow:

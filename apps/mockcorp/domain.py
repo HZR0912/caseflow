@@ -78,8 +78,37 @@ class Changes:
         self.diff.append({"collection": "balance", "before": before, "after": after})
         self.state["balance_cents"] = after
 
+    def ledger(self, entry_type: str, operation: str, amount_cents: int, order_id=None) -> None:
+        """Append one journal row. The store writes it inside the same transaction
+        as the state change and the idempotency receipt, so a rolled-back or
+        replayed call never produces a second row."""
+        self.diff.append(
+            {
+                "collection": "ledger",
+                "entry": {
+                    "entry_type": entry_type,
+                    "operation": operation,
+                    "order_id": order_id,
+                    "amount_cents": amount_cents,
+                    "balance_after_cents": self.state["balance_cents"],
+                },
+            }
+        )
 
-def apply(state: dict, operation: str, p: dict, *, partial: bool = False) -> tuple[dict, list, int]:
+    def balance_after(self) -> int:
+        """Balance implied by the journal rows queued in this transaction."""
+        return self.state["balance_cents"]
+
+
+def apply(
+    state: dict,
+    operation: str,
+    p: dict,
+    *,
+    partial: bool = False,
+    quote_secret: str = "",
+    tenant: str = "",
+) -> tuple[dict, list, int]:
     changes = Changes(state)
     status = 200
     match operation:
@@ -179,9 +208,53 @@ def apply(state: dict, operation: str, p: dict, *, partial: bool = False) -> tup
             result = {"items": items, "succeeded": completed, "failed": len(tickets) - completed}
             status = 207 if partial else 200
         case "money.create_order":
+            quote = p.get("quote")
+            if quote:
+                from apps.mockcorp.procurement import available_inventory, verify_quote
+
+                try:
+                    payload = verify_quote(quote_secret, quote, tenant)
+                except ValueError as exc:
+                    raise BusinessError(409, str(exc)) from exc
+                # The signed quote is authoritative; a body that disagrees with it
+                # must not be silently "corrected", because the approval amount came
+                # from the frozen plan, not from this request.
+                if (
+                    payload["item_id"] != str(p["item"])
+                    or payload["quantity"] != p["quantity"]
+                    or payload["unit_price_cents"] != p["unit_price_cents"]
+                ):
+                    raise BusinessError(409, "quote_binding_mismatch")
+                if payload["total_cents"] > state["balance_cents"]:
+                    raise BusinessError(409, "insufficient_funds")
+                if any(o.get("quote") == quote for o in state["orders"].values()):
+                    raise BusinessError(409, "quote_already_ordered")
+                if available_inventory(state, str(p["item"])) < p["quantity"]:
+                    raise BusinessError(409, "purchasable_inventory_insufficient")
             total = p["quantity"] * p["unit_price_cents"]
             changes.balance(-total)
-            result = changes.create("orders", **p, total_cents=total, refunded_cents=0)
+            fields = {k: v for k, v in p.items() if k != "quote"}
+            if quote:
+                fields["quote"] = quote
+                # Persist the verified supplier terms; callers cannot supply these fields.
+                fields.update(
+                    {
+                        k: payload[k]
+                        for k in ("term_days", "billing_model", "renewal", "next_charge_cents")
+                        if k in payload
+                    }
+                )
+            from datetime import UTC, datetime
+
+            result = changes.create(
+                "orders",
+                **fields,
+                total_cents=total,
+                refunded_cents=0,
+                purchased_at=datetime.now(UTC).isoformat(),
+                currency="CNY",
+            )
+            changes.ledger("purchase", operation, -total, result["id"])
             status = 201
         case "money.bind_seat":
             order = require(state, "orders", p["order_id"])
@@ -197,6 +270,15 @@ def apply(state: dict, operation: str, p: dict, *, partial: bool = False) -> tup
             status = 201
         case "money.refund":
             order = require(state, "orders", p["order_id"])
+            if order.get("quote"):
+                from datetime import UTC, datetime, timedelta
+
+                if not order.get("purchased_at") or datetime.now(UTC) - datetime.fromisoformat(
+                    order["purchased_at"]
+                ) > timedelta(days=7):
+                    raise BusinessError(409, "refund_window_manual_review_required")
+                if any(s["order_id"] == order["id"] for s in state["seats"].values()):
+                    raise BusinessError(409, "activated_refund_manual_review_required")
             refunded = order["refunded_cents"] + p["amount_cents"]
             if refunded > order["total_cents"]:
                 raise BusinessError(409, "refund_exceeds_payment")
@@ -207,6 +289,7 @@ def apply(state: dict, operation: str, p: dict, *, partial: bool = False) -> tup
                     if seat["order_id"] == order["id"]:
                         changes.put("seats", {**seat, "active": False})
             result = changes.create("refunds", **p)
+            changes.ledger("refund", operation, p["amount_cents"], order["id"])
             status = 201
         case _:
             raise BusinessError(404, "unknown_operation")

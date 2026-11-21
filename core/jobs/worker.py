@@ -17,6 +17,7 @@ from core.graph.approval_service import ApprovalService
 from core.jobs.service import BackgroundJobs
 from core.obs.runtime import Runtime
 from core.policy.opa_client import PolicyClient
+from core.tools.grant import CallAuthorizer
 from core.tools.payload import PlanCipher
 
 QUEUE = "caseflow:background"
@@ -43,8 +44,14 @@ async def dispatch_due(jobs, redis):
 
 
 async def refill(ctx):
+    last_cleanup = 0.0
     while True:
         try:
+            if time.monotonic() - last_cleanup >= 60:
+                from core.assistant.service import Conversations
+
+                await Conversations(ctx["jobs"].approvals).cleanup_expired()
+                last_cleanup = time.monotonic()
             await dispatch_due(ctx["jobs"], ctx["redis"])
         except Exception:
             # A storage outage leaves durable intent untouched; do not log connection strings.
@@ -66,12 +73,32 @@ async def startup(ctx):
         if settings.execution_encryption_key.get_secret_value()
         else None,
         pool=pool,
+        approvers_provider=lambda: [
+            {
+                "id": identity.user_id,
+                "tenant": identity.tenant,
+                "role": identity.role,
+                "roles": list(identity.roles),
+                "department_id": identity.department_id,
+                "managed_departments": list(identity.managed_departments),
+                "capabilities": list(identity.capabilities),
+                "approval_limit_cents": identity.approval_limit_cents,
+                "active": identity.active,
+            }
+            for identity in Settings().auth_credentials
+        ],
     )
     ctx.update(
         pool=pool,
         policy=policy,
         runtime=runtime,
-        jobs=BackgroundJobs(service, Settings, runtime=runtime),
+        jobs=BackgroundJobs(
+            service,
+            Settings,
+            runtime=runtime,
+            authorizer=CallAuthorizer(settings.provider_grant_secret.get_secret_value()),
+            service_identity=settings.provider_service_identity.get_secret_value() or None,
+        ),
     )
     ctx["refill"] = asyncio.create_task(refill(ctx))
 

@@ -13,12 +13,57 @@ Operation = Literal[
     "ticket.create_ticket",
     "money.create_order",
     "money.bind_seat",
+    "money.refund",
     "ticket.assign_tickets",
+    "code.transfer_owner",
+    "ticket.transfer_assignee",
+    "code.revoke_member",
+    "code.adjust_permission",
+    "code.grant_member",
+    "money.unbind_seat",
+    "money.rebind_seat",
+    "identity.soft_disable",
+    "identity.restore_asset",
+    "code.restore_asset",
+    "ticket.restore_asset",
+    "money.restore_asset",
 ]
 
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class ResourceVersionBinding(StrictModel):
+    """P3 must populate these fields from trusted, complete observations."""
+
+    system: Literal["identity", "code", "ticket", "money"]
+    resource_id: str = Field(min_length=1)
+    version: str = Field(min_length=1)
+    expected_version: str = Field(min_length=1)
+    snapshot_id: str = Field(min_length=1)
+    observed_at: str = Field(min_length=1)
+    state_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class QuoteVersionBinding(StrictModel):
+    """Contract only: P2 does not fetch quotes or authorize paid procurement."""
+
+    provider_id: str = Field(min_length=1)
+    quote_id: str = Field(min_length=1)
+    version: str = Field(min_length=1)
+    digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    quantity: int = Field(strict=True, gt=0)
+    unit_price_cents: int = Field(strict=True, ge=0)
+    total_cents: int = Field(strict=True, ge=0)
+    valid_until: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def consistent_total(self):
+        if self.total_cents != self.quantity * self.unit_price_cents:
+            raise ValueError("quote_total_mismatch")
+        return self
 
 
 class Ref(StrictModel):

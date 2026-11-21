@@ -19,6 +19,7 @@ def main():
     admin = make_conninfo(**{**params, "dbname": "postgres"})
     with psycopg.connect(admin, autocommit=True) as conn:
         conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+    print("Isolated verification database created:", name, flush=True)
     try:
         env = {**os.environ, "DATABASE_URL": urlunsplit(urlsplit(url)._replace(path="/" + name))}
         for target in ("head", "base", "head"):

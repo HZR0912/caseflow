@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { onUnmounted, ref, watch } from "vue";
 const props = defineProps<{ token: string; role: string }>();
 const emit = defineEmits<{
   selection: [value: Record<string, unknown> | undefined];
+  sessionInvalid: [];
 }>();
 const preferences = ref<any[]>([]),
   error = ref(""),
@@ -14,6 +15,7 @@ const key = ref("permission"),
 const sessionId = ref(""),
   session = ref<any>(null),
   slots = ref("{}"),
+  turnText = ref(""),
   clear = ref("");
 const useSession = ref(false),
   usePreferences = ref(false),
@@ -29,6 +31,37 @@ const names: Record<string, string> = {
   permission: "仓库权限",
 };
 let turnAttempt: { body: string; id: string } | null = null;
+let generation = 0;
+function clearSensitive() {
+  preferences.value = [];
+  session.value = null;
+  sessionId.value = "";
+  directory.value = null;
+  context.value = null;
+  organizationJson.value = "";
+  slots.value = "{}";
+  turnText.value = "";
+  clear.value = "";
+  useSession.value = false;
+  usePreferences.value = false;
+  useOrganization.value = false;
+  turnAttempt = null;
+  emit("selection", undefined);
+}
+watch(
+  () => [props.token, props.role],
+  () => {
+    generation++;
+    clearSensitive();
+    busy.value = false;
+    error.value = "";
+    notice.value = "";
+  },
+  { flush: "sync" },
+);
+onUnmounted(() => {
+  generation++;
+});
 watch([useSession, usePreferences, useOrganization, session], () => {
   emit(
     "selection",
@@ -47,34 +80,46 @@ watch([useSession, usePreferences, useOrganization, session], () => {
   );
 });
 async function api(path: string, method = "GET", body?: unknown) {
+  const current = generation;
+  const token = props.token;
   const response = await fetch("/v1/memory" + path, {
     method,
     headers: {
-      Authorization: "Bearer " + props.token,
+      Authorization: "Bearer " + token,
       "Content-Type": "application/json",
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const result = await response.json();
-  if (!response.ok)
+  if (current !== generation || token !== props.token)
+    throw new Error("会话已变化，请重新读取当前数据。");
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) {
+      clearSensitive();
+      if (response.status === 401 || result.detail === "subject_inactive")
+        emit("sessionInvalid");
+    }
     throw new Error(
       typeof result.detail === "string"
         ? result.detail
         : JSON.stringify(result.detail),
     );
+  }
   return result;
 }
 async function run(action: () => Promise<void>) {
   if (busy.value) return;
+  const current = generation;
   busy.value = true;
   error.value = "";
   notice.value = "";
   try {
     await action();
   } catch (e) {
-    error.value = e instanceof Error ? e.message : "请求失败";
+    if (current === generation)
+      error.value = e instanceof Error ? e.message : "请求失败";
   } finally {
-    busy.value = false;
+    if (current === generation) busy.value = false;
   }
 }
 async function refresh() {
@@ -118,10 +163,14 @@ function restore() {
 }
 function saveTurn() {
   run(async () => {
+    // 会话轮次必须保存用户当轮真实说过的内容：服务端会用它解析槽位，
+    // 再与下面的结构化 facts 合并。占位文本会让"会话记忆"与实际输入脱节。
+    if (!turnText.value.trim())
+      throw new Error("请先填写本轮确认的需求原文，再保存会话信息。");
     const payload = {
       expected_version: session.value.version,
       request: {
-        text: "请准备入职环境",
+        text: turnText.value.trim(),
         today: new Date().toLocaleDateString("en-CA"),
         facts: JSON.parse(slots.value),
       },
@@ -139,6 +188,7 @@ function saveTurn() {
     });
     turnAttempt = null;
     slots.value = "{}";
+    turnText.value = "";
     clear.value = "";
     notice.value = "本轮已确认的信息已保存。";
   });
@@ -272,6 +322,15 @@ function saveOrg() {
         </p>
         <pre>{{ JSON.stringify(session.facts ?? {}, null, 2) }}</pre>
         <p>{{ session.questions?.join("；") }}</p>
+        <label
+          >本轮需求原文（服务端据此解析槽位，必须填写）
+          <textarea
+            v-model="turnText"
+            rows="3"
+            maxlength="4000"
+            placeholder="例如：张三(zhangsan)、李四(lisi) 下周入职，仓库 frontend，只读权限。"
+          />
+        </label>
         <label
           >本轮确认信息（facts JSON）<textarea v-model="slots" rows="5" />
         </label>

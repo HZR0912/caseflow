@@ -1,5 +1,5 @@
 import { mount, flushPromises } from "@vue/test-utils";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../src/App.vue";
 
 const row = {
@@ -38,6 +38,7 @@ function setup(actor = "reviewer", failOnce = false, initial: any = row) {
         id: actor,
         role: "admin",
         tenant: "test",
+        can_create: true,
         can_review: true,
         can_execute: true,
         can_reconcile: false,
@@ -88,14 +89,14 @@ function setup(actor = "reviewer", failOnce = false, initial: any = row) {
 }
 async function login(wrapper: any) {
   await wrapper.get("#credential").setValue("test-token");
-  await wrapper
-    .findAll("button")
-    .find((b: any) => b.text() === "连接 / 切换身份")
-    .trigger("click");
+  await wrapper.get(".login-card").trigger("submit");
   await flushPromises();
   await wrapper.get(".request-item").trigger("click");
   await flushPromises();
 }
+beforeEach(() => {
+  history.replaceState(null, "", "#home");
+});
 afterEach(() => vi.unstubAllGlobals());
 describe("审批台", () => {
   it.each(["partial_success", "compensation_failed", "compensation_waiting"])(
@@ -140,7 +141,7 @@ describe("审批台", () => {
       expect(wrapper.text()).toContain("分配成功");
       expect(wrapper.text()).toContain("分配失败");
       expect(
-        wrapper.findAll("button").some((b) => b.text() === "恢复执行 / 重试"),
+        wrapper.findAll("button").some((b) => b.text() === "继续办理"),
       ).toBe(status === "compensation_waiting");
       wrapper.unmount();
     },
@@ -154,17 +155,17 @@ describe("审批台", () => {
     await login(wrapper);
     await wrapper
       .findAll("button")
-      .find((b) => b.text() === "执行已批准计划")!
+      .find((b) => b.text() === "开始办理")!
       .trigger("click");
     await flushPromises();
     expect(
       fetch.mock.calls.filter(([url]) => url.endsWith("/execute")),
     ).toHaveLength(1);
-    expect(wrapper.text()).toContain("执行成功");
+    expect(wrapper.text()).toContain("已完成");
     expect(wrapper.text()).toContain("retryable");
-    expect(
-      wrapper.findAll("button").some((b) => b.text() === "执行已批准计划"),
-    ).toBe(false);
+    expect(wrapper.findAll("button").some((b) => b.text() === "开始办理")).toBe(
+      false,
+    );
     wrapper.unmount();
   });
   it("历史审批没有执行参数时提示重新提交", async () => {
@@ -175,9 +176,9 @@ describe("审批台", () => {
     });
     await login(wrapper);
     expect(wrapper.text()).toContain("请重新预演并提交");
-    expect(
-      wrapper.findAll("button").some((b) => b.text() === "执行已批准计划"),
-    ).toBe(false);
+    expect(wrapper.findAll("button").some((b) => b.text() === "开始办理")).toBe(
+      false,
+    );
     wrapper.unmount();
   });
   it("显示影响、依赖和回滚限制，拒绝前必须有理由", async () => {
@@ -227,11 +228,11 @@ describe("审批台", () => {
   it("退出清除审批数据，不把凭据放入 localStorage", async () => {
     const { wrapper } = setup();
     await login(wrapper);
-    expect(localStorage.length).toBe(0);
-    await wrapper
-      .findAll("button")
-      .find((b) => b.text() === "退出")!
-      .trigger("click");
+    for (const key of Object.keys(localStorage)) {
+      expect(key).toMatch(/^caseflow:view:v1:/);
+      expect(["assistant", "workspace"]).toContain(localStorage.getItem(key));
+    }
+    await wrapper.get("[aria-label=退出]").trigger("click");
     expect(wrapper.find(".workspace").exists()).toBe(false);
     expect((wrapper.get("#credential").element as HTMLInputElement).value).toBe(
       "",

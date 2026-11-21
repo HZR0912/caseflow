@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
+import { token, capabilities, ApiError } from "./session";
 
 const props = defineProps<{
   requestId: string;
@@ -8,7 +9,7 @@ const props = defineProps<{
   canResolve: boolean;
   api: (path: string, init?: RequestInit) => Promise<any>;
 }>();
-const emit = defineEmits<{ closed: [] }>();
+const emit = defineEmits<{ closed: []; state: [status: string] }>();
 type Evidence = {
   id: string;
   journal_hash: string;
@@ -113,11 +114,14 @@ async function perform(action: string, body?: object) {
     });
     if (version !== generation) return;
     view.value = result;
+    emit("state", result.status);
     if (result.status === "closed") emit("closed");
     reason.value = "";
     decision.value = "keep_open";
   } catch (e) {
     if (version !== generation) return;
+    if (e instanceof ApiError && [401, 403, 404].includes(e.status))
+      view.value = null;
     const message = e instanceof Error ? e.message : "请求失败";
     error.value = errors[message] ?? message;
   } finally {
@@ -134,7 +138,14 @@ function resolve() {
   });
 }
 watch(
-  () => [props.requestId, props.executionStatus],
+  () => [
+    props.requestId,
+    props.executionStatus,
+    props.canReconcile,
+    props.canResolve,
+    token.value,
+    JSON.stringify(capabilities.value),
+  ],
   async () => {
     const version = ++generation;
     view.value = null;
@@ -144,7 +155,10 @@ watch(
     decision.value = "keep_open";
     try {
       const result = await props.api(`/${props.requestId}/reconciliation`);
-      if (version === generation) view.value = result;
+      if (version === generation) {
+        view.value = result;
+        emit("state", result.status);
+      }
     } catch (e) {
       if (version === generation)
         error.value = e instanceof Error ? e.message : "无法读取对账记录";
@@ -152,6 +166,9 @@ watch(
   },
   { immediate: true },
 );
+onUnmounted(() => {
+  generation++;
+});
 </script>
 
 <template>
@@ -258,7 +275,11 @@ watch(
       <ul>
         <li v-for="event in view.events" :key="event.id">
           {{ event.actor }} · {{ fmt(event.created_at) }} ·
-          {{ decisions[event.payload.decision ?? ""] ?? eventLabels[event.event] ?? "核对记录" }}
+          {{
+            decisions[event.payload.decision ?? ""] ??
+            eventLabels[event.event] ??
+            "核对记录"
+          }}
           <span v-if="event.payload.reason"> · {{ event.payload.reason }}</span>
         </li>
       </ul>

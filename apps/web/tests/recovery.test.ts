@@ -36,6 +36,17 @@ const props = {
 };
 
 describe("后台接续状态", () => {
+  it("审批等待的后台检查时间不能显示为自动办理生效时间", async () => {
+    const wrapper = mount(BackgroundPanel, { props: {
+      requestId: "r1", businessStatus: "awaiting_approval",
+      api: vi.fn().mockResolvedValue({job:{status:"waiting",due_at:"2026-11-10T08:00:00Z"}}),
+    }});
+    await flushPromises();
+    expect(wrapper.text()).toContain("等待当前审批关口处理");
+    expect(wrapper.text()).toContain("下次后台检查时间");
+    expect(wrapper.text()).not.toContain("等待到期后自动继续");
+    wrapper.unmount();
+  });
   it("等待时自动刷新，完成后通知主界面，卸载后停止查询", async () => {
     vi.useFakeTimers();
     const api = vi
@@ -85,13 +96,15 @@ describe("人工对账与结案", () => {
   it("显示接口审计事件中的处理决定、时间和理由", async () => {
     const api = vi.fn().mockResolvedValue({
       ...open,
-      events: [{
-        id: 1,
-        actor: "operator",
-        event: "kept_open",
-        created_at: "2026-10-25T08:05:00Z",
-        payload: { decision: "keep_open", reason: "等待供应方补充收据" },
-      }],
+      events: [
+        {
+          id: 1,
+          actor: "operator",
+          event: "kept_open",
+          created_at: "2026-10-25T08:05:00Z",
+          payload: { decision: "keep_open", reason: "等待供应方补充收据" },
+        },
+      ],
     });
     const wrapper = mount(ReconciliationPanel, { props: { ...props, api } });
     await flushPromises();

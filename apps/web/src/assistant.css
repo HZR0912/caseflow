@@ -1,0 +1,865 @@
+/* 办事助手页（r5）：侧栏里的会话列表、对话、办理单三栏铺满一屏，各自滚动。
+   颜色变量定义在 workspace.css 末尾的 r5 外壳段。类名都限定在
+   .assistant-side / .assistant-conv / .assistant-pane 之下，不影响工作台页面。 */
+
+/* ---------- 一屏高的三栏骨架（宽度大于 1000px 时） ---------- */
+.app-shell.view-assistant {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+.app-shell.view-assistant .app-main {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 0;
+}
+.app-content.assistant-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+.app-shell .assistant-content > .message {
+  flex: none;
+  margin: 0;
+  border-bottom: 1px solid var(--col-line);
+}
+.app-shell .assistant-shell {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(384px, 32vw, 600px);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0;
+  align-items: stretch;
+  min-height: 0;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.65;
+}
+.assistant-side .num,
+.assistant-conv .num,
+.assistant-pane .num {
+  font-family: Bahnschrift, "DIN Alternate", "Helvetica Neue", Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.assistant-conv .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- 按钮：页面内默认是描边的次要按钮，只有主操作填色 ---------- */
+.app-shell .assistant-shell button {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 400;
+}
+.app-shell .assistant-shell button:hover:not(:disabled) {
+  border-color: var(--ink-3);
+  filter: none;
+}
+.app-shell .assistant-shell .primary-btn,
+.app-shell .assistant-shell .step-cta {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: #fff;
+  font-weight: 600;
+}
+.app-shell .assistant-shell .primary-btn:hover:not(:disabled),
+.app-shell .assistant-shell .step-cta:hover:not(:disabled) {
+  border-color: var(--blue-deep);
+  background: var(--blue-deep);
+}
+.app-shell .assistant-shell .quiet-btn,
+.app-shell .assistant-shell .link-btn {
+  padding: 0 8px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-2);
+}
+.app-shell .assistant-shell .link-btn {
+  color: var(--blue);
+}
+.app-shell .assistant-shell .danger-btn {
+  border-color: var(--alert);
+  color: var(--alert);
+}
+.assistant-shell a.primary-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 6px;
+  background: var(--blue);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.assistant-shell a.primary-btn:hover {
+  background: var(--blue-deep);
+}
+.assistant-shell a:not(.primary-btn) {
+  color: var(--blue);
+}
+.app-shell .assistant-shell details {
+  padding: 0;
+  border-bottom: 0;
+}
+.app-shell .assistant-shell summary {
+  width: fit-content;
+  color: var(--blue);
+}
+
+/* ---------- 侧栏里的会话列表 ---------- */
+.assistant-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.app-shell .assistant-side h2 {
+  margin: 16px 8px 4px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 400;
+}
+.assistant-side ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.assistant-side .side-empty {
+  margin: 4px 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.app-shell .assistant-side .side-new {
+  width: 100%;
+  min-height: 40px;
+  border: 1px solid var(--blue);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--blue);
+  font-weight: 600;
+}
+.app-shell .assistant-side .side-new:hover:not(:disabled) {
+  background: #eaf1fe;
+  filter: none;
+}
+.app-shell .assistant-side .sess {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 400;
+  text-align: left;
+}
+.app-shell .assistant-side .sess:hover:not(:disabled) {
+  background: var(--side-hover);
+  filter: none;
+}
+.app-shell .assistant-side .sess[aria-current="true"] {
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--col-line);
+}
+.assistant-side .sess .t {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.assistant-side .sess .m {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.assistant-side .sess .m > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.assistant-side .sess .m > .num {
+  flex: none;
+}
+
+/* ---------- 对话 ---------- */
+.assistant-conv {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-right: 1px solid var(--col-line);
+  background: #fff;
+}
+.assistant-conv .col {
+  width: 100%;
+  max-width: 808px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+.assistant-conv .conv-head {
+  flex: none;
+  border-bottom: 1px solid var(--col-line);
+}
+.assistant-conv .conv-head .col {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.assistant-conv .conv-title {
+  flex: 1;
+}
+.app-shell .assistant-conv h1 {
+  overflow: hidden;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-shell .assistant-conv .conv-meta {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.assistant-conv .conv-confirm,
+.assistant-conv .conv-alert {
+  flex: none;
+  border-bottom: 1px solid var(--col-line);
+  border-left: 4px solid var(--alert);
+  background: var(--warm);
+  font-size: 14px;
+}
+.assistant-conv .conv-confirm .col {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.app-shell .assistant-conv .conv-confirm p {
+  flex: 1 1 260px;
+  margin: 0;
+}
+.app-shell .assistant-conv .conv-alert p {
+  margin: 0 auto;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  overflow-wrap: anywhere;
+}
+.assistant-conv .sheet-jump {
+  display: none;
+  flex: none;
+  border-bottom: 1px solid var(--col-line);
+  background: var(--band);
+}
+/* 反向主轴的滚动容器：内容少时贴着输入框，内容多时默认停在最新一条，
+   子组件异步加载撑高后位置不变。还没选对话时从顶部排。 */
+.assistant-conv .conv-turns {
+  flex: 1;
+  display: flex;
+  flex-direction: column-reverse;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px 0;
+}
+.assistant-conv .conv-turns > .col {
+  flex: none;
+}
+.assistant-conv .conv-turns.is-start {
+  justify-content: flex-end;
+}
+.assistant-conv .turn {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  column-gap: 16px;
+  padding: 8px 0;
+}
+.assistant-conv .turn.me + .turn.me,
+.assistant-conv .turn:not(.me) + .turn.me,
+.assistant-conv .turn.step {
+  margin-top: 12px;
+  padding-top: 20px;
+  border-top: 1px solid var(--rule-soft);
+}
+.assistant-conv .who {
+  padding-top: 2px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.assistant-conv .who b {
+  display: block;
+}
+.assistant-conv .turn:not(.me) .who b {
+  color: var(--blue);
+}
+.assistant-conv .who time {
+  display: block;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.app-shell .assistant-conv .say p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.app-shell .assistant-conv .say p + p,
+.app-shell .assistant-conv .say ul + p {
+  margin-top: 8px;
+}
+.assistant-conv .me .say > p:first-child {
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+.app-shell .assistant-conv .say .turn-warn,
+.app-shell .assistant-conv .say .run-wait {
+  color: var(--alert);
+}
+.assistant-conv .mode {
+  display: inline-block;
+  margin-bottom: 6px;
+  padding: 0 6px;
+  border: 1px solid;
+  border-radius: 3px;
+  font-size: 12px;
+  line-height: 18px;
+}
+.assistant-conv .mode-model {
+  color: var(--blue);
+}
+.assistant-conv .mode-test_model {
+  border-style: dashed;
+}
+.assistant-conv .mode-structured {
+  border-color: var(--rule);
+  color: var(--ink-2);
+}
+.app-shell .assistant-conv .say .run-meta {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.assistant-conv .run-lines,
+.assistant-conv .run-questions {
+  margin: 8px 0 0;
+  padding-left: 1.2em;
+}
+.assistant-conv .run-questions {
+  font-weight: 600;
+}
+.assistant-conv .choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.assistant-conv .basis {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.assistant-conv .basis-item {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule-soft);
+}
+.app-shell .assistant-conv .basis .basis-head,
+.app-shell .assistant-conv .basis .basis-ref {
+  color: var(--ink-2);
+}
+.assistant-conv .basis-rows {
+  display: grid;
+  grid-template-columns: 7em minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 4px 0 0;
+}
+.assistant-conv .basis-rows dt {
+  color: var(--ink-2);
+}
+.assistant-conv .basis-rows dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* 办理步骤里的字段：结构化人员办理和各业务的方案编辑 */
+.app-shell .assistant-conv .step h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.app-shell .assistant-conv .step > .say > label {
+  display: block;
+  margin: 12px 0;
+}
+.app-shell .assistant-conv .step input:not([type="checkbox"]),
+.app-shell .assistant-conv .step select {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+}
+.app-shell .assistant-conv .step .step-cta {
+  margin: 8px 8px 0 0;
+}
+/* 建议与兜底表单：建议用一句话写明并给一个主按钮；表单默认收起 */
+.app-shell .assistant-conv .say .ask {
+  margin-top: 12px;
+  font-weight: 600;
+}
+.app-shell .assistant-conv .say .suggest-note {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.app-shell .assistant-conv .say .suggest-note.need {
+  color: var(--alert);
+}
+.app-shell .assistant-conv .suggest .step-cta {
+  margin-top: 10px;
+}
+.assistant-conv .form-fallback {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule-soft);
+  font-size: 14px;
+}
+.assistant-conv .form-fallback[open] > summary {
+  margin-bottom: 8px;
+}
+.app-shell .assistant-conv .form-fallback > label {
+  display: block;
+  margin: 12px 0;
+}
+.assistant-conv .conv-notice {
+  flex: none;
+  border-bottom: 1px solid var(--col-line);
+  border-left: 4px solid var(--blue);
+  background: var(--band);
+  font-size: 14px;
+}
+.assistant-conv .conv-notice .col {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.app-shell .assistant-conv .conv-notice p {
+  flex: 1 1 240px;
+  margin: 0;
+}
+.assistant-conv .activity {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule-soft);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.assistant-conv .events {
+  margin-top: 8px;
+  font-size: 13px;
+}
+.assistant-conv .events ol {
+  margin: 6px 0 0;
+  padding-left: 1.6em;
+  color: var(--ink-2);
+}
+.app-shell .assistant-conv .start-intro {
+  margin: 0 0 12px;
+  color: var(--ink-2);
+}
+.assistant-conv .biz {
+  border-top: 1px solid var(--rule);
+}
+.app-shell .assistant-conv .biz button {
+  display: grid;
+  grid-template-columns: 22px 9em minmax(0, 1fr);
+  align-items: baseline;
+  justify-content: stretch;
+  gap: 0;
+  width: 100%;
+  min-height: 0;
+  padding: 12px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+.assistant-conv .biz button::before {
+  content: "";
+  align-self: center;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--ink-3);
+  border-radius: 50%;
+}
+.assistant-conv .biz button[aria-checked="true"]::before {
+  border: 4px solid var(--blue);
+}
+.app-shell .assistant-conv .biz button:hover:not(:disabled) {
+  background: var(--band);
+}
+.assistant-conv .biz b {
+  font-weight: 600;
+}
+.assistant-conv .biz span {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.assistant-conv .biz button:disabled b {
+  font-weight: 400;
+}
+.assistant-conv .biz button:disabled::before {
+  border-style: dashed;
+}
+.assistant-conv .conv-foot {
+  flex: none;
+  padding: 14px 0 16px;
+  border-top: 1px solid var(--col-line);
+  background: var(--band);
+}
+.app-shell .assistant-conv .conv-foot textarea {
+  display: block;
+  width: 100%;
+  min-height: 64px;
+  margin: 0;
+  border-color: var(--rule);
+  background: #fff;
+  font-size: 15px;
+  resize: vertical;
+}
+.assistant-conv .conv-foot .row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.assistant-conv .conv-foot textarea + .row {
+  margin-top: 10px;
+}
+.assistant-conv .saved-note {
+  margin-right: auto;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+/* ---------- 办理单：表头、明细、签批区三段，签批区固定在底部 ---------- */
+.app-shell .assistant-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 20px;
+  background: var(--desk);
+}
+.assistant-pane .sheet {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--edge);
+  border-radius: 2px;
+  background: #fff;
+}
+.assistant-pane .sheet.blank {
+  padding: 18px 20px;
+  border-style: dashed;
+  border-color: #aebcd6;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.app-shell .assistant-pane .sheet.blank h2 {
+  margin-bottom: 4px;
+  color: var(--ink);
+  font-size: 15px;
+}
+.assistant-pane .sheet-head {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 18px 20px 0;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--blue);
+}
+.app-shell .assistant-pane .sheet-head h2 {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+.assistant-pane .rev {
+  color: var(--ink-2);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.assistant-pane .sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 20px 14px;
+}
+.assistant-pane .sheet-foot {
+  flex: none;
+  padding: 14px 20px 18px;
+  border-top: 1px solid var(--rule);
+}
+.app-shell .assistant-pane .state {
+  margin: 10px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.assistant-pane .state.need {
+  color: var(--alert);
+}
+.assistant-pane .state.need::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--alert);
+  vertical-align: 2px;
+}
+.assistant-pane .state.ok {
+  color: var(--done);
+}
+.assistant-pane .state.off {
+  color: var(--ink-2);
+}
+.assistant-pane .items {
+  width: 100%;
+  min-width: 0;
+  margin-top: 12px;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.assistant-pane .items th {
+  padding: 0 0 4px 10px;
+  border-bottom: 1px solid var(--rule);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 400;
+  text-align: right;
+  white-space: nowrap;
+}
+.assistant-pane .items td {
+  min-width: 0;
+  padding: 8px 0 8px 10px;
+  border-bottom: 1px solid var(--rule);
+  line-height: inherit;
+  text-align: right;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.assistant-pane .items th:first-child,
+.assistant-pane .items td:first-child {
+  padding-left: 0;
+  text-align: left;
+  white-space: normal;
+}
+.assistant-pane .items tr.main td {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.assistant-pane .items tr.desc td {
+  padding: 2px 0 8px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  white-space: normal;
+}
+.assistant-pane .items tfoot th {
+  padding: 10px 0 4px;
+  border-bottom: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+}
+.assistant-pane .items tfoot td {
+  padding: 8px 0 4px;
+  border-bottom: 0;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 30px;
+}
+.app-shell .assistant-pane .sheet-note {
+  margin: 10px 0 0;
+  color: var(--ink-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.app-shell .assistant-pane .sheet-note p {
+  margin: 0 0 4px;
+}
+.assistant-pane .sheet-note ul {
+  margin: 4px 0 0;
+  padding-left: 1.2em;
+}
+.assistant-pane .facts {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+.assistant-pane .facts > div {
+  display: grid;
+  grid-template-columns: 6em minmax(0, 1fr);
+  column-gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--rule-soft);
+}
+.assistant-pane .facts dt {
+  color: var(--ink-2);
+}
+.assistant-pane .facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.assistant-pane .facts small {
+  display: block;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.assistant-pane .hist {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule-soft);
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.app-shell .assistant-pane .hist summary {
+  color: var(--ink-2);
+}
+.assistant-pane .hist-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.assistant-pane .assistant-digest {
+  overflow-wrap: anywhere;
+}
+.assistant-pane .sign {
+  display: grid;
+  border: 1px solid #8fa6cc;
+}
+.assistant-pane .sign > div {
+  padding: 8px 12px 9px;
+}
+.assistant-pane .sign > div + div {
+  border-left: 1px solid #8fa6cc;
+}
+.assistant-pane .sign > .need {
+  background: var(--warm);
+}
+.assistant-pane .sign > .ok {
+  background: var(--done-tint);
+}
+.app-shell .assistant-pane .sign p {
+  margin: 0;
+}
+.assistant-pane .sign .role {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.assistant-pane .sign .name {
+  font-weight: 600;
+  line-height: 1.4;
+}
+.assistant-pane .sign .st {
+  margin-top: 4px;
+  font-size: 13px;
+}
+.assistant-pane .sign > .need .st {
+  color: var(--alert);
+  font-weight: 600;
+}
+.assistant-pane .sign > .ok .st {
+  color: var(--done);
+  font-weight: 600;
+}
+.app-shell .assistant-pane .foot-note,
+.app-shell .assistant-pane .why {
+  margin: 10px 0 0;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.assistant-pane .act {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+/* ---------- 窄于 1000px：对话和办理单上下排，整页滚动 ---------- */
+@media (max-width: 1000px) {
+  .app-shell.view-assistant {
+    height: auto;
+    overflow: visible;
+  }
+  .app-shell.view-assistant .app-main {
+    display: block;
+    height: auto;
+  }
+  .app-content.assistant-content {
+    display: block;
+  }
+  .app-shell .assistant-shell {
+    display: block;
+  }
+  .assistant-conv {
+    border-right: 0;
+  }
+  .assistant-conv .conv-turns {
+    overflow: visible;
+  }
+  .assistant-conv .sheet-jump {
+    display: block;
+  }
+  .app-shell .assistant-pane {
+    padding: 16px;
+    border-top: 1px solid var(--col-line);
+  }
+  .assistant-pane .sheet-body {
+    overflow: visible;
+  }
+  .assistant-conv .col {
+    padding: 0 16px;
+  }
+  .app-shell .assistant-conv .biz button {
+    grid-template-columns: 22px minmax(0, 1fr);
+  }
+  .assistant-conv .biz span {
+    grid-column: 2;
+  }
+}

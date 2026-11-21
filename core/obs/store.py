@@ -80,26 +80,55 @@ class TraceStore:
             ),
         )
 
-    async def list(self, subject, all_in_tenant=False, request_id=None):
+    async def list(
+        self,
+        subject,
+        all_in_tenant=False,
+        request_id=None,
+        *,
+        allowed_request_ids: set[str] | None = None,
+    ):
         from core.graph.approval_service import ApprovalError
 
+        if (
+            request_id
+            and not all_in_tenant
+            and allowed_request_ids is not None
+            and request_id not in allowed_request_ids
+        ):
+            return []
         try:
             async with self.connection() as conn:
-                return await (
+                rows = await (
                     await conn.execute(
                         "SELECT t.*,count(s.span_id) AS span_count,"
                         "max(s.ended_at) AS last_finished_at "
                         "FROM observation_traces t LEFT JOIN observation_spans s USING(trace_id) "
-                        "WHERE t.tenant=%s AND (%s OR t.owner_id=%s) "
+                        "WHERE t.tenant=%s AND (%s OR t.owner_id=%s OR t.request_id = ANY(%s)) "
                         "AND (%s::text IS NULL OR t.request_id=%s) GROUP BY t.trace_id "
                         "ORDER BY t.created_at DESC,t.trace_id LIMIT 100",
-                        (subject.tenant, all_in_tenant, subject.id, request_id, request_id),
+                        (
+                            subject.tenant,
+                            all_in_tenant,
+                            subject.id,
+                            list(allowed_request_ids or ()),
+                            request_id,
+                            request_id,
+                        ),
                     )
                 ).fetchall()
+                return rows
         except psycopg.Error as exc:
             raise ApprovalError(503, "trace_storage_unavailable") from exc
 
-    async def get(self, subject, trace_id, all_in_tenant=False):
+    async def get(
+        self,
+        subject,
+        trace_id,
+        all_in_tenant=False,
+        *,
+        allowed_request_ids: set[str] | None = None,
+    ):
         from core.graph.approval_service import ApprovalError
 
         try:
@@ -107,8 +136,14 @@ class TraceStore:
                 row = await (
                     await conn.execute(
                         "SELECT * FROM observation_traces WHERE trace_id=%s AND tenant=%s "
-                        "AND (%s OR owner_id=%s)",
-                        (trace_id, subject.tenant, all_in_tenant, subject.id),
+                        "AND (%s OR owner_id=%s OR request_id = ANY(%s))",
+                        (
+                            trace_id,
+                            subject.tenant,
+                            all_in_tenant,
+                            subject.id,
+                            list(allowed_request_ids or ()),
+                        ),
                     )
                 ).fetchone()
                 if not row:

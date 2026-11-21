@@ -1,0 +1,270 @@
+{
+  "$defs": {
+    "BusinessCapabilities": {
+      "properties": {
+        "onboarding": {
+          "$ref": "#/$defs/BusinessCapability"
+        },
+        "procurement": {
+          "$ref": "#/$defs/BusinessCapability"
+        },
+        "offboarding": {
+          "$ref": "#/$defs/BusinessCapability"
+        },
+        "role_change": {
+          "$ref": "#/$defs/BusinessCapability"
+        }
+      },
+      "required": [
+        "onboarding",
+        "procurement",
+        "offboarding",
+        "role_change"
+      ],
+      "title": "BusinessCapabilities",
+      "type": "object"
+    },
+    "BusinessCapability": {
+      "properties": {
+        "can_start": {
+          "title": "Can Start",
+          "type": "boolean"
+        },
+        "can_read_candidates": {
+          "title": "Can Read Candidates",
+          "type": "boolean"
+        },
+        "scope": {
+          "enum": [
+            "none",
+            "self",
+            "managed",
+            "object"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "reason_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason Code"
+        }
+      },
+      "required": [
+        "can_start",
+        "can_read_candidates",
+        "scope"
+      ],
+      "title": "BusinessCapability",
+      "type": "object"
+    },
+    "WorkspaceViews": {
+      "properties": {
+        "assistant": {
+          "default": true,
+          "title": "Assistant",
+          "type": "boolean"
+        },
+        "workspace": {
+          "default": true,
+          "title": "Workspace",
+          "type": "boolean"
+        },
+        "workspace_scope": {
+          "enum": [
+            "self",
+            "authorized"
+          ],
+          "title": "Workspace Scope",
+          "type": "string"
+        },
+        "duty": {
+          "enum": [
+            "employee",
+            "manager",
+            "hr",
+            "finance",
+            "security",
+            "operations"
+          ],
+          "title": "Duty",
+          "type": "string"
+        },
+        "duties": {
+          "default": [],
+          "items": {
+            "enum": [
+              "employee",
+              "manager",
+              "hr",
+              "finance",
+              "security",
+              "operations"
+            ],
+            "type": "string"
+          },
+          "title": "Duties",
+          "type": "array"
+        }
+      },
+      "required": [
+        "workspace_scope",
+        "duty"
+      ],
+      "title": "WorkspaceViews",
+      "type": "object"
+    }
+  },
+  "description": "入口提示，不构成针对具体对象或动作的授权。",
+  "properties": {
+    "can_review_requests": {
+      "title": "Can Review Requests",
+      "type": "boolean"
+    },
+    "can_execute": {
+      "title": "Can Execute",
+      "type": "boolean"
+    },
+    "can_authorize_recovery": {
+      "title": "Can Authorize Recovery",
+      "type": "boolean"
+    },
+    "can_reconcile": {
+      "title": "Can Reconcile",
+      "type": "boolean"
+    },
+    "can_resolve": {
+      "title": "Can Resolve",
+      "type": "boolean"
+    },
+    "can_request_procurement": {
+      "title": "Can Request Procurement",
+      "type": "boolean"
+    },
+    "can_read_ledger": {
+      "title": "Can Read Ledger",
+      "type": "boolean"
+    },
+    "can_manage_threshold": {
+      "title": "Can Manage Threshold",
+      "type": "boolean"
+    },
+    "can_prepare_personnel": {
+      "title": "Can Prepare Personnel",
+      "type": "boolean"
+    },
+    "can_confirm_personnel": {
+      "title": "Can Confirm Personnel",
+      "type": "boolean"
+    },
+    "can_review_handover": {
+      "title": "Can Review Handover",
+      "type": "boolean"
+    },
+    "can_read_personnel": {
+      "title": "Can Read Personnel",
+      "type": "boolean"
+    },
+    "can_request_personnel": {
+      "title": "Can Request Personnel",
+      "type": "boolean"
+    },
+    "can_read_trace": {
+      "title": "Can Read Trace",
+      "type": "boolean"
+    },
+    "readable_inventory_systems": {
+      "items": {
+        "enum": [
+          "identity",
+          "code",
+          "ticket",
+          "money"
+        ],
+        "type": "string"
+      },
+      "title": "Readable Inventory Systems",
+      "type": "array"
+    },
+    "tenant": {
+      "title": "Tenant",
+      "type": "string"
+    },
+    "member_active": {
+      "title": "Member Active",
+      "type": "boolean"
+    },
+    "organization_version": {
+      "default": 0,
+      "title": "Organization Version",
+      "type": "integer"
+    },
+    "managed_departments": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Managed Departments",
+      "type": "array"
+    },
+    "roles": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Roles",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": 2,
+      "default": 2,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "recommended_view": {
+      "enum": [
+        "assistant",
+        "workspace"
+      ],
+      "title": "Recommended View",
+      "type": "string"
+    },
+    "businesses": {
+      "$ref": "#/$defs/BusinessCapabilities"
+    },
+    "views": {
+      "$ref": "#/$defs/WorkspaceViews"
+    }
+  },
+  "required": [
+    "can_review_requests",
+    "can_execute",
+    "can_authorize_recovery",
+    "can_reconcile",
+    "can_resolve",
+    "can_request_procurement",
+    "can_read_ledger",
+    "can_manage_threshold",
+    "can_prepare_personnel",
+    "can_confirm_personnel",
+    "can_review_handover",
+    "can_read_personnel",
+    "can_request_personnel",
+    "can_read_trace",
+    "readable_inventory_systems",
+    "tenant",
+    "member_active",
+    "managed_departments",
+    "roles",
+    "recommended_view",
+    "businesses",
+    "views"
+  ],
+  "title": "WorkspaceCapabilities",
+  "type": "object"
+}

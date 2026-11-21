@@ -5,11 +5,12 @@ from __future__ import annotations
 import re
 from datetime import date
 from typing import Literal, Protocol
-from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, model_serializer
 
 from core.graph.contracts import Plan, PlanStep, Ref, StrictModel
+from core.graph.requests import MemorySelection as MemorySelection
+from core.graph.requests import RequestEnvelope
 from core.guardrails.slots import extract
 
 
@@ -68,18 +69,35 @@ class OnboardingFacts(StrictModel):
         return missing
 
 
-class MemorySelection(StrictModel):
-    session_id: UUID | None = None
-    session_version: int | None = Field(default=None, ge=0)
-    use_preferences: bool = False
-    use_organization: bool = False
-
-
-class PlanningRequest(StrictModel):
-    text: str = Field(min_length=1, max_length=4000)
-    today: date = Field(default_factory=date.today)
+class PlanningRequest(RequestEnvelope):
+    # Strict business routing. The request hash stays compatible because the default is
+    # omitted when serialized; additional business types need their own facts contract.
+    business_type: Literal["onboarding"] = "onboarding"
     facts: OnboardingFacts = Field(default_factory=OnboardingFacts)
-    memory: MemorySelection | None = None
+    # Stable CaseFlow person IDs. P5 resolves names, accounts, departments and resources
+    # from trusted HR/organization records before planning.
+    target_person_ids: list[str] = Field(default_factory=list, max_length=10)
+    procurement: dict | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler):
+        # Existing approval/session idempotency hashes must survive this optional field.
+        result = handler(self)
+        if self.procurement is None:
+            result.pop("procurement", None)
+        if self.business_type == "onboarding":
+            result.pop("business_type", None)
+        if not self.target_person_ids:
+            result.pop("target_person_ids", None)
+        if not self.followups:
+            result.pop("followups", None)
+        if not self.auto_execute:
+            result.pop("auto_execute", None)
+        if self.confirmed_plan_digest is None:
+            result.pop("confirmed_plan_digest", None)
+        if self.auto_confirmation is None:
+            result.pop("auto_confirmation", None)
+        return result
 
 
 class Interpreter(Protocol):
@@ -88,18 +106,42 @@ class Interpreter(Protocol):
     async def understand(self, request: PlanningRequest) -> OnboardingFacts: ...
 
 
+def employee_mentions(text: str) -> list[dict[str, str]]:
+    matches = re.findall(r"([一-鿿]{2,4})[（(]([a-z][a-z0-9_-]{0,63})[)）]", text)
+    return [dict(name=name, username=username) for name, username in matches]
+
+
+async def interpret_turns(interpreter: Interpreter, request: PlanningRequest) -> OnboardingFacts:
+    """Reparse original inputs, never redacted output. Later explicit values replace earlier ones.
+
+    An employee list in a follow-up replaces the complete roster, rather than appending people.
+    Memory is resolved by RecallInterpreter only after all explicit turns are merged.
+    """
+    values = {}
+    for text in [request.text, *request.followups]:
+        turn = request.model_copy(
+            update={"text": text, "followups": [], "facts": OnboardingFacts(), "memory": None}
+        )
+        parsed = await interpreter.understand(turn)
+        values.update(
+            {k: v for k, v in parsed.model_dump(mode="json").items() if v is not None and v != []}
+        )
+    values.update(request.facts.model_dump(mode="json", exclude_unset=True))
+    return OnboardingFacts.model_validate(values)
+
+
 class RuleInterpreter:
     name = "rules"
 
     async def understand(self, request: PlanningRequest) -> OnboardingFacts:
+        if request.followups:
+            return await interpret_turns(self, request)
         text = request.text
         slots = extract(text, "provision_employee", today=request.today).values
         values = {key: slots[key] for key in ("role", "start_date", "end_date") if key in slots}
-        employees = re.findall(r"([一-鿿]{2,4})[（(]([a-z][a-z0-9_-]{0,63})[)）]", text)
+        employees = employee_mentions(text)
         if employees:
-            values["employees"] = [
-                dict(name=name, username=username) for name, username in employees
-            ]
+            values["employees"] = employees
         for key, pattern in {
             "quantity": r"(\d+)\s*(?:个|位|名)\s*(?:实习生|员工|新人|同事)",
             "email_domain": r"邮箱域\s*[:：=]?\s*([a-z0-9.-]+\.[a-z]{2,})",
@@ -123,7 +165,9 @@ class RuleInterpreter:
         return OnboardingFacts.model_validate(values)
 
 
-def make_plan(facts: OnboardingFacts, evidence_ids: list[str]) -> Plan:
+def make_plan(
+    facts: OnboardingFacts, evidence_ids: list[str], *, trusted_onboarding: bool = False
+) -> Plan:
     if facts.questions():
         raise ValueError("incomplete_facts")
     steps = []
@@ -181,7 +225,9 @@ def make_plan(facts: OnboardingFacts, evidence_ids: list[str]) -> Plan:
                         "assignee_id": Ref(step=user),
                         "title": f"入职验收：{employee.name}，权限截止 {facts.end_date}",
                     },
-                    depends_on=[user, invite],
+                    # P5 ordinary work precedes its separate high-risk access gate.
+                    # Old plans retain their original dependency and serialized hash.
+                    depends_on=[user] if trusted_onboarding else [user, invite],
                     risk="low",
                     reversibility="irreversible",
                     rollback="当前工具没有删除工单接口，后续只能人工关闭。",
@@ -250,8 +296,13 @@ def make_plan(facts: OnboardingFacts, evidence_ids: list[str]) -> Plan:
         warnings=[
             "补偿按步骤 saga_group 分组：身份与访问权限分开；组外成功保留。补偿不是删除审计历史。",
             "仅预演：尚未创建业务资源；审批通过后才能正式执行。",
-            f"入职 {facts.start_date}、权限截止 {facts.end_date} 为计划约束；"
-            "MockCorp 尚无定时开通/到期回收能力。",
+            (
+                f"入职 {facts.start_date} 当地09:00前等待生效；权限截止 {facts.end_date}。"
+                "到期记录交由 P6 回收，本期不执行到期回收。"
+                if trusted_onboarding
+                else f"入职 {facts.start_date}、权限截止 {facts.end_date} 为计划约束；"
+                "MockCorp 尚无定时开通/到期回收能力。"
+            ),
             "预演 ID 不预留；正式执行必须重新校验状态、授权和有效期。",
         ],
     )

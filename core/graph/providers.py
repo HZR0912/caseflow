@@ -10,7 +10,7 @@ import json
 import httpx
 from apps.api.settings import PlanningProvider
 
-from core.graph.onboarding import OnboardingFacts, PlanningRequest, RuleInterpreter
+from core.graph.onboarding import OnboardingFacts, PlanningRequest, RuleInterpreter, interpret_turns
 from core.guardrails.pii import mask
 from core.obs.model import completion
 
@@ -22,6 +22,8 @@ class FallbackInterpreter:
         self.name = "rules"
 
     async def understand(self, request: PlanningRequest) -> OnboardingFacts:
+        if request.followups:
+            return await interpret_turns(self, request)
         baseline = await RuleInterpreter().understand(request)
         masked = mask(request.text)
         text = masked.text

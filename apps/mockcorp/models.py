@@ -18,8 +18,11 @@ class MockSettings(BaseSettings):
     initial_balance_cents: int = Field(default=100_000, ge=0)
     code_seat_limit: int = Field(default=3, ge=1)
     allowed_email_domains: list[str] = Field(
-        default_factory=lambda: ["example.com", "mockcorp.test"]
+        default_factory=lambda: ["example.com", "mockcorp.test", "r2.example.com"]
     )
+    # 供应方校验调用授权用的共享密钥。与 CaseFlow 的 EXECUTION_ENCRYPTION_KEY 分开：
+    # 前者只证明“这次调用被批准”，后者负责加密执行载荷。
+    provider_grant_secret: SecretStr = Field(default=SecretStr(""), repr=False)
 
 
 class Input(BaseModel):
@@ -73,6 +76,9 @@ class CreateOrder(Input):
     item: Name
     quantity: int = Field(strict=True, ge=1, le=1000)
     unit_price_cents: Cents
+    # P7: when present the signed quote is authoritative. The body price must
+    # equal the quoted price or the supplier rejects the order.
+    quote: str | None = Field(default=None, min_length=1, max_length=8192)
 
 
 class BindSeat(Input):

@@ -13,6 +13,7 @@ const props = defineProps<{
   // 展开表单并显示失败提示，不显示”查证后给出建议”。
   runFailed?: boolean;
   initialRevisionOf?: string;
+  revisionDraft?: {parent_id: string; item_id: string; purpose: string; target_quantity: number};
   initialCorrectionId?: string;
   retainedCount?: number;
   resumeSeq?: number;
@@ -176,6 +177,13 @@ let attempt: any = null;
 const root = "/v1/assistant/conversations/";
 const post = (body: any) => ({ method: "POST", body: JSON.stringify(body) });
 function restore() {
+  if (props.revisionDraft) {
+    const draft = props.revisionDraft;
+    revisionOf.value = draft.parent_id;
+    purpose.value = draft.purpose;
+    lines.value = [{item_id: draft.item_id, quantity: draft.target_quantity, assignee_ids: [], reuse: false}];
+    return;
+  }
   const saved = [...props.conversation.turns]
     .reverse()
     .find((t: any) => t.facts?.procurement_draft);

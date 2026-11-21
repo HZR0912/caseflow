@@ -1,0 +1,127 @@
+{
+  "baseline": "8996ccba411340e6956dea4d89565eeffeb6c71d",
+  "accepted": true,
+  "t12_spec_accepted": true,
+  "t12_standards_accepted": true,
+  "acceptance_scope": "T12 only. All three final targeted failures reproduced on 8996ccb with the same fixtures. The historical full-suite run recorded 231 failures without individual attribution.",
+  "boundary": "Local Edge, HTTP, PostgreSQL, OPA and synthetic MockCorp; paid model disabled",
+  "runs": [
+    {"id":"close-final-t12","command":"python -m scripts.verify_integration tests/test_t12_revision_integration.py tests/batch1_procurement_browser.py -k t12 -q","exit_code":0,"path":"tmp/t12-8996ccb/close-final-t12.log","sha256":"c2894706aae7d2549b33161bc032797a92a71adee75bd9e5be5a89167d85b816"},
+    {"id":"close-web-full","command":"npm.cmd test (apps/web)","exit_code":0,"path":"tmp/t12-8996ccb/close-web-full.log","sha256":"5e9f220f80879df8318cd6c505834917ed796368c56e0c97481db40e6c9e509e"},
+    {"id":"close-build","command":"npm.cmd run build (isolated apps/web)","exit_code":0,"path":"tmp/t12-8996ccb/close-build.log","sha256":"669ad4f3de8f057c1e95c379280ff17eec5c51cdaa0336f0a0fac4ed3531137e"},
+    {"id":"close-final-python","command":"python -m scripts.verify_integration (24 test modules; expanded arguments in log) -q","exit_code":1,"path":"tmp/t12-8996ccb/close-final-python.log","sha256":"1c0457c07dd30f49a0bcec60459e8aba80a8c357e3386acd9306514b3457aa1a"},
+    {"id":"close-baseline-targets","command":"python -m scripts.verify_integration (baseline; expanded arguments in log) -q","exit_code":1,"path":"tmp/t12-8996ccb/close-baseline-targets.log","sha256":"9e67b792f33385823d0db423ec17e2eccc4ec647f0f0926f6c6138fae70b50e9"},
+    {
+      "id": "baseline-access",
+      "command": "python -m scripts.verify_integration tests/test_access_lifecycle_fence_integration.py -x --tb=short -q (baseline code)",
+      "exit_code": 1,
+      "path": "tmp/t12-8996ccb/baseline-access.log",
+      "sha256": "c53a6502b3e2d09022759b087c064d42ade14989c7e3a2358c79e22db852f47e"
+    },
+    {
+      "id": "evidence-replaced",
+      "command": "python -m scripts.verify_integration tests/batch1_procurement_browser.py -k replaced_request -q",
+      "exit_code": 0,
+      "path": "tmp/t12-8996ccb/evidence-replaced.log",
+      "sha256": "1053f78f2d3b3ea69af9693b04d984e82633c5d6a9c2ba4a61c7c79b11978146"
+    },
+    {
+      "id": "green1",
+      "command": "python -m scripts.verify_integration tests/batch1_procurement_browser.py -k t12 -q",
+      "exit_code": 0,
+      "path": "tmp/t12-8996ccb/green1.log",
+      "sha256": "d246bb5c763331eab98e3b84014e73f7ee23669953176773c9dd096957a5c1ed"
+    },
+    {
+      "id": "green2",
+      "command": "python -m scripts.verify_integration tests/batch1_procurement_browser.py -k replaced_request -q",
+      "exit_code": 0,
+      "path": "tmp/t12-8996ccb/green2.log",
+      "sha256": "ff69a0b24970b56f6de6402585852c0b42c0377dbee09ba14d8a97f184537d0b"
+    },
+    {
+      "id": "green3",
+      "command": "python -m scripts.verify_integration tests/batch1_procurement_browser.py -k explicit_separate -q",
+      "exit_code": 0,
+      "path": "tmp/t12-8996ccb/green3.log",
+      "sha256": "163d283dca5ddf267874b1ee8bf721fe41f928cbecbdfd54fc24ee2ac2afc74e"
+    },
+    {
+      "id": "green4",
+      "command": "python -m scripts.verify_integration tests/batch1_procurement_browser.py -k pending_three -q",
+      "exit_code": 0,
+      "path": "tmp/t12-8996ccb/green4.log",
+      "sha256": "08acce6544af854830eb9764b7ec6aa5c6ba8c7537f0eac9890cf2fa19493aa8"
+    },
+    {
+      "id": "probe-access",
+      "command": "python -m scripts.verify_integration tests/test_access_lifecycle_fence_integration.py -x --tb=short -q",
+      "exit_code": 1,
+      "path": "tmp/t12-8996ccb/probe-access.log",
+      "sha256": "5d7913d52afcd388d3a84b1e085ef8151a56ada1cf179fd5cb68fa7d56d45a36"
+    },
+    {
+      "id": "python-full-final",
+      "command": "python -m scripts.verify_integration tests -q",
+      "exit_code": 1,
+      "path": "tmp/t12-8996ccb/python-full-final.log",
+      "sha256": "0d5ebd053e04044b627a6516215e6ce24ec94989800af5894788051e153df498"
+    },
+    {
+      "id": "red1",
+      "command": "python -m scripts.verify_integration tests/batch1_procurement_browser.py::test_t12_prepare_four_preserves_pending_three -q",
+      "exit_code": 1,
+      "path": "tmp/t12-8996ccb/red1.log",
+      "sha256": "b1b18f60901aed2e9e4c4f3c6a5f50870c42da761b645e3b48a3884082e25e5c"
+    },
+    {
+      "id": "red2",
+      "command": "python -m scripts.verify_integration tests/batch1_procurement_browser.py -k replaced_request -q",
+      "exit_code": 1,
+      "path": "tmp/t12-8996ccb/red2.log",
+      "sha256": "e208658bb9092fb8ffb88d545a7987829057748fb49b7e7c1ec4b609d699aa7a"
+    },
+    {
+      "id": "red2b",
+      "command": "python -m scripts.verify_integration tests/batch1_procurement_browser.py -k replaced_request -q",
+      "exit_code": 1,
+      "path": "tmp/t12-8996ccb/red2b.log",
+      "sha256": "13f6cced1fb8acea4560b6b794ef2cd64f5de81677d90a97dbb112b7e3699582"
+    },
+    {
+      "id": "red3",
+      "command": "python -m scripts.verify_integration tests/batch1_procurement_browser.py -k explicit_separate -q",
+      "exit_code": 1,
+      "path": "tmp/t12-8996ccb/red3.log",
+      "sha256": "2a7467887d7ca711616ffaa86c99544f0164145edc7db6140f8e64eaecaa961b"
+    },
+    {
+      "id": "red4",
+      "command": "python -m scripts.verify_integration tests/batch1_procurement_browser.py -k pending_three -q",
+      "exit_code": 1,
+      "path": "tmp/t12-8996ccb/red4.log",
+      "sha256": "4a072566fa420fdb83c91399d37f713b4865b376cf1352c8e154dfadbbbdbf79"
+    },
+    {
+      "id": "reviewed-three",
+      "command": "python -m scripts.verify_integration tests/batch1_procurement_browser.py -k t12 -q",
+      "exit_code": 0,
+      "path": "tmp/t12-8996ccb/reviewed-three.log",
+      "sha256": "0d71cc6f2958c54044e8758b80d59463af2ef34daaf4397814d685873c68910f"
+    },
+    {
+      "id": "reviewed-three-build",
+      "command": "npm.cmd run build (isolated apps/web)",
+      "exit_code": 0,
+      "path": "tmp/t12-8996ccb/reviewed-three-build.log",
+      "sha256": "51ff392ce6d321308f1abff7055e5932c51299fc889da2a8a70ead37a44ee38a"
+    },
+    {
+      "id": "reviewed-vitest",
+      "command": "npm.cmd --prefix apps/web test",
+      "exit_code": 0,
+      "path": "tmp/t12-8996ccb/reviewed-vitest.log",
+      "sha256": "036b902722048047bbe8a5de5acb856661bc5502c1e68dc604d11e0bdde2d927"
+    }
+  ]
+}

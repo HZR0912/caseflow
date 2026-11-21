@@ -6,7 +6,7 @@ import path from 'node:path';
 
 const require = createRequire(path.resolve('apps/web/package.json'));
 const { chromium, expect } = require('@playwright/test');
-const { origin, output, case: scenario } = JSON.parse(process.env.CASEFLOW_BATCH1_BROWSER);
+const { origin, output, case: scenario, session, ids } = JSON.parse(process.env.CASEFLOW_BATCH1_BROWSER);
 if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Loopback only');
 const report = { result: 'failed', scenario, stage: 'launch', calls: [], page_errors: [] };
 const requests = [];
@@ -249,7 +249,7 @@ async function workbench({ fromAssistant }) {
   if (inventory) expect((await inventory).status()).toBe(200);
   const quoted = await quote;
   expect(quoted.status()).toBe(200);
-  const { total_cents, quantity: quotedQuantity, item_id, valid_until } = await quoted.json();
+  const { total_cents, quantity: quotedQuantity, item_id, valid_until, quote: signedQuote } = await quoted.json();
   expect({ total_cents, quotedQuantity, item_id }).toEqual({
     total_cents: 16500, quotedQuantity: 3, item_id: 'ci-seat',
   });
@@ -344,6 +344,67 @@ async function workbench({ fromAssistant }) {
     const originalLink = page.locator(`a[href="#/workspace/requests/${original.id}"]`).first();
     await expect(originalLink).toBeVisible();
     expect(purchasePosts()).toHaveLength(1);
+    if (scenario === 't12-separate') {
+      const oldUrl = page.url();
+      await page.getByRole('textbox', { name: '描述需求' }).fill('另外申请 1 席');
+      await button(page, '发送并查证').click();
+      await expect(page).not.toHaveURL(oldUrl);
+      const separate = page.getByRole('region', { name: '已保存采购草稿' });
+      await expect(separate).toContainText(/ci-seat\s+1\s+席/);
+      await expect(separate).not.toContainText(original.id);
+      expect((await currentRequests()).map(r => r.id)).toEqual([original.id]);
+      const after = await api(`/v1/approval-requests/${original.id}`);
+      expect(after.value.snapshot.procurement.quotes[0].quantity).toBe(3);
+      expect(after.value.plan_hash).toBe(persisted.value.plan_hash);
+      await page.screenshot({ path: path.join(output, '03-t12-separate-draft.png') });
+      await mobileScreenshot('03-t12-separate-draft-mobile-390.png', separate);
+      return;
+    }
+    if (scenario === 't12-replaced') {
+      const replacement = await api(`${submitPath}/${original.id}/revise`, {
+        actor: 'emp', method: 'POST', key: 'explicit-employee-revision',
+        body: JSON.stringify({purpose, text: '已确认原申请的用途修订', expected_total_cents: 16500,
+          lines: [{item_id: 'ci-seat', quantity: 3, quote: signedQuote}]}),
+      });
+      expect(replacement.status, JSON.stringify(replacement.value)).toBe(200);
+      const before = await api(`/v1/approval-requests/${original.id}`);
+      const ids = (await currentRequests()).map(r => r.id).sort();
+      expect(ids).toEqual([original.id, replacement.value.id].sort());
+      await page.getByRole('textbox', { name: '描述需求' }).fill('请把原申请从 3 席改成 4 席');
+      await button(page, '发送并查证').click();
+      await expect(page.getByText(/原申请已被.*修订.*替代/)).toBeVisible();
+      await expect(page.getByRole('region', { name: '采购修订草稿' })).toHaveCount(0);
+      expect((await currentRequests()).map(r => r.id).sort()).toEqual(ids);
+      const after = await api(`/v1/approval-requests/${original.id}`);
+      expect(after.value.status).toBe(before.value.status);
+      expect(after.value.plan_hash).toBe(before.value.plan_hash);
+      await page.screenshot({ path: path.join(output, '03-t12-replaced-blocked.png') });
+      await mobileScreenshot(
+        '03-t12-replaced-blocked-mobile-390.png',
+        page.getByText(/原申请已被.*修订.*替代/).first(),
+      );
+      return;
+    }
+    if (scenario === 't12-revision') {
+      report.stage = 'prepare-linked-revision';
+      await page.getByRole('textbox', { name: '描述需求' }).fill('改成 4 席');
+      await button(page, '发送并查证').click();
+      const draft = page.getByRole('region', { name: '采购修订草稿' });
+      await expect(draft).toContainText(original.id);
+      await expect(draft).toContainText(/目标总数\s*4\s*席/);
+      await expect(page.getByLabel('席位数量', { exact: true })).toHaveValue('4');
+      await expect(page.getByRole('combobox', { name: '选择商品' })).toHaveValue('ci-seat');
+      const after = await api(`/v1/approval-requests/${original.id}`);
+      expect(after.status).toBe(200);
+      expect(after.value.status).toBe('awaiting_approval');
+      expect(after.value.current_gate).toBe(persisted.value.current_gate);
+      expect(after.value.plan_hash).toBe(persisted.value.plan_hash);
+      expect(after.value.snapshot.procurement.quotes[0].quantity).toBe(3);
+      expect((await currentRequests()).map(r => r.id)).toEqual([original.id]);
+      await page.screenshot({ path: path.join(output, '03-t12-revision-draft.png') });
+      await mobileScreenshot('03-t12-revision-draft-mobile-390.png', draft);
+      return;
+    }
     report.stage = 'workspace-lookup-replay-conflict';
     const lookup = await api(workspace);
     expect(lookup.status).toBe(200);
@@ -451,7 +512,23 @@ try {
   captureNetwork(page, 'primary');
   report.stage = 'login';
   await login(scenario === 't11' ? desk : assistant);
-  if (['t11', 'assistant-to-workbench', 'workspace-save-discard', 'workspace-two-tabs'].includes(scenario)) {
+  if (scenario === 't12-linked') {
+    await page.goto(new URL(`${assistant}/${session}`, origin).href);
+    const originalUrl = page.url();
+    const input = page.getByRole('textbox', { name: '描述需求' });
+    await input.fill('改成 4 席');
+    await button(page, '发送并查证').click();
+    const clarification = page.getByText(/按编号选择要修订的申请/);
+    await expect(clarification).toContainText(`${ids[0]} 已被 ${ids[1]} 替代`);
+    await expect(page.getByRole('region', {name: '采购修订草稿'})).toHaveCount(0);
+    await page.screenshot({path: path.join(output, 'linked-choose-request.png')});
+    await input.fill('另外申请 1 席');
+    await button(page, '发送并查证').click();
+    await expect(page).not.toHaveURL(originalUrl);
+    const separate = page.getByRole('region', {name: '已保存采购草稿'});
+    await expect(separate).toContainText(/ci-seat\s+1\s+席/);
+    await mobileScreenshot('linked-separate-mobile.png', separate);
+  } else if (['t11', 'assistant-to-workbench', 'workspace-save-discard', 'workspace-two-tabs', 't12-revision', 't12-replaced', 't12-separate'].includes(scenario)) {
     await workbench({ fromAssistant: scenario !== 't11' });
   } else {
     await consult();

@@ -143,7 +143,8 @@ async def journal(conn, parent):
     return entries
 
 
-async def validate_revision(conn, parent, body):
+async def revision_paid_items(conn, parent):
+    """Reject replaced or unreconciled sources before preparing any revision."""
     successor = await (
         await conn.execute(
             "SELECT request_id FROM procurement_revisions WHERE tenant=%s AND parent_request_id=%s "
@@ -189,6 +190,11 @@ async def validate_revision(conn, parent, body):
             if not result or result.get("id") != entry["result"]["id"]:
                 raise ApprovalError(409, "procurement_order_receipt_unproven")
             paid[result["item"]] = result["id"]
+    return paid
+
+
+async def validate_revision(conn, parent, body):
+    paid = await revision_paid_items(conn, parent)
     for line in body.lines:
         if line.item_id in paid and line.reuse_order_id != paid[line.item_id]:
             raise ApprovalError(409, "procurement_paid_item_requires_original_license_reuse")

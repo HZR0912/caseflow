@@ -9,7 +9,7 @@ import psycopg
 from cryptography.fernet import InvalidToken
 from psycopg.types.json import Jsonb
 
-from core.assistant import procurement_draft
+from core.assistant import procurement_draft, submitted_procurement
 from core.assistant.procurement_goal import named_recipients, requirement_ask, requirement_update
 from core.errors import ApprovalError
 from core.graph.approval_service import digest
@@ -411,7 +411,18 @@ class Conversations:
                     requested=sorted(goals),
                     action="create_new_business_conversation",
                 )
-            if row["business_type"] == "procurement":
+            followup = None
+            if row["business_type"] == "procurement" and view["submissions"]:
+                followup = await submitted_procurement.followup(
+                    conn, self.approvals.on_connection(conn), subject,
+                    view["submissions"], body.content,
+                )
+            if followup:
+                if draft := followup.get("revision_draft"):
+                    draft["purpose"] = self.safe(draft["purpose"])
+                safe.update(followup)
+                safe["requirement_state"] = view.get("requirement_state", {})
+            elif row["business_type"] == "procurement":
                 current = view.get("requirement_state", {})
                 raw_draft = safe["facts"].get("procurement_draft")
                 text = safe.get("selected_content", safe["content"])

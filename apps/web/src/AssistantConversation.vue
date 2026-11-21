@@ -436,6 +436,9 @@ const title = computed(() => {
   return props.conversationId ? "办事助手" : "新办理";
 });
 const lastTurn = computed(() => current.value?.turns.at(-1));
+const revisionDraft = computed(() => {
+  return lastTurn.value?.revision_draft || null;
+});
 // 与原“查证本轮需求”的可用条件一致：最新一轮就是当前会话版本。
 const canInvestigate = computed(
   () => !!lastTurn.value && lastTurn.value.version === current.value.version,
@@ -950,6 +953,19 @@ async function send() {
   await run(async () => {
     const saved = await saveTurn();
     if (!saved) return;
+    if (current.value?.business_type === 'procurement' && current.value.submissions?.length) {
+      const generation = conversationGeneration;
+      await load();
+      const latest = current.value?.turns.at(-1);
+      if (!alive || conversationGeneration !== generation || latest?.turn_key !== saved.turn_key) return;
+      if (latest?.separate_demand) {
+        const {item_id: itemId, quantity} = latest.separate_demand;
+        const text = `申请采购 ${itemId} ${quantity} 席`;
+        await startBusiness('procurement', text, undefined, { input: { content: text, context: [] }, turns: [text], itemId });
+        return;
+      }
+      if (latest?.revision_draft || latest?.revision_blocked || latest?.separate_blocked) return;
+    }
     await investigateTurn(saved);
     await load();
   });
@@ -1193,6 +1209,12 @@ onBeforeUnmount(() => {
       >
         <div class="col">
           <template v-if="current">
+            <p v-if="lastTurn?.revision_blocked" role="status">{{ lastTurn.revision_blocked }}</p>
+            <p v-if="lastTurn?.separate_blocked" role="status">{{ lastTurn.separate_blocked }}</p>
+            <section v-if="revisionDraft" aria-label="采购修订草稿">
+              <p>修订原申请 {{ revisionDraft.parent_id }} · 目标总数 {{ revisionDraft.target_quantity }} 席</p>
+              <p>修订尚未提交，原申请未改动。</p>
+            </section>
             <section v-if="savedWorkspace?.draft" aria-label="已保存采购草稿">
               <p>已保存草稿 · 版本 {{ savedWorkspace.version }} · {{ savedWorkspace.draft.purpose }}</p>
               <p v-if="savedWorkspace.changed_fields?.length">工作台已更新：{{ savedWorkspace.changed_fields.map(f => f === 'lines' ? '商品、数量或接收人' : '采购用途').join('、') }}。</p>
@@ -1491,6 +1513,7 @@ onBeforeUnmount(() => {
                   :explanation="procurementExplanation"
                   :model-available="modelAvailable"
                   :initial-revision-of="selectedUnfinished?.requestId"
+                  :revision-draft="!selectedUnfinished ? revisionDraft : undefined"
                   :initial-correction-id="selectedUnfinished?.correctionId"
                   :retained-count="selectedUnfinished?.retainedCount"
                   :resume-seq="selectedUnfinished?.seq"

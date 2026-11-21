@@ -107,7 +107,7 @@ async def read_effects(live):
     return rows, counts, state, journal, [str(link["request_id"]) for link in links]
 
 
-async def run_browser(live, case):
+async def run_browser(live, case, **scenario_inputs):
     runtime = live.output / "browser-runtime"
     runtime.mkdir()
     node = shutil.which("node")
@@ -122,7 +122,7 @@ async def run_browser(live, case):
                 "TMP": str(runtime),
                 "TEMP": str(runtime),
                 "CASEFLOW_BATCH1_BROWSER": json.dumps(
-                    {"origin": live.url, "output": str(live.output), "case": case}
+                    dict(origin=live.url, output=str(live.output), case=case, **scenario_inputs)
                 ),
             },
             stdout=log,
@@ -255,8 +255,73 @@ async def test_first_batch_buy_three_then_find_original(live):
     await verify_browser_case(live, "assistant-to-workbench", submits=True, conversations=1)
 
 
+async def test_t12_prepare_four_preserves_pending_three(live):
+    await verify_browser_case(live, "t12-revision", submits=True, conversations=1)
+    from tests.test_p7_procurement_integration import decide, detail
+
+    rows, *_ = await read_effects(live)
+    rid = str(rows[0]["id"])
+    original = await detail(live.c, rid)
+    approved = await decide(live.c, rid, original["plan_hash"], original["current_gate"], "lead")
+    assert approved.status_code == 200, approved.text
+    after_approval = await detail(live.c, rid)
+    assert after_approval["status"] == "queued"
+
+
 async def test_first_batch_workspace_save_and_discard_without_submitting(live):
     await verify_browser_case(live, "workspace-save-discard", submits=False, conversations=1)
+
+
+async def test_t12_replaced_request_explains_without_new_effects(live):
+    _, counts, supplier, ledger, _ = await read_effects(live)
+    code, report = await run_browser(live, "t12-replaced")
+    rows, after, current_supplier, current_ledger, _ = await read_effects(live)
+    evidence = {
+        "scenario": "t12-replaced",
+        "result": report["result"],
+        "browser_exit_code": code,
+        "network_calls": report["calls"],
+        "original_id": report.get("request_id"),
+        "request_ids": [str(row["id"]) for row in rows],
+        "orders_delta": len(current_supplier["orders"]) - len(supplier["orders"]),
+        "receipts_delta": after["receipts"] - counts["receipts"],
+        "balance_delta_cents": current_supplier["balance_cents"] - supplier["balance_cents"],
+        "ledger_unchanged": current_ledger == ledger,
+    }
+    (live.output / "network-and-result.json").write_text(
+        json.dumps(evidence, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    assert code == 0, report.get("error")
+    assert after["receipts"] == counts["receipts"]
+    assert (current_supplier, current_ledger) == (supplier, ledger)
+
+
+async def test_t12_explicit_separate_demand_starts_one_seat_draft(live):
+    await verify_browser_case(live, "t12-separate", submits=True, conversations=2)
+
+
+async def test_t12_followups_with_linked_parent_and_child(live):
+    from tests.test_t12_revision_integration import linked_requests
+
+    sid, parent, child = await linked_requests(live.c)
+    before, counts, supplier, ledger, links = await read_effects(live)
+    assert set(links) == {parent, child}
+    code, report = await run_browser(live, "t12-linked", session=sid, ids=[parent, child])
+    after, current, state, journal, new_links = await read_effects(live)
+    evidence = {
+        "scenario": "t12-linked", "result": report["result"], "browser_exit_code": code,
+        "request_ids": links, "requests_unchanged": after == before and new_links == links,
+        "conversations_delta": current["conversations"] - counts["conversations"],
+        "receipts_delta": current["receipts"] - counts["receipts"],
+        "supplier_unchanged": state == supplier, "ledger_unchanged": journal == ledger,
+        "network_calls": report["calls"],
+    }
+    (live.output / "network-and-result.json").write_text(
+        json.dumps(evidence, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    assert code == 0, report.get("error")
+    assert (after, new_links, state, journal) == (before, links, supplier, ledger)
+    assert current == {**counts, "conversations": counts["conversations"] + 1}
 
 
 async def test_first_batch_workspace_two_tabs_conflict_without_submitting(live):

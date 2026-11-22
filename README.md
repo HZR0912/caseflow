@@ -2,6 +2,11 @@
 
 [![CI](https://github.com/HZR0912/caseflow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/HZR0912/caseflow/actions/workflows/ci.yml)
 
+### 本地集成回归范围
+
+日常定向验证：`python -m scripts.verify_integration tests/test_t12_revision_integration.py -q`。可指定多个测试文件，或用 `文件.py::测试函数` 只跑一项。
+显式全仓回归：`python -m scripts.verify_integration --all-integration -m integration -q`。未选具体文件或节点时，入口在建库前退出；全量集成须显式开启。
+
 面向企业跨系统办事场景的 Agent：**听懂需求 → 查制度 → 做计划 → 预演 → 等人审批 → 执行 → 失败回滚 → 留痕可审**。
 
 定位不是 RAG 问答机器人，而是 **Agent 的写操作平面**：读操作人人会做，写操作（可逆性、幂等、权限、审批、追溯、部分成功语义）才是工业界的门槛。

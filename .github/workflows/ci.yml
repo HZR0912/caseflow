@@ -144,7 +144,7 @@ jobs:
           uv run alembic downgrade base
           uv run alembic upgrade head
       - name: 集成测试
-        run: uv run pytest -m integration -q
+        run: uv run python -m scripts.verify_integration --all-integration -m integration -q
       - uses: open-policy-agent/setup-opa@v2
         with:
           version: ${{ env.OPA_VERSION }}

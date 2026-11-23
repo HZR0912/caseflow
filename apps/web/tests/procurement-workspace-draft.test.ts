@@ -65,12 +65,16 @@ it("loads the saved demand by conversation ID and discards unsaved edits without
 it("revises another request through its original endpoint without replacing the conversation draft", async () => {
   const source = {
     id: "previous-order", requester: "emp", status: "awaiting_approval",
+    revision_scope: { payment_proof: "a".repeat(64), available: true, paid_cents: 16500 },
     snapshot: { procurement: { purpose: "旧申请用途", department_id: "front", quotes: [price] } },
   };
   const revised = { ...source, id: "revised-order" };
+  const other = {...source, id: "other-order", revision_scope: {available:true, paid_cents:99000}};
   const originalEndpoint = `/v1/procurement/requests/${source.id}/revise`;
   const { api, view } = mountWorkspace({
-    "GET /v1/procurement/requests": { items: [source] },
+    "GET /v1/procurement/requests": { items: [source, other] },
+    [`GET /v1/approval-requests/${other.id}`]: other,
+    [`GET /v1/procurement/requests/${other.id}/manual-reviews`]: {items:[]},
     [`GET /v1/approval-requests/${source.id}`]: source,
     [`GET /v1/approval-requests/${revised.id}`]: revised,
     [`GET /v1/procurement/requests/${source.id}/manual-reviews`]: { items: [] },
@@ -91,12 +95,16 @@ it("revises another request through its original endpoint without replacing the 
     await flushPromises();
     expect(button("确认报价并提交").attributes("disabled")).toBeUndefined();
     expect(button("保存并返回")).toBeUndefined();
+    await button(other.id).trigger("click");
+    await flushPromises();
+    expect(view.get('[aria-label="修订金额核对"] p').text()).toContain("165.00");
     const revisionForm = view.findAll("form").find((f) => f.isVisible() && f.find('[name="purpose"]').exists())!;
     await revisionForm.trigger("submit");
     await flushPromises();
     const writes = api.mock.calls.filter(([, init]) => init?.method);
     expect(writes.map(([url]) => url)).toEqual(["/v1/procurement/quote", originalEndpoint]);
     expect(JSON.parse(String(writes[1][1]?.body)).purpose).toBe("旧申请用途");
+    expect(JSON.parse(String(writes[1][1]?.body)).payment_proof).toBe(source.revision_scope.payment_proof);
     await button("放弃修改并返回").trigger("click");
     expect(purpose().element.value).toBe("尚未保存的会话用途");
   } finally {

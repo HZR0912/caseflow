@@ -4,8 +4,8 @@ import re
 
 from core.assistant.procurement_goal import NUMBER, number
 from core.errors import ApprovalError
-from core.procurement.operations import authorize_parent, revision_paid_items
-from core.procurement.revisions import retained
+from core.procurement.operations import authorize_parent, revision_target_eligibility
+from core.procurement.revisions import payment_proof
 
 BLOCKED = {
     "procurement_revision_already_replaced": "原申请已被后续修订替代，请查看后继申请。",
@@ -76,19 +76,24 @@ async def revision_draft(conn, service, subject, refs, quantity):
     parent = await service.row(conn, parent_id, subject)
     try:
         await authorize_parent(service, conn, parent, subject, "revise")
-        await revision_paid_items(conn, parent)
-        await retained(conn, service, parent)
+        context = parent["snapshot"]["procurement"]
+        items = request_items(context) | {
+            order["item_id"] for order in (context.get("source_revision") or {}).get("orders", [])
+        }
+        targets = [(next(iter(items)), quantity)] if len(items) == 1 else []
+        _, evidence = await revision_target_eligibility(conn, service, parent, targets)
     except ApprovalError as error:
+        if error.detail == "procurement_revision_target_exceeds_paid_license":
+            return {"revision_blocked": f"目标 {quantity} 席超过原单已付许可数量，不能按原单修订。"}
         if error.detail not in BLOCKED:
             raise
         return {"revision_blocked": BLOCKED[error.detail]}
-    context = parent["snapshot"]["procurement"]
-    items = request_items(context)
     if not 1 <= quantity <= 10 or len(items) != 1:
         return {"revision_blocked": "请明确要修订的商品和 1 至 10 席之间的目标总数。"}
     return {
         "revision_draft": {
             "parent_id": parent_id,
+            "payment_proof": payment_proof(parent, evidence),
             "item_id": items.pop(),
             "purpose": context["purpose"],
             "target_quantity": quantity,

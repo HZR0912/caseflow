@@ -193,11 +193,52 @@ async def revision_paid_items(conn, parent):
     return paid
 
 
-async def validate_revision(conn, parent, body):
+async def revision_target_eligibility(conn, service, parent, targets):
+    from core.procurement.revisions import retained
+
     paid = await revision_paid_items(conn, parent)
+    proof = await retained(conn, service, parent)
+    capacities = {o["order_id"]: o["quantity"] for o in proof["orders"]}
+    for reused in parent["snapshot"]["procurement"].get("reused_licenses", []):
+        order_id = reused["order_id"]
+        if order_id not in capacities:
+            row = await (await conn.execute(
+                "SELECT state->'orders'->%s AS license FROM mockcorp_state WHERE tenant=%s",
+                (order_id, parent["tenant"]),
+            )).fetchone()
+            license = (row or {}).get("license") or {}
+            if license.get("item") != reused["item_id"] or license.get("refunded_cents"):
+                raise ApprovalError(409, "procurement_retained_effect_changed")
+            capacities[order_id] = license["quantity"]
+    totals = {}
+    for item_id, quantity in targets:
+        totals[item_id] = totals.get(item_id, 0) + quantity
+    for item_id, quantity in totals.items():
+        if item_id in paid and quantity > capacities[paid[item_id]]:
+            raise ApprovalError(409, "procurement_revision_target_exceeds_paid_license")
+    return paid, proof
+
+
+async def validate_revision(conn, service, parent, body):
+    from core.procurement.revisions import payment_proof
+
+    paid, proof = await revision_target_eligibility(
+        conn, service, parent, ((line.item_id, line.quantity) for line in body.lines)
+    )
+    if body.payment_proof is not None and body.payment_proof != payment_proof(parent, proof):
+        raise ApprovalError(409, "procurement_payment_changed")
     for line in body.lines:
         if line.item_id in paid and line.reuse_order_id != paid[line.item_id]:
             raise ApprovalError(409, "procurement_paid_item_requires_original_license_reuse")
+    if body.payment_proof is None:
+        required = {order["order_id"] for order in proof["orders"]} | set(paid.values())
+        required.update(
+            line["order_id"]
+            for line in parent["snapshot"]["procurement"].get("reused_licenses", [])
+        )
+        if not required.issubset({line.reuse_order_id for line in body.lines}):
+            raise ApprovalError(409, "procurement_payment_changed")
+    return proof
 
 
 async def prepare_refund(service, conn, parent, subject, body, result_id):
@@ -329,13 +370,14 @@ async def execute(
                 ).fetchone()
                 if correction_id != (relation["id"] if relation else None):
                     raise ApprovalError(409, "correction_operation_conflict")
+            revision_scope = None
+            if kind == "revise" and not prior:
+                revision_scope = await validate_revision(conn, service, parent, body)
             if correction_id:
                 from core.graph.corrections import bind_submission
 
                 if kind not in {"refund", "revise"}:
                     raise ApprovalError(409, "correction_business_mismatch")
-                if kind == "revise" and not prior:
-                    await validate_revision(conn, parent, body)
                 correction = await bind_submission(
                     conn,
                     service,
@@ -366,8 +408,7 @@ async def execute(
                 request_id, review_id = prior
             else:
                 if kind == "revise":
-                    await validate_revision(conn, parent, body)
-                    prepared = await prepare(parent, conn)
+                    prepared = await prepare(revision_scope)
                 else:
                     prepared = await prepare_refund(service, conn, parent, subject, body, result_id)
                 request_id, review_id = (result_id, None) if prepared else (None, result_id)

@@ -84,6 +84,7 @@ const purpose = ref(""),
   error = ref(""),
   notice = ref(""),
   busy = ref(false);
+const reviewedScope = ref<{payment_proof?: string; available?: boolean; paid_cents: number; orders?: {item_id: string; quantity: number}[]}>();
 const revisedFrom = ref<string | null>(null),
   thresholdYuan = ref('5000.00'),
   policyReason = ref(""),
@@ -114,6 +115,10 @@ const editingExceptionReason = computed({
   },
 });
 const editingLines = computed(() => (revisedFrom.value ? revisionLines.value : lines.value));
+const exceedsPaidQuantity = computed(() => !!revisedFrom.value &&
+  revisionLines.value.some(line => reviewedScope.value?.orders?.some(
+    (o: {item_id: string; quantity: number}) => o.item_id === line.item_id && line.quantity > o.quantity,
+  )));
 const correction = ref<any>(props.correction || null);
 const cancellationReason = ref("");
 let cancellationAttempt: { body: string; key: string } | null = null;
@@ -570,6 +575,7 @@ async function submit() {
   if (!confirmed.value) throw new Error("请先获取并确认当前商品和数量的报价");
   const body = {
     text: "软件采购",
+    ...(revisedFrom.value && reviewedScope.value?.payment_proof ? { payment_proof: reviewedScope.value.payment_proof } : {}),
     purpose: editingPurpose.value,
     department_id: editingDepartment.value,
     ...(onboardingIds.value.length
@@ -591,7 +597,33 @@ async function submit() {
   const path = revisedFrom.value
     ? `/v1/procurement/requests/${revisedFrom.value}/revise`
     : "/v1/procurement/requests";
-  const result = await sendAttempt(attemptFor(path, body));
+  const attempt = attemptFor(path, body);
+  const parent = revisedFrom.value;
+  const ticket = generation;
+  let result;
+  try {
+    result = await sendAttempt(attempt);
+  } catch (e) {
+    if (ticket !== generation) return;
+    const code = e instanceof ApiError ? (e.code || e.message) : "";
+    if (!parent || !(e instanceof ApiError) || e.status !== 409 || ![
+      "procurement_revision_target_exceeds_paid_license", "procurement_paid_item_requires_original_license_reuse", "procurement_payment_changed",
+    ].includes(code)) throw e;
+    attempts.value = attempts.value.filter((a) => a.key !== attempt.key);
+    saveAttempts();
+    for (const line of revisionLines.value) line.quote = null;
+    error.value = code === "procurement_revision_target_exceeds_paid_license"
+      ? "修订未提交：目标席位数超过原单已付许可数量，原单不支持为同一商品补买差额。"
+      : "修订未提交：原单已付款，请核对已付许可并重新确认。";
+    await open(parent);
+    if (ticket !== generation || selected.value?.id !== parent) return;
+    reviewedScope.value = selected.value.revision_scope;
+    for (const line of revisionLines.value) {
+      const paid = selected.value.revision_scope?.orders?.find((o: {item_id: string}) => o.item_id === line.item_id);
+      if (paid) line.reuse_order_id = paid.order_id;
+    }
+    return;
+  }
   if (!result) return;
   selected.value = result;
   correction.value = null;
@@ -694,6 +726,7 @@ async function decide(decision: string) {
 function revise() {
   const context = selected.value.snapshot.procurement;
   revisedFrom.value = selected.value.id;
+  reviewedScope.value = selected.value.revision_scope;
   revisionPurpose.value = context.purpose;
   revisionDepartment.value = context.department_id;
   revisionExceptionReason.value = "";
@@ -1090,18 +1123,16 @@ onUnmounted(() => {
         "
       >
         增加商品</button
-      ><button type="button" :disabled="busy || workspaceWriteFenced" @click="act(getQuotes)">
+      ><button type="button" :disabled="busy || workspaceWriteFenced || exceedsPaidQuantity" @click="act(getQuotes)">
         获取可信报价
       </button>
       <p>整单应付 {{ workspacePath && (!confirmed || workspaceQuoteSignature !== JSON.stringify(editedDemand())) ? '待报价' : money(total) }}</p>
-      <p v-if="revisedFrom && selected?.revision_scope?.available">
-        原需求已付 {{ money(selected.revision_scope.paid_cents) }}，已交付
-        {{ selected.revision_scope.seats.length }} 个席位保留。 本次审批分级金额
-        {{
-          money(total + selected.revision_scope.paid_cents)
-        }}；仅上述待付额产生新扣款。
-      </p>
-      <button :disabled="busy || !confirmed || (!!workspacePath && !revisedFrom && !workspaceReady)">确认报价并提交</button>
+      <section v-if="revisedFrom && reviewedScope?.available" aria-label="修订金额核对">
+        <p><span>原单已付</span> {{ money(reviewedScope.paid_cents) }}</p>
+        <p><span>剩余应付</span> {{ confirmed ? money(total) : '待重新报价' }}</p>
+        <p><span>整单审批口径</span> {{ confirmed ? money(total + reviewedScope.paid_cents) : '待重新报价' }}</p>
+      </section>
+      <button :disabled="busy || !confirmed || exceedsPaidQuantity || (!!workspacePath && !revisedFrom && !workspaceReady)">确认报价并提交</button>
       <template v-if="workspacePath">
         <button v-if="!revisedFrom" type="button" :disabled="busy || workspaceWriteFenced" @click="act(saveAndReturn)">保存并返回</button>
         <button type="button" :disabled="busy" @click="returnToConversation">放弃修改并返回</button>

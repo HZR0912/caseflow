@@ -95,20 +95,42 @@ class ProcurementApplication(LiveApplication):
         }
         runtime = self.output / "browser-runtime"
         runtime.mkdir(exist_ok=True)
-        result = await asyncio.to_thread(
-            subprocess.run,
-            [shutil.which("node"), str(ROOT / "scripts/p7_browser_acceptance.mjs")],
-            env={
-                **self.env,
-                "CASEFLOW_P7_BROWSER": json.dumps(config),
-                "TMP": str(runtime),
-                "TEMP": str(runtime),
-            },
-            cwd=ROOT,
-            capture_output=True,
-            encoding="utf-8",
-            timeout=100,
-        )
+        def invoke():
+            return subprocess.run(
+                [shutil.which("node"), str(ROOT / "scripts/p7_browser_acceptance.mjs")],
+                env={
+                    **self.env,
+                    "CASEFLOW_P7_BROWSER": json.dumps(config),
+                    "TMP": str(runtime),
+                    "TEMP": str(runtime),
+                },
+                cwd=ROOT,
+                capture_output=True,
+                encoding="utf-8",
+                timeout=100,
+            )
+
+        def record():
+            try:
+                result = invoke()
+            except subprocess.TimeoutExpired as exc:
+                if action == "revise_after_payment":
+                    output.mkdir(exist_ok=True)
+                    (output / "stdout.log").write_bytes(exc.stdout or b"")
+                    (output / "stderr.log").write_bytes(exc.stderr or b"")
+                    path = output / "network-and-result.json"
+                    checkpoint = (
+                        json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+                    )
+                    checkpoint.update(result="timeout", action=action)
+                    path.write_text(json.dumps(checkpoint), encoding="utf-8")
+                raise
+            if action == "revise_after_payment":
+                (output / "stdout.log").write_text(result.stdout, encoding="utf-8")
+                (output / "stderr.log").write_text(result.stderr, encoding="utf-8")
+            return result
+
+        result = await asyncio.to_thread(record)
         assert result.returncode == 0, result.stderr[-4000:] + "\n" + str(output)
         report = json.loads((output / "browser.json").read_text(encoding="utf-8"))
         assert report["result"] == "passed", report

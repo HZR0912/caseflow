@@ -22,6 +22,9 @@ class Draft(StrictModel):
     purpose: str = Field(default="", max_length=500)
     exception_reason: str = Field(default="", max_length=500)
     revision_of: str = Field(default="", max_length=100)
+    payment_proof: str | None = Field(
+        default=None, pattern="^[0-9a-f]{64}$", exclude_if=lambda v: v is None
+    )
 
 
 def save(state, raw):

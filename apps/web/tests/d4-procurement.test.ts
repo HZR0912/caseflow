@@ -92,6 +92,48 @@ it("requires explicit people and obtains a new quote before immutable preview", 
   expect(w.emitted("changed")).toHaveLength(1);
 });
 
+it("binds the revision proposal to the payment shown in the employee draft", async () => {
+  const payment = "a".repeat(64);
+  const api = vi.fn(async (url: string, init?: RequestInit): Promise<any> => {
+    if (url.endsWith("/procurement-options")) return {people: [{id:"emp"}], catalog:[{item_id:"ci-seat"}], licenses:[], requests:[]};
+    if (url.endsWith("/turns")) return {version: 2};
+    if (url.endsWith("/parent")) return {snapshot:{procurement:{}}, revision_scope:{payment_proof:"b".repeat(64)}};
+    if (url.endsWith("/quote")) return {quote:"quote",total_cents:5500};
+    return {};
+  });
+  const w = mount(ProcurementAssistant, {props:{api, conversation:{id:"s",version:1,turns:[{}],submissions:[]},
+    revisionDraft:{parent_id:"parent",purpose:"研发",item_id:"ci-seat",target_quantity:1, payment_proof:payment}}});
+  await flushPromises();
+  await w.get("select[multiple]").setValue(["emp"]);
+  await w.findAll("button").find(b => b.text() === "取得报价并预演新方案")!.trigger("click");
+  await flushPromises();
+  const request = api.mock.calls.find(([p]) => p.endsWith("/proposals"));
+  expect(JSON.parse(String(request?.[1]?.body)).request.payment_proof).toBe(payment);
+  w.unmount();
+});
+
+it("keeps an over-capacity revision blocked after preview is rejected", async () => {
+  const api = vi.fn(async (url: string): Promise<any> => {
+    if (url.endsWith("/procurement-options")) return {people:[{id:"emp"}], catalog:[{item_id:"ci-seat"}], licenses:[], requests:[]};
+    if (url.endsWith("/turns")) return {version:2};
+    if (url.endsWith("/parent")) return {snapshot:{procurement:{}}};
+    if (url.endsWith("/quote")) return {quote:"q",total_cents:5500};
+    if (url.endsWith("/proposals")) throw Object.assign(new Error("冲突"), {status:409, code:"procurement_revision_target_exceeds_paid_license"});
+    return {};
+  });
+  const w = mount(ProcurementAssistant, {props:{api, conversation:{id:"s",version:1,turns:[{}],submissions:[]},
+    revisionDraft:{parent_id:"parent",purpose:"研发",item_id:"ci-seat",target_quantity:1, payment_proof:"a".repeat(64)}}});
+  await flushPromises();
+  await w.get("select[multiple]").setValue(["emp"]);
+  const preview = w.findAll("button").find(b => b.text() === "取得报价并预演新方案")!;
+  await preview.trigger("click");
+  await flushPromises();
+  expect(w.get('[role="alert"]').text()).toContain("修订未提交");
+  expect(w.get('[role="alert"]').text()).toContain("超过原单已付许可数量");
+  expect(preview.attributes("disabled")).toBeDefined();
+  w.unmount();
+});
+
 it("never calls partial or unknown delivery successful", () => {
   const w = mount(Outcome, {
     props: {

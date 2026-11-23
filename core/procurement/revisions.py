@@ -12,6 +12,12 @@ def approval_amount(context):
     )
 
 
+def payment_proof(parent, evidence):
+    return digest({
+        "parent": parent["id"], "plan": parent["plan_hash"], "orders": evidence["orders"],
+    })
+
+
 async def retained(conn, service, parent, *, depth=0):
     from apps.mockcorp.preview import SCHEMAS
     from core.procurement.operations import journal

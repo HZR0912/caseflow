@@ -41,6 +41,9 @@ class ProcurementRequest(RequestEnvelope):
     # What the requester was shown. A mismatch means the amount changed between
     # the quote they looked at and the plan that would actually be frozen.
     expected_total_cents: int = Field(strict=True, ge=0)
+    payment_proof: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$", exclude_if=lambda value: value is None
+    )
     exception_reason: str | None = Field(default=None, min_length=1, max_length=500)
     onboarding_person_ids: list[str] = Field(default_factory=list, max_length=10)
 

@@ -380,10 +380,7 @@ async def revise(
 ):
     from core.procurement.operations import execute
 
-    async def prepare(parent, conn):
-        from core.procurement.revisions import retained
-
-        source_revision = await retained(conn, service, parent)
+    async def prepare(source_revision):
         if not source_revision["orders"] and not source_revision["seats"]:
             source_revision = None
         _facts, context = await intake.resolve(

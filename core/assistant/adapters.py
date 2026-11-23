@@ -120,13 +120,11 @@ class Adapters:
             source_revision = None
             if body.revision_of:
                 from core.procurement.operations import authorize_parent, validate_revision
-                from core.procurement.revisions import retained
 
                 async with self.service.connection() as conn:
                     parent = await self.service.row(conn, body.revision_of, self.subject)
                     await authorize_parent(self.service, conn, parent, self.subject, "revise")
-                    await validate_revision(conn, parent, body)
-                    source_revision = await retained(conn, self.service, parent)
+                    source_revision = await validate_revision(conn, self.service, parent, body)
                     if not source_revision["orders"] and not source_revision["seats"]:
                         source_revision = None
             settings = get_settings_dep(self.http_request)
@@ -313,7 +311,7 @@ class Adapters:
             async with service.connection() as conn:
                 await guard(conn, str(sid), payload)
 
-    async def revalidate(self, bound, business, artifact, correction_id):
+    async def revalidate(self, bound, business, artifact, correction_id, *, revision_scope=None):
         """DB scope is rechecked on the same transaction; external reads already completed."""
         body = artifact["body"]
         await self.check_batch(bound, body.model_dump(mode="json"))
@@ -333,13 +331,15 @@ class Adapters:
             if body.revision_of:
                 from core.procurement.revisions import retained
 
-                async with bound.connection() as conn:
-                    parent = await bound.row(conn, body.revision_of, self.subject)
-                    current_source = await retained(conn, bound, parent)
-                    if not current_source["orders"] and not current_source["seats"]:
-                        current_source = None
-                    if current_source != artifact["source_revision"]:
-                        raise ApprovalError(409, "assistant_observation_changed")
+                current_source = revision_scope
+                if current_source is None:
+                    async with bound.connection() as conn:
+                        parent = await bound.row(conn, body.revision_of, self.subject)
+                        current_source = await retained(conn, bound, parent)
+                if not current_source["orders"] and not current_source["seats"]:
+                    current_source = None
+                if current_source != artifact["source_revision"]:
+                    raise ApprovalError(409, "assistant_observation_changed")
             _, context = await intake.resolve(
                 bound,
                 self.subject,
@@ -411,8 +411,10 @@ class Adapters:
         if business == "procurement" and artifact["body"].revision_of:
             from core.procurement.operations import execute
 
-            async def revision_prepared(parent, conn):
-                await self.revalidate(bound, business, artifact, correction_id)
+            async def revision_prepared(revision_scope):
+                await self.revalidate(
+                    bound, business, artifact, correction_id, revision_scope=revision_scope
+                )
                 return artifact["prepared"]
 
             result = await execute(

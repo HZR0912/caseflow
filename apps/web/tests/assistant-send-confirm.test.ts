@@ -18,6 +18,7 @@ type Options = {
   proposal?: boolean;
   failRunsOnce?: boolean;
   failSubmissionsOnce?: boolean;
+  revisionConflict?: string;
 };
 function fixture(options: Options = {}) {
   let version = 0;
@@ -49,6 +50,7 @@ function fixture(options: Options = {}) {
         return { confirmation_id: confirmation, revision: body.revision };
       }
       if (path.endsWith("/submissions")) {
+        if (options.revisionConflict) throw Object.assign(new Error("提交冲突"), {status: 409, code: options.revisionConflict});
         if (failSubmissions) {
           failSubmissions = false;
           throw new Error("网络连接失败");
@@ -76,7 +78,7 @@ function fixture(options: Options = {}) {
         available: !submitted,
         confirmation_id: confirmation,
         expires_at: "2099-01-01T00:00:00Z",
-        request: {},
+        request: options.revisionConflict ? {business_type: "procurement", revision_of: "parent", lines: [{item_id: "ci-seat", quantity: 4}]} : {},
         preview: {},
         previous_revision: null,
         changed_fields: [],
@@ -181,6 +183,53 @@ it("确认并提交：先确认，再以确认编号为幂等键提交", async (
   expect((init!.headers as any)["Idempotency-Key"]).toBe("confirmation-1");
   expect(w.get('[aria-label="方案区"]').text()).toContain("已提交");
   expect(w.get('[aria-label="活动区"]').text()).toContain("已关联申请");
+});
+
+it.each([
+  ["procurement_payment_changed", "原单付款状态已变化"],
+  ["procurement_revision_target_exceeds_paid_license", "超过原单已付许可数量"],
+])("旧修订方案 %s 拒绝后保留目标，不再次提交", async (code, reason) => {
+  const f = fixture({proposal: true, revisionConflict: code});
+  const w = open(f);
+  await flushPromises();
+  await button(w, "确认并提交")!.trigger("click");
+  await flushPromises();
+  const message = w.get('[role="alert"]').text();
+  expect(message).toContain("修订未提交");
+  expect(message).toContain(reason);
+  expect(message).toContain("4 席");
+  expect(f.posts("/submissions")).toHaveLength(1);
+  await button(w, "重新读取")!.trigger("click");
+  await flushPromises();
+  expect(button(w, "提交或恢复原确认申请")!.attributes("disabled")).toBeDefined();
+  expect(w.text()).toContain(reason);
+});
+
+it("重新读取后仍阻止同一超限修订预演", async () => {
+  const turns: any[] = [{version:1, content:"改成 4 席", revision_draft:{parent_id:"parent", item_id:"ci-seat", purpose:"研发", target_quantity:4, payment_proof:"a".repeat(64)}}];
+  const people = ["emp", "p2", "p3", "p4"].map(id => ({id}));
+  let version = 1;
+  const api = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === root) return {items:[{id:sid,business_type:"procurement",version:1}]};
+    if (url === base) return {id:sid,business_type:"procurement",version,turns:[...turns],proposals:[],submissions:[{business_key:"old",request_ref:{kind:"approval",id:"parent"}}],requirement_state:{intent:"purchase",item_id:"ci-seat",quantity:3,purpose:"研发"},expires_at:"2099-01-01T00:00:00Z"};
+    if (url.endsWith("/procurement-options")) return {people,catalog:[{item_id:"ci-seat",name:"工具席位"}],licenses:[],requests:[]};
+    if (url.endsWith("/parent")) return {snapshot:{procurement:{}}};
+    if (url.endsWith("/turns")) { turns.push({...JSON.parse(String(init!.body)),version:++version}); return {version}; }
+    if (url.endsWith("/quote")) return {quote:"q",total_cents:22000};
+    if (url.endsWith("/proposals")) throw Object.assign(new Error("冲突"),{status:409,code:"procurement_revision_target_exceeds_paid_license"});
+    return {items:[]};
+  });
+  const w = wrapper = mount(Assistant, {props:{api, conversationId:sid, capabilities:capabilityFixture()}});
+  await flushPromises();
+  await w.get("select[multiple]").setValue(people.map(p => p.id));
+  await button(w,"取得报价并预演新方案")!.trigger("click");
+  await flushPromises();
+  expect(w.text()).toContain("超过原单已付许可数量");
+  await button(w,"重新读取")!.trigger("click");
+  await flushPromises();
+  expect(button(w,"取得报价并预演新方案")!.attributes("disabled")).toBeDefined();
+  expect(w.get('input[type="number"]').element).toHaveProperty("value", "4");
+  expect(w.text()).toContain("超过原单已付许可数量");
 });
 
 it("确认成功但提交失败：重新读取后只补提交，不产生第二次确认", async () => {

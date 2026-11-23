@@ -522,7 +522,16 @@ function write(path: string, body: any, key?: string) {
     body: JSON.stringify(body),
   });
 }
+const rejectedRevision = ref<{digest: string; message: string; target?: string} | null>(null);
+const rejectedPreview = ref<{target: string; reason: string}>();
+function previewConflict(blocked?: {target: string; reason: string}) {
+  requiresReload.value = true;
+  if (blocked) rejectedPreview.value = blocked;
+}
+const proposalRejection = computed(() => proposal.value && rejectedRevision.value?.digest === proposal.value.proposal_digest ? rejectedRevision.value : null);
 function clearPrivateView() {
+  rejectedPreview.value = undefined;
+  rejectedRevision.value = null;
   current.value = null;
   assistantRun.value = null;
   proposal.value = null;
@@ -630,6 +639,18 @@ function handleRunError(e: unknown, convGen: number) {
     requiresReload.value = true;
     turnAttempt = null;
     proposalAttempt = null;
+    const request = proposal.value?.request;
+    const code = apiErr?.code ?? (e as any)?.code;
+    const reason = code === "procurement_payment_changed" ? "原单付款状态已变化"
+      : code === "procurement_revision_target_exceeds_paid_license" ? "目标超过原单已付许可数量"
+      : code === "procurement_paid_item_requires_original_license_reuse" ? "已付商品须复用原订单许可" : "";
+    if (request?.revision_of && reason) {
+      const targets = request.lines.map((line: {item_id: string; quantity: number}) => line.item_id + " " + line.quantity + " 席").join("、");
+      error.value = "修订未提交：" + reason + "。保留目标：" + targets + "。请重新核对原单后生成新方案。";
+      rejectedRevision.value = {digest: proposal.value.proposal_digest, message: error.value,
+        target: code === "procurement_revision_target_exceeds_paid_license" ? JSON.stringify([request.revision_of, request.lines.map((l: any) => [l.item_id, l.quantity])]) : undefined};
+      return;
+    }
     error.value =
       typeof syncedVersion === "number"
         ? `${baseMessage}（当前服务端会话版本为 ${syncedVersion}。输入已保留，请重新读取并核对后重试。）`
@@ -1011,6 +1032,7 @@ async function prepare() {
 }
 // 确认并提交。已有确认记录时（上次确认成功但提交没完成，或提交后按原确认重放）只发提交。
 async function confirmAndSubmit() {
+  if (proposalRejection.value) return;
   await run(async () => {
     const p = proposal.value;
     const base = root + "/" + current.value.id;
@@ -1051,6 +1073,8 @@ watch(
   () => props.conversationId,
   (nextId, prevId) => {
     if (nextId === prevId) return;
+    rejectedPreview.value = undefined;
+    rejectedRevision.value = null;
     conversationGeneration++;
     inquiry.value = null;
     savedWorkspace.value = null;
@@ -1173,8 +1197,8 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </div>
-      <div v-if="error" class="conv-alert">
-        <p class="col" role="alert">{{ error }}</p>
+      <div v-if="error || proposalRejection" class="conv-alert">
+        <p class="col" role="alert">{{ error || proposalRejection?.message }}</p>
       </div>
       <div v-if="modelAvailable === false" class="conv-notice" role="status">
         <div class="col">
@@ -1514,13 +1538,15 @@ onBeforeUnmount(() => {
                   :model-available="modelAvailable"
                   :initial-revision-of="selectedUnfinished?.requestId"
                   :revision-draft="!selectedUnfinished ? revisionDraft : undefined"
+                  :blocked-target="rejectedPreview?.target ?? rejectedRevision?.target"
+                  :blocked-reason="rejectedPreview?.reason"
                   :initial-correction-id="selectedUnfinished?.correctionId"
                   :retained-count="selectedUnfinished?.retainedCount"
                   :resume-seq="selectedUnfinished?.seq"
                   :run-failed="procurementRunFailed"
                   :busy="writeBlocked"
                   :run-write="runChildWrite"
-                  @conflict="requiresReload = true"
+                  @conflict="previewConflict"
                   @version-synced="onChildVersionSynced"
                   @changed="handleChildChanged"
                 />
@@ -1960,7 +1986,7 @@ onBeforeUnmount(() => {
                   type="button"
                   class="primary-btn"
                   :disabled="
-                    writeBlocked || (!proposal.available && !proposal.confirmation_id)
+                    writeBlocked || !!proposalRejection || (!proposal.available && !proposal.confirmation_id)
                   "
                   @click="confirmAndSubmit"
                 >

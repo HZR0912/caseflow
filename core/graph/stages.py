@@ -663,11 +663,14 @@ async def view(service, conn, row, subject, state=None):
         from core.procurement.delivery import summary
 
         result["procurement_result"] = summary(row, result["execution"])
-        if row["status"] in TERMINAL and not row["snapshot"]["procurement"].get("refund"):
-            from core.procurement.revisions import retained
+        if not row["snapshot"]["procurement"].get("refund"):
+            from core.procurement.revisions import payment_proof, retained
 
             try:
-                result["revision_scope"] = {"available": True, **await retained(conn, service, row)}
+                evidence = await retained(conn, service, row)
+                result["revision_scope"] = {"payment_proof": payment_proof(row, evidence)}
+                if row["status"] in TERMINAL or evidence["orders"]:
+                    result["revision_scope"].update(available=True, **evidence)
             except ApprovalError as exc:
                 if exc.status != 409:
                     raise

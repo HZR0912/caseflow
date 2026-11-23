@@ -13,7 +13,9 @@ const props = defineProps<{
   // 展开表单并显示失败提示，不显示”查证后给出建议”。
   runFailed?: boolean;
   initialRevisionOf?: string;
-  revisionDraft?: {parent_id: string; item_id: string; purpose: string; target_quantity: number};
+  revisionDraft?: {parent_id: string; item_id: string; purpose: string; target_quantity: number; payment_proof?: string};
+  blockedTarget?: string;
+  blockedReason?: string;
   initialCorrectionId?: string;
   retainedCount?: number;
   resumeSeq?: number;
@@ -22,7 +24,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   changed: [];
-  conflict: [];
+  conflict: [blocked?: {target: string; reason: string}];
   "version-synced": [
     payload: { conversationId: string; version: number; revision?: number | null },
   ];
@@ -44,6 +46,10 @@ const choiceEdited = ref(false);
 const selfSelected = ref(false);
 // 表单是兜底：建议完整或只差一次点选时收起；建议缺项且无法点选时自动展开。
 const formOpen = ref(false);
+const rejectedTarget = ref("");
+const savedPayment = ref<{parent: string; proof: string}>();
+const targetKey = computed(() => JSON.stringify([revisionOf.value, lines.value.map(l => [l.item_id, l.quantity])]));
+const exceedsReviewedCapacity = computed(() => rejectedTarget.value === targetKey.value || props.blockedTarget === targetKey.value);
 watch(
   [() => props.initialRevisionOf, () => props.resumeSeq],
   ([rev]) => {
@@ -187,6 +193,18 @@ function restore() {
   const saved = [...props.conversation.turns]
     .reverse()
     .find((t: any) => t.facts?.procurement_draft);
+  if (saved && saved === props.conversation.turns.at(-1)) {
+    try {
+      const draft = JSON.parse(saved.facts.procurement_draft);
+      if (draft.revision_of && (!props.initialRevisionOf || props.initialRevisionOf === draft.revision_of)) {
+        revisionOf.value = draft.revision_of;
+        if (draft.payment_proof) savedPayment.value = {parent: draft.revision_of, proof: draft.payment_proof};
+      }
+    } catch {
+      error.value = "草稿不可恢复，请重新核对当前范围。";
+      return;
+    }
+  }
   if (ordinary.value) {
     const state = requirement.value;
     const current = state.draft;
@@ -392,7 +410,7 @@ function allocation(line: any) {
   };
 }
 async function prepare(saveOnly = false) {
-  if (busy.value) return;
+  if (busy.value || exceedsReviewedCapacity.value) return;
   const targetConversationId = props.conversation.id;
   const execute = async () => {
     error.value = "";
@@ -439,6 +457,8 @@ async function prepare(saveOnly = false) {
           purpose: purpose.value,
           exception_reason: exception.value,
           revision_of: revisionOf.value,
+          payment_proof: props.revisionDraft?.parent_id === revisionOf.value ? props.revisionDraft?.payment_proof
+            : savedPayment.value?.parent === revisionOf.value ? savedPayment.value.proof : undefined,
         };
         let savedVersion = attempt.savedVersion as number | undefined;
         if (savedVersion === undefined) {
@@ -489,13 +509,12 @@ async function prepare(saveOnly = false) {
         const prepared: any[] = [];
         let total = 0;
         let correctionId: string | undefined;
+        const original = revisionOf.value ? await props.api("/v1/approval-requests/" + revisionOf.value) : null;
+        if (!alive || props.conversation.id !== targetConversationId) return;
+        const paymentProof = draft.payment_proof ?? original?.revision_scope?.payment_proof;
         for (const line of lines.value) {
           let originalOrder: string | undefined;
           if (revisionOf.value) {
-            const original = await props.api(
-              "/v1/approval-requests/" + revisionOf.value,
-            );
-            if (!alive || props.conversation.id !== targetConversationId) return;
             const context = original.snapshot.procurement;
             correctionId =
               original.corrections?.find(
@@ -565,6 +584,7 @@ async function prepare(saveOnly = false) {
               : {}),
             ...(exception.value ? { exception_reason: exception.value } : {}),
             ...(revisionOf.value ? { revision_of: revisionOf.value } : {}),
+            ...(paymentProof ? { payment_proof: paymentProof } : {}),
           },
         };
         }
@@ -606,12 +626,21 @@ async function prepare(saveOnly = false) {
         }
         const baseMessage = String(e instanceof Error ? e.message : e);
         if (status === 409) {
-          emit("conflict");
           attempt = null;
+          const code = apiErr?.code ?? (e as any)?.code;
+          if (revisionOf.value && code === "procurement_revision_target_exceeds_paid_license") {
+            rejectedTarget.value = targetKey.value;
+            error.value = "修订未提交：目标超过原单已付许可数量。请调整目标席数后重新核对。";
+          } else if (revisionOf.value && code === "procurement_payment_changed") {
+            error.value = "修订未提交：原单付款状态已变化。已保留目标，请重新核对原单并取得新方案。";
+          } else {
           error.value =
             typeof syncedVersion === "number"
               ? `${baseMessage}（会话版本 ${syncedVersion}，当前填写内容已保留，请重新读取并核对后重试。）`
               : `${baseMessage} 当前填写内容已保留，请重新读取后重试。`;
+          }
+          emit("conflict", code === "procurement_revision_target_exceeds_paid_license"
+            ? {target: targetKey.value, reason: error.value} : undefined);
         } else if (status === 503) {
           error.value = `${baseMessage} 当前填写内容已保留，可直接重试。`;
         } else {
@@ -653,6 +682,7 @@ onBeforeUnmount(() => {
 <template>
   <section aria-label="采购方案编辑">
     <p v-if="error" role="alert">{{ error }}</p>
+    <p v-else-if="blockedTarget === targetKey && blockedReason" role="alert">{{ blockedReason }}</p>
     <template v-if="options">
       <p v-if="options.onboarding_batch">
         整单聚合入职需求：{{
@@ -844,7 +874,7 @@ onBeforeUnmount(() => {
         <button v-if="ordinary" type="button" :disabled="busy || !draftReady || !!conversation.submissions.length" @click="prepare(true)">
           保存采购草稿
         </button>
-        <button class="step-cta" :disabled="busy || (!conversation.turns.length && !revisionOf) || (ordinary && (!draftReady || !!seatsPending || !!requirement.deferred_assignment))" @click="prepare()">
+        <button class="step-cta" :disabled="busy || exceedsReviewedCapacity || (!conversation.turns.length && !revisionOf) || (ordinary && (!draftReady || !!seatsPending || !!requirement.deferred_assignment))" @click="prepare()">
           取得报价并预演新方案
         </button>
       </details>

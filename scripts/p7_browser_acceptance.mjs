@@ -25,6 +25,18 @@ const report = {
   errors: [],
 };
 const sentSubmissions = [];
+async function paymentCheckpoint() {
+  await writeFile(path.join(input.output, "network-and-result.json"), JSON.stringify(report, null, 2));
+  const original = page.viewportSize();
+  try {
+    for (const [name, width, height] of [["desktop", 1440, 1080], ["mobile", 390, 844]]) {
+      await page.setViewportSize({width, height});
+      await page.screenshot({path: path.join(input.output, name + ".png"), fullPage: true});
+    }
+  } finally {
+    await page.setViewportSize(original);
+  }
+}
 let leadPage;
 
 function observe(target) {
@@ -489,9 +501,9 @@ try {
         .click();
       const line = panel.locator("fieldset").first();
       if (input.action !== "correct_remaining")
-        await line.getByLabel("商品", { exact: true }).selectOption("ci-seat");
+        await line.getByLabel("商品", { exact: true }).selectOption(input.legal ? "sandbox-seat" : "ci-seat");
       if (input.action !== "correct_remaining")
-        await line.getByLabel("数量", { exact: true }).fill("1");
+        await line.getByLabel("数量", { exact: true }).fill(input.action === "revise_after_payment" && !input.legal ? "4" : "1");
       if (input.action.startsWith("correct")) {
         await panel.getByLabel("用途", { exact: true }).fill(input.newPurpose);
         await line
@@ -514,7 +526,11 @@ try {
       await expect(
         panel.getByRole("button", { name: "确认报价并提交", exact: true }),
       ).toBeEnabled();
-      if (input.action === "revise_expired") {
+      if (input.action === "revise_after_payment") {
+        await paymentCheckpoint();
+        await writeFile(input.quoteReady, "quoted");
+        await waitForFile(input.paymentReady);
+      } else if (input.action === "revise_expired") {
         await writeFile(input.quoteReady, "quoted");
         await waitForFile(input.expireQuote);
       }
@@ -527,7 +543,27 @@ try {
         .getByRole("button", { name: "确认报价并提交", exact: true })
         .click();
       const response = await pending;
-      if (input.action === "revise_expired") {
+      if (input.action === "revise_after_payment") {
+        expect(response.status()).toBe(409);
+        await expect(panel.getByRole("alert")).toContainText("修订未提交");
+        await expect(panel.getByRole("alert")).toContainText("已付");
+        await expect(line.getByLabel("数量", { exact: true })).toHaveValue(input.legal ? "1" : "4");
+        await expect(panel.getByRole("button", { name: "刷新", exact: true })).toBeEnabled();
+        await expect(panel.getByRole("button", { name: "确认报价并提交" })).toBeDisabled();
+        if (input.legal) {
+          await panel.getByRole("button", {name: "获取可信报价"}).click();
+          await expect(panel.getByRole("button", {name: "确认报价并提交"})).toBeEnabled();
+          const amounts = panel.getByRole("region", {name: "修订金额核对"});
+          for (const [label, value] of [["原单已付", "165.00"], ["剩余应付", "4,999.00"], ["整单审批口径", "5,164.00"]]) {
+            await expect(amounts.getByText(label).locator("..")).toContainText(value);
+          }
+        } else {
+          await expect(panel.getByRole("button", { name: "获取可信报价" })).toBeDisabled();
+        }
+        await page.screenshot({ path: path.join(input.output, "desktop.png"), fullPage: true });
+        await page.setViewportSize({width: 390, height: 844});
+        await page.screenshot({ path: path.join(input.output, "mobile.png"), fullPage: true });
+      } else if (input.action === "revise_expired") {
         expect(response.status(), await response.text()).toBe(409);
         await expect(panel.getByRole("alert")).toContainText(
           "procurement_quote_changed_or_expired",
@@ -581,6 +617,7 @@ try {
   report.failure = String(error);
   throw error;
 } finally {
+  if (input.action === "revise_after_payment") await paymentCheckpoint();
   await page.screenshot({
     path: path.join(input.output, "page.png"),
     fullPage: true,

@@ -7,7 +7,7 @@ from tests.test_d2_assistant_integration import BASE, ok, plan, post
 from tests.test_d4_procurement_integration import commit, proposal
 from tests.test_p0_p1_http_closure import auth, closed, opa_server
 from tests.test_p7_completion_integration import purchased_unassigned
-from tests.test_p7_operations_integration import replacement_body
+from tests.test_p7_operations_integration import facts, replacement_body
 from tests.test_p7_procurement_integration import detail, procurement, quote
 from tests.test_procurement_workspace_drafts_integration import start_workspace
 
@@ -77,13 +77,14 @@ async def test_unproven_order_blocks_draft_and_revision(procurement, receipt, re
             (parent, Jsonb({"steps": [step]})),
         )
     original = await detail(c, parent)
-    before = c["store"].snapshot(c["tenant"])
+    before = await facts(c, parent)
     rejected = await c["client"].post(
         f"/v1/procurement/requests/{parent}/revise",
         json=await replacement_body(c),
         headers={**auth("emp"), "Idempotency-Key": str(uuid4())},
     )
     assert (rejected.status_code, rejected.json()["detail"]) == (409, code)
+    assert await facts(c, parent) == before
     turn = await employee_turn(c, sid, "改成 4 席")
     assert reason in turn.get("revision_blocked", ""), turn
     assert "revision_draft" not in turn
@@ -92,7 +93,7 @@ async def test_unproven_order_blocks_draft_and_revision(procurement, receipt, re
         original["plan_hash"],
         original["current_gate"],
     )
-    assert c["store"].snapshot(c["tenant"]) == before
+    assert await facts(c, parent) == before
 
 
 async def test_revision_draft_masks_original_purpose(procurement):
@@ -164,11 +165,12 @@ async def test_reuse_only_request_identifies_item_without_a_purchase_quote(procu
     )
     request = await commit(c, sid, p)
     assert not request["snapshot"]["procurement"]["quotes"]
-    revision = await employee_turn(c, sid, "改成 4 席")
+    revision = await employee_turn(c, sid, "改成 2 席")
     assert revision.get("revision_draft") == {
         "parent_id": request["id"],
+        "payment_proof": (await detail(c, request["id"]))["revision_scope"]["payment_proof"],
         "item_id": "ci-seat",
-        "target_quantity": 4,
+        "target_quantity": 2,
         "purpose": "设计研发工具",
     }
     separate = await employee_turn(c, sid, "另外申请 1 席")

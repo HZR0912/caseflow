@@ -664,17 +664,31 @@ async def view(service, conn, row, subject, state=None):
 
         result["procurement_result"] = summary(row, result["execution"])
         if not row["snapshot"]["procurement"].get("refund"):
-            from core.procurement.revisions import payment_proof, retained
+            from core.procurement.paid_allocation import project_batches, single_purchase
+            from core.procurement.revisions import inspect_retained, payment_proof
 
+            check_binds = single_purchase(row) or bool(
+                row["snapshot"]["procurement"].get("allocation_order_id")
+            )
             try:
-                evidence = await retained(conn, service, row)
-                result["revision_scope"] = {"payment_proof": payment_proof(row, evidence)}
-                if row["status"] in TERMINAL or evidence["orders"]:
-                    result["revision_scope"].update(available=True, **evidence)
+                evidence, reason = await inspect_retained(
+                    conn, service, row, allocation=check_binds
+                )
             except ApprovalError as exc:
                 if exc.status != 409:
                     raise
-                result["revision_scope"] = {"available": False, "reason": exc.detail}
+                evidence, reason = {}, exc.detail
+            if reason:
+                result["revision_scope"] = {"available": False, "reason": reason}
+            else:
+                result["revision_scope"] = {"payment_proof": payment_proof(row, evidence)}
+                if row["status"] in TERMINAL or evidence["orders"]:
+                    result["revision_scope"].update(available=True, **evidence)
+            allocation = await project_batches(
+                conn, service, subject, row, evidence, result["procurement_result"], reason
+            )
+            if allocation:
+                result["allocation_scope"] = allocation
         checks = await (
             await conn.execute(
                 "SELECT policy_version,threshold_cents,state,observed_at FROM "

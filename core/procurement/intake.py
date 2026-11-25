@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from typing import Literal
 
 from core.errors import ApprovalError
@@ -11,7 +12,7 @@ from core.graph.requests import RequestEnvelope
 from core.memory.organization import ensure_active_member, managed_departments_for
 from core.procurement import policy as threshold_policy
 from core.procurement import supplier
-from pydantic import Field
+from pydantic import Field, model_validator
 
 MAX_LINES = 5
 
@@ -56,6 +57,22 @@ class ProcurementRequest(RequestEnvelope):
             exception_reason=self.exception_reason,
             onboarding_person_ids=self.onboarding_person_ids,
         )
+
+
+class RevisionRequest(ProcurementRequest):
+    # Only /revise and its read-only allocation review accept this opt-in.
+    allocation_review: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$", exclude_if=lambda v: v is None
+    )
+    allocation_order_id: str | None = Field(
+        default=None, min_length=1, max_length=100, exclude_if=lambda v: v is None
+    )
+
+    @model_validator(mode="after")
+    def review_requires_order(self):
+        if "allocation_review" in self.model_fields_set and self.allocation_order_id is None:
+            raise ValueError("procurement_allocation_review_requires_order")
+        return self
 
 
 class ReuseAllocation(StrictModel):
@@ -106,6 +123,7 @@ class ProcurementContext(StrictModel):
     exception_reason: str | None = None
     onboarding_person_ids: list[str] = Field(default_factory=list)
     source_demand: dict | None = None
+    allocation_order_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
     source_revision: dict | None = Field(default=None, exclude_if=lambda value: value is None)
     approval_total_cents: int | None = Field(
         default=None, strict=True, ge=0, exclude_if=lambda value: value is None
@@ -220,6 +238,56 @@ def verify_reported_total(request: ProcurementRequest, context: ProcurementConte
         raise ApprovalError(409, "procurement_quote_changed_before_submit")
 
 
+async def reusable_license(conn, tenant, department, order_id, item_id, quantity):
+    """Read eligibility and free capacity for one explicitly addressed department license."""
+    from datetime import UTC, datetime, timedelta
+
+    row = await (
+        await conn.execute(
+            "SELECT s.state->'orders'->%s AS license, "
+            "(SELECT count(*) FROM jsonb_each(s.state->'seats') seat WHERE "
+            "seat.value->>'order_id'=%s AND seat.value->'active'='true'::jsonb) AS occupied "
+            "FROM mockcorp_state s JOIN mockcorp_asset_metadata m ON m.tenant=s.tenant "
+            "AND m.system='money' AND m.resource_id=%s WHERE s.tenant=%s AND "
+            "m.department_id=%s AND m.data->>'cost_department_id'=%s AND "
+            "m.data->>'currency'='CNY' AND m.data->>'subscription_status'='active'",
+            (order_id, order_id, order_id, tenant, department, department),
+        )
+    ).fetchone()
+    license = (row or {}).get("license") or {}
+    if license.get("id") != order_id or license.get("item") != item_id or license["refunded_cents"]:
+        raise ApprovalError(409, "procurement_reuse_license_unqualified")
+    try:
+        valid_until = datetime.fromisoformat(license.get("purchased_at")) + timedelta(days=365)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ApprovalError(409, "procurement_reuse_license_unqualified") from exc
+    if valid_until.tzinfo is None or valid_until <= datetime.now(UTC):
+        raise ApprovalError(409, "procurement_reuse_license_unqualified")
+    available = license["quantity"] - row["occupied"]
+    if quantity > available:
+        raise ApprovalError(409, "procurement_reuse_license_capacity_changed")
+    return {
+        "order_id": order_id, "item_id": item_id, "quantity": quantity,
+        "available": available, "valid_until": valid_until.isoformat(),
+    }
+
+
+async def eligible_money_links(conn, tenant, person_id, department):
+    return await (
+        await conn.execute(
+            "SELECT a.external_id,a.identity_user_id,l.version AS link_version "
+            "FROM asset_account_links l JOIN mockcorp_accounts a USING(tenant,system,external_id) "
+            "JOIN org_members m ON m.tenant=l.tenant AND m.id=l.person_id "
+            "JOIN mockcorp_state s ON s.tenant=a.tenant WHERE l.tenant=%s AND l.person_id=%s "
+            "AND l.system='money' AND l.status='confirmed' AND m.active AND m.department_id=%s "
+            "AND a.department_id=m.department_id AND a.data->>'kind'='personnel' "
+            "AND a.data->>'protected'='false' "
+            "AND (s.state->'users'->a.identity_user_id->>'active')::boolean",
+            (tenant, person_id, department),
+        )
+    ).fetchall()
+
+
 async def resolve(
     service,
     subject,
@@ -230,9 +298,15 @@ async def resolve(
     bearer: str,
     source_revision=None,
     confirmed_quotes=None,
+    connection=None,
+    new_assignees_only=False,
+    excluded_people: set[str] | None = None,
 ) -> tuple[ProcurementFacts, ProcurementContext]:
     """Resolve department, fetch trusted quotes, freeze the applicable threshold."""
-    async with service.connection() as conn:
+    def read_connection():
+        return nullcontext(connection) if connection is not None else service.connection()
+
+    async with read_connection() as conn:
         member = await ensure_active_member(conn, subject)
         if not member:
             raise ApprovalError(403, "procurement_org_membership_required")
@@ -297,18 +371,7 @@ async def resolve(
                     )
                 ):
                     raise ApprovalError(403, "procurement_assignee_forbidden")
-                links = await (
-                    await conn.execute(
-                        "SELECT a.external_id,a.identity_user_id,l.version AS link_version FROM"
-                        " asset_account_links l JOIN mockcorp_accounts a "
-                        "USING(tenant,system,external_id) JOIN mockcorp_state s ON "
-                        "s.tenant=a.tenant WHERE l.tenant=%s AND l.person_id=%s AND "
-                        "l.system='money' AND l.status='confirmed' AND a.department_id=%s AND "
-                        "a.data->>'kind'='personnel' AND a.data->>'protected'='false' AND "
-                        "(s.state->'users'->a.identity_user_id->>'active')::boolean",
-                        (subject.tenant, person, department),
-                    )
-                ).fetchall()
+                links = await eligible_money_links(conn, subject.tenant, person, department)
                 if len(links) != 1:
                     raise ApprovalError(409, "procurement_assignee_mapping_required")
                 assignments[line.item_id].append({"person_id": person, **dict(links[0])})
@@ -329,6 +392,14 @@ async def resolve(
                     retained_counts[line.item_id] = sum(
                         p["identity_user_id"] in kept for p in assignments[line.item_id]
                     )
+                    if new_assignees_only and (
+                        retained_counts[line.item_id]
+                        or any(
+                            p["person_id"] in (excluded_people or ())
+                            for p in assignments[line.item_id]
+                        )
+                    ):
+                        raise ApprovalError(409, "procurement_assignee_already_licensed")
                     assignments[line.item_id] = [
                         p for p in assignments[line.item_id] if p["identity_user_id"] not in kept
                     ]
@@ -400,55 +471,15 @@ async def resolve(
         if line.reuse_allocations and purchase_quantity == 0:
             continue
         if line.reuse_order_id:
-            async with service.connection() as conn:
-                owned = await (
-                    await conn.execute(
-                        "SELECT s.state->'orders'->%s AS license,s.state->'seats' AS seats FROM"
-                        " mockcorp_state s JOIN mockcorp_asset_metadata m ON m.tenant=s.tenant "
-                        "AND m.system='money' AND m.resource_id=%s WHERE s.tenant=%s AND "
-                        "m.department_id=%s AND m.data->>'cost_department_id'=%s AND "
-                        "m.data->>'currency'='CNY' AND m.data->>'subscription_status'='active'",
-                        (
-                            line.reuse_order_id,
-                            line.reuse_order_id,
-                            subject.tenant,
-                            department,
-                            department,
-                        ),
-                    )
-                ).fetchone()
-            license = (owned or {}).get("license")
-            from datetime import UTC, datetime, timedelta
-
-            if (
-                not license
-                or license["item"] != line.item_id
-                or license["refunded_cents"]
-                or len(assignments[line.item_id]) + retained_counts.get(line.item_id, 0)
-                != line.quantity
-                or not license.get("purchased_at")
-                or datetime.fromisoformat(license["purchased_at"]) + timedelta(days=365)
-                <= datetime.now(UTC)
-            ):
+            new_seats = len(assignments[line.item_id])
+            if new_seats + retained_counts.get(line.item_id, 0) != line.quantity:
                 raise ApprovalError(409, "procurement_reuse_license_unqualified")
-            occupied = sum(
-                s["active"] and s["order_id"] == license["id"] for s in owned["seats"].values()
-            )
-            pending_quantity = len(assignments[line.item_id])
-            if occupied + pending_quantity > license["quantity"]:
-                raise ApprovalError(409, "procurement_reuse_license_capacity_changed")
-            if pending_quantity:
-                reused_licenses.append(
-                    {
-                        "order_id": license["id"],
-                        "item_id": line.item_id,
-                        "quantity": pending_quantity,
-                        "available": license["quantity"] - occupied,
-                        "valid_until": (
-                            datetime.fromisoformat(license["purchased_at"]) + timedelta(days=365)
-                        ).isoformat(),
-                    }
+            async with read_connection() as conn:
+                license = await reusable_license(
+                    conn, subject.tenant, department, line.reuse_order_id, line.item_id, new_seats
                 )
+            if new_seats:
+                reused_licenses.append(license)
             continue
         if not line.quote:
             raise ApprovalError(409, "procurement_explicit_quote_confirmation_required")

@@ -25,7 +25,17 @@ def confirmation_hash(body):
     return digest(body.model_dump(mode="json", exclude_unset=True))
 
 
-async def authorize_parent(service, conn, parent, subject, kind):
+def operation_hash(body, addressed_parent):
+    confirmation = confirmation_hash(body)
+    if getattr(body, "allocation_order_id", None) is not None:
+        # The stored predecessor advances for each batch. Bind the caller's stable URL as well.
+        return digest({"allocation_root": addressed_parent, "confirmation": confirmation})
+    return confirmation
+
+
+async def authorize_parent(
+    service, conn, parent, subject, kind, *, allocating=False, correction_id=None
+):
     await service.readable(parent, subject, conn=conn)
     context = parent["snapshot"].get("procurement")
     if not context:
@@ -35,13 +45,17 @@ async def authorize_parent(service, conn, parent, subject, kind):
             raise ApprovalError(403, "procurement_revision_requester_required")
         if context.get("refund") or parent["snapshot"].get("onboarding_p5"):
             raise ApprovalError(409, "procurement_revision_standalone_required")
+        if allocating and correction_id is not None:
+            raise ApprovalError(409, "procurement_allocation_standalone_required")
     elif parent["requester"] != subject.id and not (
         subject.has_role("finance") and await service.permitted(subject, "money.read_ledger")
     ):
         raise ApprovalError(403, "procurement_refund_requester_or_finance_required")
 
 
-async def record(conn, subject, key, kind, parent_id, body, *, request_id=None, review_id=None):
+async def record(
+    conn, subject, key, kind, parent_id, body, *, request_id=None, review_id=None, addressed_id=None
+):
     await conn.execute(
         "INSERT INTO procurement_operations(id,tenant,requester,business_key,kind,"
         "parent_request_id,input_hash,result_request_id,manual_review_id) "
@@ -53,7 +67,7 @@ async def record(conn, subject, key, kind, parent_id, body, *, request_id=None, 
             key,
             kind,
             parent_id,
-            confirmation_hash(body),
+            operation_hash(body, addressed_id or parent_id),
             request_id,
             review_id,
         ),
@@ -69,10 +83,11 @@ async def replay(conn, subject, key, kind, parent_id, body):
         )
     ).fetchone()
     if existing:
-        if (existing["kind"], existing["parent_request_id"], existing["input_hash"]) != (
-            kind,
-            parent_id,
-            confirmation_hash(body),
+        if (
+            existing["kind"] != kind
+            or existing["input_hash"] != operation_hash(body, parent_id)
+            or (getattr(body, "allocation_order_id", None) is None
+                and existing["parent_request_id"] != parent_id)
         ):
             raise ApprovalError(409, "procurement_operation_key_conflict")
         return existing["result_request_id"], existing["manual_review_id"]
@@ -131,13 +146,17 @@ async def replay(conn, subject, key, kind, parent_id, body):
     return None
 
 
-async def journal(conn, parent):
+async def execution_steps(conn, parent):
     saved = await (
         await conn.execute(
             "SELECT journal FROM execution_runs WHERE request_id=%s", (parent["id"],)
         )
     ).fetchone()
-    entries = (saved or {}).get("journal", {}).get("steps", [])
+    return (saved or {}).get("journal", {}).get("steps", [])
+
+
+async def journal(conn, parent):
+    entries = await execution_steps(conn, parent)
     if any(e.get("outcome_unknown") or e.get("status") == "running" for e in entries):
         raise ApprovalError(409, "procurement_existing_effects_require_original_reconciliation")
     return entries
@@ -207,7 +226,8 @@ async def revision_target_eligibility(conn, service, parent, targets):
                 (order_id, parent["tenant"]),
             )).fetchone()
             license = (row or {}).get("license") or {}
-            if license.get("item") != reused["item_id"] or license.get("refunded_cents"):
+            if (license.get("id") != order_id or license.get("item") != reused["item_id"]
+                    or license.get("refunded_cents")):
                 raise ApprovalError(409, "procurement_retained_effect_changed")
             capacities[order_id] = license["quantity"]
     totals = {}
@@ -345,8 +365,14 @@ async def execute(
         raise ApprovalError(409, "creation_key_reserved")
     result_id = operation_id(subject, key)
     created = False
+    addressed_id = parent_id
     async with service.session(parent_id) as (conn, graph):
         async with conn.transaction():
+            # Claim the business key before waiting for the parent, so recovery sees the writer.
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                ("procurement-operation:" + result_id,),
+            )
             parent = await (
                 await conn.execute(
                     "SELECT * FROM approval_requests WHERE id=%s AND tenant=%s FOR UPDATE",
@@ -355,10 +381,15 @@ async def execute(
             ).fetchone()
             if not parent:
                 raise ApprovalError(404, "approval_not_found")
-            await authorize_parent(service, conn, parent, subject, kind)
-            await conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
-                ("procurement-operation:" + result_id,),
+            allocating = kind == "revise" and getattr(body, "allocation_order_id", None) is not None
+            await authorize_parent(
+                service,
+                conn,
+                parent,
+                subject,
+                kind,
+                allocating=allocating,
+                correction_id=correction_id,
             )
             prior = await replay(conn, subject, key, kind, parent_id, body)
             if prior:
@@ -371,7 +402,16 @@ async def execute(
                 if correction_id != (relation["id"] if relation else None):
                     raise ApprovalError(409, "correction_operation_conflict")
             revision_scope = None
-            if kind == "revise" and not prior:
+            allocation = None
+            new_revision = kind == "revise" and not prior
+            if new_revision and allocating:
+                from core.procurement.paid_allocation import eligible_batch
+
+                parent, allocation, _ = await eligible_batch(
+                    conn, service, parent, subject, body, lock=True
+                )
+                parent_id = parent["id"]
+            elif new_revision:
                 revision_scope = await validate_revision(conn, service, parent, body)
             if correction_id:
                 from core.graph.corrections import bind_submission
@@ -407,7 +447,13 @@ async def execute(
             if prior:
                 request_id, review_id = prior
             else:
-                if kind == "revise":
+                if allocation is not None:
+                    from core.procurement import intake
+
+                    prepared = PreparedApproval(
+                        intake.snapshot_for(allocation), intake.plan_for(allocation)
+                    )
+                elif kind == "revise":
                     prepared = await prepare(revision_scope)
                 else:
                     prepared = await prepare_refund(service, conn, parent, subject, body, result_id)
@@ -444,6 +490,7 @@ async def execute(
                     body,
                     request_id=request_id,
                     review_id=review_id,
+                    addressed_id=addressed_id,
                 )
                 if correction_id:
                     from core.graph.corrections import complete_submission
@@ -465,6 +512,16 @@ async def execute(
                     },
                     request_id=parent_id,
                 )
+        return await _committed_result(
+            service, conn, graph, subject, request_id, review_id,
+            newly_committed=created or (review_id is not None and not prior),
+        )
+
+
+async def _committed_result(
+    service, conn, graph, subject, request_id, review_id, *, newly_committed,
+):
+    try:
         if review_id:
             review = await (
                 await conn.execute(
@@ -476,7 +533,11 @@ async def execute(
         await service.readable(row, subject, conn=conn)
         result = (
             await service.drive(conn, graph, row)
-            if created
+            if newly_committed
             else await stages.view(service, conn, row, subject)
         )
         return {**result, "request_id": request_id}
+    except ApprovalError as exc:
+        if newly_committed:
+            raise ApprovalError(503, "procurement_operation_committed_result_unavailable") from exc
+        raise

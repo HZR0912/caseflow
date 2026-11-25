@@ -505,8 +505,13 @@ async function api(path: string, init: RequestInit = {}) {
         })
         .filter(Boolean)
         .join("；");
-      throw new Error(
+      throw new ApiError(
         fields || "填写信息未通过校验，请检查人员、日期和资源内容。",
+        response.status,
+        undefined,
+        recovery,
+        currentVersion,
+        currentRevision,
       );
     }
     throw new ApiError(

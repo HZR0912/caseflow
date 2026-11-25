@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 from core.errors import ApprovalError
+from core.procurement.intake import eligible_money_links
 from psycopg.types.json import Jsonb
 
 
@@ -21,30 +22,16 @@ async def verify_assignments(conn, row):
         for s in row["snapshot"]["plan"]["steps"]
         if s["operation"] == "money.bind_seat" and s["id"] not in completed
     ]
+    department = context["department_id"]
     for people in context.get("assignments", {}).values():
         for person in people:
             if not any(p.get("user_id") == person["identity_user_id"] for p in pending):
                 continue
-            current = await (
-                await conn.execute(
-                    "SELECT l.version FROM asset_account_links l JOIN mockcorp_accounts a "
-                    "USING(tenant,system,external_id) JOIN org_members m ON m.tenant=l.tenant "
-                    "AND m.id=l.person_id JOIN mockcorp_state s ON s.tenant=l.tenant WHERE "
-                    "l.tenant=%s AND l.system='money' AND l.external_id=%s AND l.person_id=%s "
-                    "AND l.status='confirmed' AND m.active AND m.department_id=%s AND "
-                    "a.department_id=m.department_id AND a.identity_user_id=%s AND "
-                    "a.data->>'kind'='personnel' AND a.data->>'protected'='false' AND "
-                    "(s.state->'users'->a.identity_user_id->>'active')::boolean",
-                    (
-                        row["tenant"],
-                        person["external_id"],
-                        person["person_id"],
-                        context["department_id"],
-                        person["identity_user_id"],
-                    ),
-                )
-            ).fetchone()
-            if not current or current["version"] != person["link_version"]:
+            links = await eligible_money_links(conn, row["tenant"], person["person_id"], department)
+            if len(links) != 1 or any(
+                links[0][field] != person[field]
+                for field in ("external_id", "identity_user_id", "link_version")
+            ):
                 raise ApprovalError(409, "procurement_assignee_authority_changed")
     for license in context.get("reused_licenses", []):
         if not any(p.get("order_id") == license["order_id"] for p in pending):

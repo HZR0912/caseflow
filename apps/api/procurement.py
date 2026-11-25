@@ -125,12 +125,19 @@ async def capabilities(subject: SubjectDep, service: ApprovalDep):
 
 
 @router.get("/people")
-async def people(subject: SubjectDep, service: ApprovalDep):
+async def people(
+    subject: SubjectDep, service: ApprovalDep,
+    include_mapping_version: Annotated[bool, Header()] = False,
+):
+    from core.tools.preview_auth import digest
+
     async with service.connection() as conn:
         member, departments = await intake.candidate_scope(conn, subject)
         rows = await (
             await conn.execute(
-                "SELECT DISTINCT m.id,m.department_id,h.display_name FROM org_members m JOIN "
+                "SELECT m.id,m.department_id,h.display_name, jsonb_agg(jsonb_build_array("
+                "l.external_id,a.identity_user_id,a.department_id,l.version) "
+                "ORDER BY l.external_id) AS mappings FROM org_members m JOIN "
                 "asset_account_links l ON l.tenant=m.tenant AND l.person_id=m.id JOIN "
                 "mockcorp_accounts a ON a.tenant=l.tenant AND a.system=l.system AND "
                 "a.external_id=l.external_id JOIN mockcorp_state s ON "
@@ -140,14 +147,18 @@ async def people(subject: SubjectDep, service: ApprovalDep):
                 "l.status='confirmed' AND a.data->>'kind'='personnel' AND "
                 "a.data->>'protected'='false' AND "
                 "(s.state->'users'->a.identity_user_id->>'active')::boolean AND (m.id=%s OR "
-                "m.department_id=ANY(%s)) ORDER BY m.id",
+                "m.department_id=ANY(%s)) GROUP BY m.id,m.department_id,h.display_name "
+                "ORDER BY m.id",
                 (subject.tenant, subject.id, departments),
             )
         ).fetchall()
-        return {
-            "items": [{k: v for k, v in row.items() if v is not None} for row in rows],
-            "department_id": (member or {}).get("department_id"),
-        }
+        items = []
+        for row in rows:
+            mappings = row.pop("mappings")
+            if include_mapping_version:
+                row["mapping_version"] = digest(mappings)
+            items.append({k: v for k, v in row.items() if v is not None})
+        return {"items": items, "department_id": (member or {}).get("department_id")}
 
 
 @router.get("/requests")
@@ -216,6 +227,46 @@ async def submit(
     return result
 
 
+async def _committed_attempt(conn, subject, initial_id, op_id):
+    import hashlib
+
+    async def lookup():
+        row = await (
+            await conn.execute(
+                "SELECT * FROM approval_requests WHERE id=%s AND tenant=%s AND requester=%s",
+                (initial_id, subject.tenant, subject.id),
+            )
+        ).fetchone()
+        if row and row["snapshot"].get("procurement"):
+            return row, None
+        operation = await (
+            await conn.execute(
+                "SELECT * FROM procurement_operations WHERE id=%s AND tenant=%s AND requester=%s",
+                (op_id, subject.tenant, subject.id),
+            )
+        ).fetchone()
+        return None, operation
+
+    row, operation = await lookup()
+    if row or operation:
+        return row, operation
+    async with conn.transaction():
+        # ApprovalService.create locks the initial request ID; revise/refund lock the op ID.
+        initial_lock = int.from_bytes(hashlib.sha256(initial_id.encode()).digest()[:8], signed=True)
+        cursor = await conn.execute(
+            "SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0)) AS acquired, "
+            "pg_try_advisory_xact_lock(%s) AS initial_acquired",
+            ("procurement-operation:" + op_id, initial_lock),
+        )
+        locks = await cursor.fetchone()
+        if not (locks["acquired"] and locks["initial_acquired"]):
+            raise ApprovalError(409, "procurement_attempt_in_progress")
+        row, operation = await lookup()
+        if not row and not operation:
+            raise ApprovalError(404, "procurement_attempt_not_committed")
+        return row, operation
+
+
 @router.get("/attempts/{business_key}")
 async def recover_attempt(
     business_key: str, subject: SubjectDep, service: ApprovalDep, correction_id: str | None = None
@@ -244,15 +295,11 @@ async def recover_attempt(
             ),
         )
     )
+    op_id = operation_id(subject, business_key)
     async with service.connection() as conn:
         await ensure_active_member(conn, subject)
-        row = await (
-            await conn.execute(
-                "SELECT * FROM approval_requests WHERE id=%s AND tenant=%s AND requester=%s",
-                (initial_id, subject.tenant, subject.id),
-            )
-        ).fetchone()
-        if row and row["snapshot"].get("procurement"):
+        row, operation = await _committed_attempt(conn, subject, initial_id, op_id)
+        if row:
             await service.readable(row, subject, conn=conn)
             if (
                 correction_id
@@ -267,15 +314,6 @@ async def recover_attempt(
                 raise ApprovalError(404, "procurement_attempt_not_committed")
             result_id = row["id"]
         else:
-            operation = await (
-                await conn.execute(
-                    "SELECT * FROM procurement_operations WHERE id=%s AND tenant=%s "
-                    "AND requester=%s",
-                    (operation_id(subject, business_key), subject.tenant, subject.id),
-                )
-            ).fetchone()
-            if not operation:
-                raise ApprovalError(404, "procurement_attempt_not_committed")
             if (
                 correction_id
                 and not await (
@@ -368,10 +406,29 @@ async def read_available_licenses(subject, service, *, item_id: str | None = Non
     return items, complete
 
 
+@router.post("/requests/{request_id}/allocation-preview")
+async def allocation_preview(
+    request_id: str, body: intake.RevisionRequest, access: SupplierDep, subject: SubjectDep,
+    service: ApprovalDep,
+    correction_id: Annotated[str | None, Header(alias="Correction-Id")] = None,
+):
+    from core.procurement.operations import authorize_parent
+    from core.procurement.paid_allocation import eligible_batch
+
+    await service.require(subject, "approval.create")
+    async with service.connection() as conn:
+        parent = await service.row(conn, request_id, subject)
+        await authorize_parent(
+            service, conn, parent, subject, "revise", allocating=True, correction_id=correction_id
+        )
+        _, context, binding = await eligible_batch(conn, service, parent, subject, body)
+        return {**intake.manifest(context), "allocation_review": binding}
+
+
 @router.post("/requests/{request_id}/revise")
 async def revise(
     request_id: str,
-    body: intake.ProcurementRequest,
+    body: intake.RevisionRequest,
     access: SupplierDep,
     subject: SubjectDep,
     service: ApprovalDep,

@@ -119,6 +119,150 @@ const exceedsPaidQuantity = computed(() => !!revisedFrom.value &&
   revisionLines.value.some(line => reviewedScope.value?.orders?.some(
     (o: {item_id: string; quantity: number}) => o.item_id === line.item_id && line.quantity > o.quantity,
   )));
+const allocationMessages: Record<string, string> = {
+  procurement_allocation_review_changed: '本批用途、接收账号或审批规则已变化，请重新核对。',
+  procurement_allocation_unique_order_required: '无法确定唯一的原付款订单。',
+  procurement_revision_already_replaced: '已有其他修订，不能沿此原订单分配。',
+  procurement_order_receipt_unproven: '原订单或席位收据缺失，或与执行记录不符。',
+  procurement_existing_effects_require_original_reconciliation: '执行结果未知或与收据矛盾。',
+  procurement_allocation_batch_in_progress: '上一批仍在审批或执行中。',
+  procurement_payment_changed: '原付款凭证已变化，请重新核对。',
+  procurement_assignee_already_licensed: '接收人已持有该许可，请重新选择。',
+  procurement_assignee_mapping_required: '接收人没有唯一可用的许可账号。',
+  procurement_department_forbidden: '无权为该部门分配席位。',
+  procurement_assignee_forbidden: '接收人不在可分配范围内。',
+  procurement_assignee_quantity_invalid: '每个席位须对应一名不重复的接收人。',
+  procurement_reuse_license_capacity_changed: '原订单剩余席位不足。',
+  procurement_reuse_license_unqualified: '原订单许可已过期或不符合本部门的分配条件。',
+  approval_read_forbidden: '无权查看关联申请，请联系该申请的负责人。',
+};
+// Only refusals from submission validation, before a new request or manual review commits.
+// A replay conflict, a lookup failure, or an authority/checkpoint error does not prove non-commit.
+const PRE_WRITE_REFUSAL_CODES = new Set([
+  'creation_key_reserved', 'procurement_parent_required', 'procurement_revision_requester_required',
+  'procurement_revision_standalone_required', 'procurement_allocation_standalone_required',
+  'procurement_refund_requester_or_finance_required', 'procurement_supplier_tenant_mismatch',
+  'procurement_org_membership_required', 'procurement_department_unknown', 'procurement_department_forbidden',
+  'procurement_assignee_quantity_invalid', 'procurement_assignee_forbidden', 'procurement_assignee_mapping_required',
+  'procurement_assignee_already_licensed', 'procurement_onboarding_demand_scope_invalid',
+  'procurement_onboarding_hr_confirmation_required', 'procurement_lead_exception_explanation_required',
+  'procurement_threshold_invalid', 'procurement_threshold_reason_required',
+  'procurement_threshold_timezone_required', 'procurement_threshold_past_effective_time',
+  'procurement_duplicate_item', 'procurement_duplicate_reuse_order', 'procurement_reuse_assignee_invalid',
+  'procurement_mixed_revision_requires_original_reuse', 'procurement_reuse_license_capacity_changed',
+  'procurement_reuse_license_unqualified', 'procurement_no_remaining_actions',
+  'procurement_explicit_quote_confirmation_required', 'procurement_quote_binding_mismatch',
+  'procurement_quote_changed_or_expired', 'procurement_quote_changed_before_submit', 'procurement_quote_expired',
+  'procurement_seat_capacity_insufficient', 'procurement_revision_source_invalid',
+  'procurement_revision_already_replaced', 'procurement_order_receipt_unproven', 'procurement_retained_effect_changed',
+  'procurement_existing_effects_require_original_reconciliation', 'procurement_allocation_review_changed',
+  'procurement_allocation_unique_order_required', 'procurement_allocation_original_license_required',
+  'procurement_allocation_batch_in_progress', 'procurement_payment_changed',
+  'procurement_revision_target_exceeds_paid_license', 'procurement_paid_item_requires_original_license_reuse',
+  'procurement_order_not_in_original_request', 'procurement_original_payment_changed',
+  'procurement_original_payment_receipt_required', 'procurement_refund_manual_finance_owner_required',
+  'refund_exceeds_payment', 'correction_requester_required', 'correction_business_mismatch',
+  'correction_procurement_source_mismatch', 'correction_refund_source_mismatch',
+  'correction_existing_effects_require_scoped_reconciliation',
+]);
+const batchPeople = ref<string[]>([]);
+const batchReview = ref<{ signature: string; token: string; amount: number; payable: number; finance: boolean }>();
+const canAllocate = computed(() => {
+  const row = selected.value;
+  const scope = row?.allocation_scope;
+  return scope?.available === true && scope.order_id && scope.item_id && row.revision_scope?.payment_proof &&
+    row.requester === props.identity.id && caps.value.can_create && !correction.value;
+});
+const batchBody = computed(() => {
+  if (!canAllocate.value || !batchPeople.value.length) return;
+  const row = selected.value;
+  const scope = row.allocation_scope;
+  return {
+    text: '分配已付席位', purpose: row.snapshot.procurement.purpose,
+    department_id: row.snapshot.procurement.department_id, expected_total_cents: 0,
+    allocation_order_id: scope.order_id, payment_proof: row.revision_scope.payment_proof,
+    lines: [{ item_id: scope.item_id, reuse_order_id: scope.order_id,
+      quantity: batchPeople.value.length, assignee_ids: [...batchPeople.value] }],
+  };
+});
+const liveBatchFacts = computed(() => JSON.stringify([
+  policy.value?.threshold_cents, policy.value?.policy_version,
+  batchPeople.value.map(id => people.value.find(p => p.id === id)),
+]));
+watch(liveBatchFacts, () => { batchReview.value = undefined; });
+const batchSignature = computed(() => {
+  const row = selected.value;
+  const routing = row?.snapshot?.procurement;
+  return JSON.stringify([row?.id, batchBody.value, row?.allocation_scope,
+    routing?.high_amount, routing?.approval_total_cents, routing?.threshold_cents, routing?.policy_version,
+    liveBatchFacts.value]);
+});
+watch(() => selected.value?.id, () => { batchPeople.value = []; batchReview.value = undefined; });
+function clientRefusal(e: unknown): e is ApiError {
+  return e instanceof ApiError && e.status >= 400 && e.status < 500 && ![408, 429].includes(e.status);
+}
+function preWriteSubmissionRefusal(e: unknown) {
+  return clientRefusal(e) && (e.status === 422 || PRE_WRITE_REFUSAL_CODES.has(e.code || ''));
+}
+function forgetAttempt(attempt: Attempt) {
+  attempts.value = attempts.value.filter(a => a.key !== attempt.key);
+  saveAttempts();
+}
+async function batchRejected(e: unknown, root: string, ticket: number) {
+  if (!clientRefusal(e)) throw e;
+  const message = allocationMessages[e.code || ''];
+  if (ticket !== generation || selected.value?.id !== root) return;
+  batchReview.value = undefined;
+  if (e.status === 409) await open(root);
+  if (ticket === generation && selected.value?.id === root) error.value = message || e.message;
+}
+async function reviewBatch() {
+  const body = batchBody.value;
+  if (!body) return;
+  const root = selected.value.id;
+  const signature = batchSignature.value;
+  const ticket = generation;
+  batchReview.value = undefined;
+  try {
+    const review = await props.api(`/v1/procurement/requests/${root}/allocation-preview`, post(body));
+    if (ticket !== generation || signature !== batchSignature.value) return;
+    if (review.remaining_payable_cents !== 0) throw new Error('本批新增应付不为零，不能分配。');
+    if (!/^[0-9a-f]{64}$/.test(review.allocation_review || '')) throw new Error('本批核对凭证缺失，请重新核对。');
+    batchReview.value = { signature, token: review.allocation_review, amount: review.approval_total_cents, payable: review.remaining_payable_cents, finance: review.high_amount };
+  } catch (e) { await batchRejected(e, root, ticket); }
+}
+const stoppedBatchLabels: Record<string, string> = {
+  rejected: '已拒绝', cancelled: '已取消', expired: '已过期', blocked: '受阻',
+};
+async function showStoppedBatch(attempt: Attempt, status: string, root: string) {
+  forgetAttempt(attempt);
+  batchReview.value = undefined;
+  batchPeople.value = [];
+  notice.value = `原批次${stoppedBatchLabels[status]}，请重新核对并确认新一批分配。`;
+  await open(root);
+}
+function isStoppedBatch(status: string) {
+  return Object.hasOwn(stoppedBatchLabels, status);
+}
+async function submitBatch() {
+  const root = selected.value.id;
+  if (!batchBody.value || batchReview.value?.signature !== batchSignature.value) return;
+  const ticket = generation;
+  const path = `/v1/procurement/requests/${root}/revise`;
+  // The original is available again: known results belong to a previous allocation cycle.
+  attempts.value = attempts.value.filter(a => !(a.path === path && a.resultId));
+  const body = { ...batchBody.value, allocation_review: batchReview.value!.token };
+  const attempt = attemptFor(path, body);
+  batchReview.value = undefined;
+  let batch;
+  try { batch = await sendAttempt(attempt, body); }
+  catch (e) { await batchRejected(e, root, ticket); return; }
+  if (!batch || selected.value?.id !== root) return;
+  if (isStoppedBatch(batch.status)) return showStoppedBatch(attempt, batch.status, root);
+  batchPeople.value = [];
+  notice.value = `本批已提交审批：${batch.id}。`;
+  await refresh();
+}
 const correction = ref<any>(props.correction || null);
 const cancellationReason = ref("");
 let cancellationAttempt: { body: string; key: string } | null = null;
@@ -134,12 +278,55 @@ let polling = false;
 let timer: ReturnType<typeof setInterval> | undefined;
 type Attempt = {
   signature?: string;
+  fingerprint?: string;
   key: string;
   path: string;
   body?: any;
   resultId?: string;
+  uncertain?: boolean;
   correctionId?: string;
 };
+// FIPS 180-4 SHA-256. Fingerprint UTF-8 bytes synchronously before choosing a business key.
+function sha256Hex(input: string): string {
+  const k = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ];
+  const state = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+  const bytes = new TextEncoder().encode(input);
+  const padded = new Uint8Array(Math.ceil((bytes.length + 9) / 64) * 64);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(padded.length - 8, Math.floor(bytes.length / 0x20000000));
+  view.setUint32(padded.length - 4, bytes.length * 8);
+  const rotr = (x: number, n: number) => (x >>> n) | (x << (32 - n));
+  const w = new Uint32Array(64);
+  for (let offset = 0; offset < padded.length; offset += 64) {
+    let [a, b, c, d, e, f, g, h] = state;
+    for (let i = 0; i < 64; i++) {
+      if (i < 16) w[i] = view.getUint32(offset + i * 4);
+      else {
+        const x = w[i - 15], y = w[i - 2];
+        w[i] = w[i - 16] + (rotr(x, 7) ^ rotr(x, 18) ^ (x >>> 3)) + w[i - 7]
+          + (rotr(y, 17) ^ rotr(y, 19) ^ (y >>> 10));
+      }
+      const t1 = h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + k[i] + w[i];
+      const t2 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
+      h = g; g = f; f = e; e = (d + t1) >>> 0;
+      d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    [a, b, c, d, e, f, g, h].forEach((v, i) => { state[i] += v; });
+  }
+  return Array.from(state, v => v.toString(16).padStart(8, '0')).join('');
+}
 const attempts = ref<Attempt[]>([]);
 const attemptStorage = () =>
   `caseflow:p7:attempt:${props.identity?.tenant}:${props.identity?.id}`;
@@ -147,11 +334,8 @@ function saveAttempts() {
   sessionStorage.setItem(
     attemptStorage(),
     JSON.stringify(
-      attempts.value.map(({ key, path, resultId, correctionId }) => ({
-        key,
-        path,
-        resultId,
-        correctionId,
+      attempts.value.map(({ key, path, resultId, correctionId, fingerprint, uncertain }) => ({
+        key, path, resultId, correctionId, fingerprint, uncertain,
       })),
     ),
   );
@@ -169,11 +353,10 @@ function readAttempts() {
       .filter(
         (a: any) => typeof a.key === "string" && typeof a.path === "string",
       )
-      .map(({ key, path, resultId, correctionId }: Attempt) => ({
-        key,
-        path,
-        resultId,
-        correctionId,
+      .map(({ key, path, resultId, correctionId, fingerprint }: Attempt) => ({
+        key, path, resultId, correctionId,
+        fingerprint: typeof fingerprint === 'string' && /^[0-9a-f]{64}$/.test(fingerprint) ? fingerprint : undefined,
+        uncertain: resultId ? undefined : true,
       }));
     saveAttempts();
   } catch {
@@ -231,17 +414,19 @@ function attemptFor(path: string, body: unknown) {
     body,
     correctionId: correction.value?.id,
   });
-  let saved = attempts.value.find((a) => a.signature === signature);
+  const fingerprint = sha256Hex(signature);
+  let saved = attempts.value.find(a => a.signature === signature ||
+    (!!a.fingerprint && a.fingerprint === fingerprint && a.path === path && a.correctionId === correction.value?.id));
   if (!saved) {
     const unresolved = attempts.value.find(
-      (a) => !a.body && !a.resultId && a.path === path,
+      (a) => (!a.body || a.uncertain) && !a.resultId && a.path === path,
     );
     if (unresolved)
       throw new Error(
         "此业务仍有待恢复的原提交，请先按原业务键查询结果。不能换键重复办理。",
       );
     saved = {
-      signature,
+      signature, fingerprint,
       key: crypto.randomUUID(),
       path,
       body,
@@ -252,15 +437,15 @@ function attemptFor(path: string, body: unknown) {
   }
   return saved;
 }
-async function sendAttempt(attempt: Attempt) {
+async function sendAttempt(attempt: Attempt, postBody = attempt.body) {
   const ticket = generation;
   const result =
-    attempt.body === undefined
+    postBody === undefined
       ? await props.api(
           `/v1/procurement/attempts/${encodeURIComponent(attempt.key)}${attempt.correctionId ? "?correction_id=" + encodeURIComponent(attempt.correctionId) : ""}`,
         )
       : await props.api(attempt.path, {
-          ...post(attempt.body),
+          ...post(postBody),
           headers: {
             "Content-Type": "application/json",
             "Idempotency-Key": attempt.key,
@@ -268,15 +453,31 @@ async function sendAttempt(attempt: Attempt) {
               ? { "Correction-Id": attempt.correctionId }
               : {}),
           },
+        }).catch((e: unknown) => {
+          if (ticket === generation) {
+            if (!attempt.uncertain && preWriteSubmissionRefusal(e)) forgetAttempt(attempt);
+            else {
+              attempt.uncertain = true;
+              saveAttempts();
+            }
+          }
+          throw e;
         });
   if (ticket !== generation) return null;
   attempt.resultId = result.id;
+  attempt.uncertain = undefined;
   saveAttempts();
   return result;
 }
 async function recoverAttempt(attempt: Attempt) {
+  // A lookup never resends a buffered form. Explicit confirmation supplies its own body.
+  delete attempt.body;
   const result = await sendAttempt(attempt);
   if (!result) return;
+  if (isStoppedBatch(result.status) && result.snapshot?.procurement?.allocation_order_id) {
+    const root = /^\/v1\/procurement\/requests\/([^/]+)\/revise$/.exec(attempt.path)?.[1];
+    if (root) return showStoppedBatch(attempt, result.status, root);
+  }
   if (result.status === "manual_review_required") {
     correction.value = null;
     notice.value = `已恢复原人工审核 ${result.id}，负责人 ${result.owner_id}；未确认退款。`;
@@ -336,7 +537,7 @@ async function loadLedger(append = false) {
     throw e;
   }
 }
-async function refresh() {
+async function refresh(initialize = false) {
   const ticket = generation;
   const refreshTicket = ++refreshGeneration;
   const permissions = await props.api("/v1/procurement/capabilities");
@@ -353,9 +554,19 @@ async function refresh() {
     busy.value = false;
   }
   if (mode.value !== 'procurement') return;
-  const listing = await props.api("/v1/procurement/requests");
+  const [listing, directory, currentPolicy] = await Promise.all([
+    props.api("/v1/procurement/requests"),
+    props.api("/v1/procurement/people", { headers: { 'Include-Mapping-Version': 'true' } }),
+    props.api("/v1/procurement/threshold"),
+  ]);
   if (ticket !== generation || refreshTicket !== refreshGeneration) return;
   requests.value = listing.items;
+  people.value = directory.items;
+  policy.value = currentPolicy;
+  if (initialize) {
+    department.value = directory.department_id;
+    thresholdYuan.value = centsToYuan(currentPolicy.threshold_cents);
+  }
   if (selected.value) {
     const id = selected.value.id;
     const detailTicket = detailGeneration;
@@ -407,18 +618,6 @@ async function load() {
     props.api("/v1/procurement/catalog").then((v) => {
       if (ticket === generation) items.value = v.items;
     }),
-    props.api("/v1/procurement/threshold").then((v) => {
-      if (ticket === generation) {
-        policy.value = v;
-        thresholdYuan.value = centsToYuan(v.threshold_cents);
-      }
-    }),
-    props.api("/v1/procurement/people").then((v) => {
-      if (ticket === generation) {
-        people.value = v.items;
-        department.value = v.department_id;
-      }
-    }),
     ...(permissions.can_create
       ? [
           props.api("/v1/procurement/available-licenses").then((v) => {
@@ -426,7 +625,7 @@ async function load() {
           }),
         ]
       : []),
-    refresh(),
+    refresh(true),
     ...(permissions.can_prepare_onboarding_demand
       ? [
           props.api("/v1/onboarding/personnel").then((v) => {
@@ -602,15 +801,13 @@ async function submit() {
   const ticket = generation;
   let result;
   try {
-    result = await sendAttempt(attempt);
+    result = await sendAttempt(attempt, body);
   } catch (e) {
     if (ticket !== generation) return;
     const code = e instanceof ApiError ? (e.code || e.message) : "";
     if (!parent || !(e instanceof ApiError) || e.status !== 409 || ![
       "procurement_revision_target_exceeds_paid_license", "procurement_paid_item_requires_original_license_reuse", "procurement_payment_changed",
     ].includes(code)) throw e;
-    attempts.value = attempts.value.filter((a) => a.key !== attempt.key);
-    saveAttempts();
     for (const line of revisionLines.value) line.quote = null;
     error.value = code === "procurement_revision_target_exceeds_paid_license"
       ? "修订未提交：目标席位数超过原单已付许可数量，原单不支持为同一商品补买差额。"
@@ -773,7 +970,7 @@ async function refund() {
     amount_cents: refundAmount.value,
     reason: refundReason.value,
   };
-  const result = await sendAttempt(attemptFor(path, body));
+  const result = await sendAttempt(attemptFor(path, body), body);
   if (!result) return;
   if (result.status === "manual_review_required") {
     correction.value = null;
@@ -1316,6 +1513,24 @@ onUnmounted(() => {
           {{ step.result?.id || step.code }}
         </li>
       </ul>
+      <form v-if="canAllocate" aria-label="分配已付席位" @submit.prevent="act(submitBatch)">
+        <h3>分配已付席位</h3>
+        <p>原订单 {{ selected.allocation_scope.order_id }} · {{ selected.allocation_scope.item_id }} · 已付款 {{ money(selected.revision_scope.paid_cents) }}</p>
+        <p>已交付 {{ selected.procurement_result.delivered_seats }}/{{ selected.procurement_result.expected_seats }} · 待交付 {{ selected.procurement_result.pending_seats }} 席</p>
+        <label>本批接收人<select v-model="batchPeople" multiple required :disabled="busy">
+          <option v-for="p in people" :key="p.id" :value="p.id">{{ p.display_name || p.id }} · {{ p.department_id }}</option>
+        </select></label>
+        <button type="button" :disabled="busy || !batchBody" @click="act(reviewBatch)">核对本批分配</button>
+        <p v-if="batchReview?.signature === batchSignature">
+          本批 {{ batchPeople.length }} 席：{{ batchPeople.join('、') }} · 新增应付 {{ money(batchReview.payable) }} ·
+          整单审批口径 {{ money(batchReview.amount) }} · {{ batchReview.finance ? '主管业务确认、独立财务批准' : '主管业务确认' }}
+        </p>
+        <button type="submit" :disabled="busy || !batchBody || batchReview?.signature !== batchSignature">确认并提交本批审批</button>
+      </form>
+      <p v-else-if="selected.allocation_scope?.available === false" aria-label="分配状态">
+        暂不可分配，仅供核对。{{ allocationMessages[selected.allocation_scope.reason] ||
+          (selected.allocation_scope.forbidden ? '无权查看关联申请或分配此订单的席位。' : '原单资格尚未证实。') }}
+      </p>
       <BusinessSummary v-if="selected.business" :business="selected.business" />
       <ProcurementOutcome v-else :result="selected.procurement_result" />
       <p v-if="selected.procurement_result">

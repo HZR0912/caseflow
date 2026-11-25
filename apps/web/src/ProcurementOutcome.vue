@@ -10,9 +10,9 @@ const labels: Record<string, string> = {
 </script>
 <template>
   <section v-if="result" aria-label="真实采购交付">
-    <h3>{{ labels[result.status] || "交付状态待核对" }}</h3>
+    <h3>{{ result.status === 'partially_delivered' && result.pending_seats != null ? '部分席位已交付' : labels[result.status] || "交付状态待核对" }}</h3>
     <p v-if="result.expected_seats !== undefined">
-      已交付 {{ result.delivered_seats }} / {{ result.expected_seats }} 席
+      已交付 {{ result.delivered_seats }} / {{ result.expected_seats }} 席<span v-if="result.pending_seats != null"> · 待交付 {{ result.pending_seats }} 席</span>
     </p>
     <p>
       订单：{{
@@ -23,7 +23,7 @@ const labels: Record<string, string> = {
       }}
     </p>
     <ul>
-      <li v-for="d in result.deliveries || []" :key="d.step_id">
+      <li v-for="d in result.deliveries || []" :key="d.receipt_key || d.step_id">
         使用人 {{ d.person_id || "未知，需核对" }} · 席位 {{ d.seat_id }} · 收据
         {{ d.receipt_key }}
       </li>

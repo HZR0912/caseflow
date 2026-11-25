@@ -14,3 +14,9 @@
 
 核对期间原单变化：用独立 worker 在页面核对后推进原单，分别验证仍可继续和必须停止的分支；在员工下一次确认前，比对原单与账本。
 例：[付款前打开修订的浏览器验收](../../tests/t13_revision_payment_browser.py)，`test_review_open_before_payment`。
+
+提交锁与幂等恢复：事务内先取业务键锁再锁父单；恢复 `GET` 先非阻塞探测写锁（持锁返 409），只在写前明确拒绝时释放键，新提交结果读取失败转 503。前端各写入口共用同一写前拒绝判定与非明文请求指纹，不在只读查空时删键，也不阻断同请求原键重试。
+例：[行锁窗口与提交后 503 恢复](../../tests/test_t14_paid_allocation_integration.py)，`test_recovery_during_parent_row_lock_preserves_attempt_and_recovers_unique_batch`、`test_post_commit_drive_409_preserves_committed_batch_for_recovery`；[四入口写前拒绝与同指纹跨刷新重试](../../apps/web/tests/t14-paid-allocation.test.ts)，`ordinary create %i %s releases the key for a new confirmed quote`、`legacy T13 refusal clears the quote; uncertain=%s controls key retention`、`refund %s handles a re-confirmation with the correct key`、`explicitly retries an unreachable POST after reload only for the same UTF-8 fingerprint`。
+
+跨阶段账号与收据校验：付款收据与现况比对须同时核对币种；多批去重按员工身份而非仅按供应方账号；worker 执行绑定前须在当前连接重查该员工唯一有效账号映射。
+例：[币种校验、换账号去重与执行前重查](../../tests/test_t14_paid_allocation_integration.py)，`test_order_currency_is_proven_and_current`、`test_person_cannot_receive_another_seat_by_changing_accounts`、`test_worker_rechecks_all_eligible_links_before_binding`、`test_projection_refuses_conflicting_historical_assignment`。

@@ -20,3 +20,9 @@
 
 跨阶段账号与收据校验：付款收据与现况比对须同时核对币种；多批去重按员工身份而非仅按供应方账号；worker 执行绑定前须在当前连接重查该员工唯一有效账号映射。
 例：[币种校验、换账号去重与执行前重查](../../tests/test_t14_paid_allocation_integration.py)，`test_order_currency_is_proven_and_current`、`test_person_cannot_receive_another_seat_by_changing_accounts`、`test_worker_rechecks_all_eligible_links_before_binding`、`test_projection_refuses_conflicting_historical_assignment`。
+
+对象动作投影与目录边界：在申请详情顶层投影 `can_check_allocation`、`can_revise`、`refundable_orders`，保持 T14 的 `allocation_scope` 精确契约。收件人显示名沿用 `/v1/procurement/people` 的目录可见性；退款投影、创建及供应方锁内执行共用收据与币种校验，保留 P7 按顺序部分退款及已提交结果重放。
+例：[T15 对象动作、目录和退款回归](../../tests/test_t15_allocation_unknown_verification_integration.py)，`test_r12_can_check_allocation_matches_object_authority`、`test_r15_can_revise_projection_matches_backend_eligibility`、`test_r21_allocation_recipient_name_requires_current_directory_visibility`、`test_r21_refund_rejects_currency_drift_at_every_boundary`、`test_r20_sequential_partial_refunds_succeed_after_verified_not_committed`、`test_r15_pending_standalone_reuse_blocks_original_refund_and_preserves_replay`。
+
+真实策略撤权与浏览器隔离：通过 OPA HTTP 接口安装唯一命名的真实策略模块，对指定对象注入拒绝，并在 `finally` 删除模块。向浏览器工具传入显式的操作系统环境变量白名单，按 ADR-0042 核对负载的精确键集后再写证据。审查前先运行 `python -m scripts.verify_procurement_batch2 --hygiene` 和 `python -m scripts.verify_procurement_batch2 --suites --only t15-api t15-edge` 等受影响分组，再进行一次完整的冻结回归。
+例：[供应方读取后重验父单权限](../../tests/test_t15_allocation_unknown_verification_integration.py)，`test_r19_allocation_check_rechecks_parent_action_after_provider_read`；[T15 浏览器验收](../../tests/t15_allocation_unknown_browser.py)，`test_read_only_allocation_verification_in_edge`。

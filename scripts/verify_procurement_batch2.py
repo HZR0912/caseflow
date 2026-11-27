@@ -1,7 +1,9 @@
 """Check selected file EOLs and run explicit, isolated Batch 2 regression groups."""
 
 import argparse
+import ast
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -30,9 +32,15 @@ class Suite:
         ]
 
 
+T15_API = "tests/test_t15_allocation_unknown_verification_integration.py"
+T15_EDGE = "tests/t15_allocation_unknown_browser.py"
+HYGIENE_FILES = (T15_API, T15_EDGE, "apps/web/tests/t15-allocation-unknown.test.ts")
+
 BATCH2_SUITES = (
     Suite("t14-api", ("tests/test_t14_paid_allocation_integration.py",)),
     Suite("t14-edge", ("tests/t14_paid_allocation_browser.py",), extra_args=("-s",), browser=True),
+    Suite("t15-api", (T15_API,)),
+    Suite("t15-edge", (T15_EDGE,), extra_args=("-s",), browser=True, requires_no_dotenv=True),
     Suite(
         "batch1-browser",
         ("tests/batch1_procurement_browser.py",),
@@ -71,6 +79,27 @@ BATCH2_SUITES = (
     ),
     Suite("p8-paid-controls", ("tests/test_p8_paid_controls_integration.py",), required=False),
 )
+
+# Limit existing harness stores and the R12 exception to one per named scope and target.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+HYGIENE_STORES = {
+    REPO_ROOT / T15_API: {
+        (
+            ("test_r12_can_check_allocation_matches_object_authority", "object_policy"),
+            "response.stream",
+        ),
+    },
+    REPO_ROOT / T15_EDGE: {
+        *(
+            (("SupplierProxy", "__init__"), f"self.{name}")
+            for name in ("client", "origin", "interrupt", "calls", "errors")
+        ),
+        (("SupplierProxy", "forward"), "self.interrupt"),
+        (("exercise",), "proxy.interrupt"),
+        (("T15BrowserApplication", "start_supplier"), "self.supplier"),
+        (("test_read_only_allocation_verification_in_edge",), "app.browser_count"),
+    },
+}
 
 OFFLINE_ENV = {
     "PLANNING_PROVIDERS": "[]",
@@ -148,6 +177,75 @@ def check_eol(files: list[str]) -> int:
     return int(failed)
 
 
+def python_hygiene(path: Path, source: str) -> tuple[int, str] | None:
+    try:
+        tree = ast.parse(source, filename=str(path))
+    except SyntaxError as exc:
+        return exc.lineno or 1, exc.msg
+
+    allowed = set(HYGIENE_STORES.get(path.resolve(), ()))
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    for node in ast.walk(tree):
+        if (
+            any(
+                getattr(node, field, None) == "monkeypatch"
+                for field in ("id", "arg", "attr", "name", "asname", "rest")
+            )
+            or "monkeypatch" in getattr(node, "names", ())
+            or (isinstance(node, ast.alias) and "monkeypatch" in node.name.split("."))
+        ):
+            return node.lineno, "monkeypatch is not allowed"
+
+        match node:
+            case ast.Attribute(
+                value=ast.Name(id="response") | ast.Attribute(attr="response"), attr="text"
+            ):
+                return node.lineno, "use structured response assertions instead of response.text"
+            case ast.Attribute(value=ast.Attribute(attr="state"), attr="settings", ctx=ast.Store()):
+                continue
+            case ast.Attribute(ctx=ast.Store()):
+                scope = []
+                parent = parents.get(node)
+                while parent is not None:
+                    if isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                        scope.append(parent.name)
+                    parent = parents.get(parent)
+                target = ast.unparse(node)
+                store = (tuple(reversed(scope)), target)
+                if store not in allowed:
+                    return node.lineno, f"attribute patching is not allowed: {target}"
+                allowed.remove(store)
+    return None
+
+
+def check_hygiene(files: list[str]) -> int:
+    for file in files:
+        path = Path(file)
+        try:
+            source = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            print(f"{file}:1: {exc}", file=sys.stderr)
+            return 1
+        issue = None
+        match path.suffix.lower():
+            case ".py":
+                issue = python_hygiene(path, source)
+            case ".ts" | ".tsx" | ".js" | ".mjs":
+                if match := re.search(r"\bstubs\s*:", source):
+                    issue = (
+                        source.count("\n", 0, match.start()) + 1,
+                        "Vue Test Utils component stubs are not allowed",
+                    )
+            case _:
+                issue = (1, "expected a Python or TypeScript/JavaScript test file")
+        if issue:
+            line, reason = issue
+            print(f"{file}:{line}: {reason}", file=sys.stderr)
+            return 1
+    print(f"Hygiene passed ({len(files)} files)")
+    return 0
+
+
 def suite_cwd(suite: Suite, root: Path, batch1_cwd: Path) -> Path:
     return batch1_cwd if suite.requires_no_dotenv else root
 
@@ -206,6 +304,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--eol", nargs="+", metavar="FILE")
     parser.add_argument(
+        "--hygiene", nargs="*", metavar="FILE", help="check test hygiene (default: T15 test files)"
+    )
+    parser.add_argument(
         "--list", action="store_true", help="list all suites and test file presence"
     )
     parser.add_argument("--suites", action="store_true", help="run selected isolated suites")
@@ -217,8 +318,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--strict-optional", action="store_true")
     parser.add_argument("--batch1-browser-cwd", type=Path, metavar="PATH")
     args = parser.parse_args(argv)
-    if not (args.eol or args.list or args.suites):
-        parser.error("specify at least one of --eol, --list, or --suites")
+    if not (args.eol or args.hygiene is not None or args.list or args.suites):
+        parser.error("specify at least one of --eol, --hygiene, --list, or --suites")
     unknown = set(args.only or ()) - {suite.name for suite in BATCH2_SUITES}
     if unknown:
         parser.error(f"unknown suite name(s): {', '.join(sorted(unknown))}")
@@ -227,6 +328,10 @@ def main(argv: list[str] | None = None) -> int:
         root = Path.cwd()
         batch1_cwd = (args.batch1_browser_cwd or root).resolve()
         if args.eol and (status := check_eol(args.eol)):
+            return status
+        if args.hygiene is not None and (
+            status := check_hygiene(args.hygiene or list(HYGIENE_FILES))
+        ):
             return status
         if args.list:
             list_suites(root, batch1_cwd)

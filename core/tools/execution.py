@@ -2,6 +2,7 @@
 
 import asyncio
 import random
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -17,6 +18,35 @@ from core.obs.runtime import span
 from core.policy.opa_client import PolicyContext, PolicyQuery, PolicyResource, PolicySubject
 from core.tools.payload import ConstrainedExecutionGrant
 from core.tools.saga import Saga, summarize
+
+ALLOCATION_OUTCOME_UNKNOWN = "procurement_allocation_outcome_unknown"
+
+
+def is_allocation_bind(row, operation):
+    snapshot = row["snapshot"]
+    return (
+        operation == "money.bind_seat"
+        and bool(snapshot.get("procurement"))
+        and not snapshot.get("onboarding_p5")
+    )
+
+
+# Match Python truthiness for JSON values, including missing keys.
+JSON_FALSEY_SQL = "('null'::jsonb,'false'::jsonb,'0'::jsonb,'\"\"'::jsonb,'[]'::jsonb,'{}'::jsonb)"
+ALLOCATION_REQUEST_SQL = (
+    f"COALESCE(a.snapshot->'procurement' NOT IN {JSON_FALSEY_SQL},false) "
+    f"AND NOT COALESCE(a.snapshot->'onboarding_p5' NOT IN {JSON_FALSEY_SQL},false)"
+)
+ALLOCATION_BIND_SQL = f"step->>'operation'='money.bind_seat' AND {ALLOCATION_REQUEST_SQL}"
+UNRESOLVED_OUTCOME = (
+    "a.workflow_version=2 AND EXISTS (SELECT 1 FROM "
+    "jsonb_array_elements(COALESCE(r.journal->'steps', '[]'::jsonb)) AS step "
+    "WHERE step @> '{\"outcome_unknown\":true}'::jsonb AND NOT COALESCE("
+    f"{ALLOCATION_BIND_SQL} AND ("
+    "j.status IN ('blocked','completed') OR EXISTS (SELECT 1 FROM workflow_events e "
+    "WHERE e.tenant=a.tenant AND e.request_id=a.id "
+    "AND e.event_key='allocation_check:' || (step->>'step_id'))),false))"
+)
 
 
 @dataclass(frozen=True)
@@ -426,12 +456,18 @@ class ExecutionService:
         return decision
 
     async def drive(self, conn, row, plan, journal, subject):
+        from core.procurement.receipt_evidence import ambiguous
+
         results = {
             s["step_id"]: s["result"] for s in journal["steps"] if s["status"] == "succeeded"
         }
         for step, entry in zip(plan.ordered_steps(), journal["steps"], strict=True):
             if entry["status"] == "succeeded":
                 continue
+            park_unknown = is_allocation_bind(row, step.operation)
+            if park_unknown and ambiguous(entry):
+                entry["outcome_unknown"] = True
+                return await self.stop(conn, journal, entry, "blocked", ALLOCATION_OUTCOME_UNKNOWN)
             if self.grant is not None and self.grant.plan_version == 2:
                 if step.id not in self.grant.steps:
                     continue
@@ -525,17 +561,35 @@ class ExecutionService:
                         )
                 # Persist unknown outcome before sending: a crash can happen after remote commit.
                 prior_unknown = entry.get("outcome_unknown", False)
-                entry.update(status="running", attempts=entry["attempts"] + 1, outcome_unknown=True)
-                entry.pop("next_attempt_at", None)
-                journal["status"] = "running"
-                event = {
-                    "attempt": entry["attempts"],
-                    "started_at": datetime.now(UTC).isoformat(),
-                    "actor": subject.id,
-                    "status": "started",
-                }
-                entry["events"].append(event)
-                await self.save(conn, journal)
+                reserve_seat = not prior_unknown and is_allocation_bind(row, step.operation)
+                # Supplier commits take the same stock lock. Release it before any I/O.
+                try:
+                    async with conn.transaction() if reserve_seat else nullcontext():
+                        if reserve_seat:
+                            from core.procurement.delivery import verify_assignments
+
+                            await conn.execute(
+                                "SELECT tenant FROM mockcorp_state WHERE tenant=%s FOR UPDATE",
+                                (row["tenant"],),
+                            )
+                            await verify_assignments(conn, row)
+                        entry.update(
+                            status="running", attempts=entry["attempts"] + 1, outcome_unknown=True
+                        )
+                        entry.pop("next_attempt_at", None)
+                        journal["status"] = "running"
+                        event = {
+                            "attempt": entry["attempts"],
+                            "started_at": datetime.now(UTC).isoformat(),
+                            "actor": subject.id,
+                            "status": "started",
+                        }
+                        entry["events"].append(event)
+                        await self.save(conn, journal)
+                except ApprovalError as exc:
+                    if not reserve_seat or exc.status != 409:
+                        raise
+                    return await self.stop(conn, journal, entry, "blocked", exc.detail)
                 async with span(
                     "tool.call",
                     {"step_id": step.id, "operation": step.operation, "attempt": entry["attempts"]},
@@ -574,6 +628,10 @@ class ExecutionService:
                     results[step.id] = entry["result"]
                     await self.save(conn, journal)
                     break
+                if park_unknown and entry["outcome_unknown"]:
+                    return await self.stop(
+                        conn, journal, entry, "blocked", ALLOCATION_OUTCOME_UNKNOWN
+                    )
                 if result.status != "retryable":
                     return await self.stop(conn, journal, entry, result.status, result.code)
                 entry["code"] = result.code

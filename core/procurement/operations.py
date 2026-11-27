@@ -86,8 +86,10 @@ async def replay(conn, subject, key, kind, parent_id, body):
         if (
             existing["kind"] != kind
             or existing["input_hash"] != operation_hash(body, parent_id)
-            or (getattr(body, "allocation_order_id", None) is None
-                and existing["parent_request_id"] != parent_id)
+            or (
+                getattr(body, "allocation_order_id", None) is None
+                and existing["parent_request_id"] != parent_id
+            )
         ):
             raise ApprovalError(409, "procurement_operation_key_conflict")
         return existing["result_request_id"], existing["manual_review_id"]
@@ -155,14 +157,105 @@ async def execution_steps(conn, parent):
     return (saved or {}).get("journal", {}).get("steps", [])
 
 
-async def journal(conn, parent):
+async def settled_allocation_proof(conn, service, parent, unknown):
+    from core.procurement.receipt_evidence import AllocationEvidence
+    from core.procurement.revisions import inspect_retained
+    from core.tools.execution import is_allocation_bind
+
+    if service is None or not all(is_allocation_bind(parent, e.get("operation")) for e in unknown):
+        return None
+    evidence = AllocationEvidence()
+    proof, issue = await inspect_retained(conn, service, parent, allocation=True, evidence=evidence)
+    if not issue and all(entry["step_id"] in evidence.settled for entry in unknown):
+        return proof
+    return None
+
+
+def allocation_steps(service, batch):
+    if digest(batch["snapshot"]) != batch["plan_hash"]:
+        return {}
+    plan = service.cipher.open(batch["execution_payload"], batch["tenant"], batch["id"])
+    if digest(plan.model_dump(mode="json", exclude_unset=True)) != batch["snapshot"].get(
+        "execution_plan_hash"
+    ):
+        return {}
+    return {step.id: step for step in plan.steps}
+
+
+async def unknown_binds_settled(conn, service, batch, unknown) -> bool:
+    """Check bind settlement from local evidence, independently of the refund balance."""
+    from core.procurement.allocation_verification import journal_outputs
+    from core.procurement.receipt_evidence import allocation_checks, checked_effect
+
+    steps = allocation_steps(service, batch)
+    if not steps:
+        return False
+    outputs = journal_outputs({"steps": await execution_steps(conn, batch)})
+    checks = await allocation_checks(conn, batch)
+    for entry in unknown:
+        step = steps.get(entry["step_id"])
+        check = checks.get(entry["step_id"])
+        if (
+            entry.get("operation") != "money.bind_seat"
+            or step is None
+            or step.operation != "money.bind_seat"
+            or check is None
+        ):
+            return False
+        try:
+            await checked_effect(conn, batch, step, entry, outputs, check)
+        except ApprovalError as exc:
+            if exc.status != 409:
+                raise
+            return False
+    return True
+
+
+async def journal(conn, parent, *, service=None):
+    from core.procurement.allocation_verification import journal_outputs
+    from core.procurement.receipt_evidence import CONTRADICTION, ambiguous, step_result
+
     entries = await execution_steps(conn, parent)
-    if any(e.get("outcome_unknown") or e.get("status") == "running" for e in entries):
-        raise ApprovalError(409, "procurement_existing_effects_require_original_reconciliation")
-    return entries
+    unknown = [entry for entry in entries if ambiguous(entry)]
+    if not unknown:
+        return entries
+    if service is not None:
+        steps = allocation_steps(service, parent)
+        outputs = journal_outputs({"steps": entries})
+        orders = set()
+        for entry in entries:
+            if entry["operation"] != "money.create_order" or entry["status"] != "succeeded":
+                continue
+            step = steps.get(entry["step_id"])
+            if step is None or step.operation != "money.create_order":
+                raise ApprovalError(409, CONTRADICTION)
+            try:
+                payment = await step_result(conn, parent, step, entry, outputs, True)
+                saved = await refunds.original(conn, parent["tenant"], payment["id"])
+            except ApprovalError as exc:
+                if exc.status != 409:
+                    raise
+                raise ApprovalError(409, CONTRADICTION) from exc
+            # The original payment must still match; only its refund balance may change.
+            if saved["key"] != entry["key"] or any(
+                saved["value"].get(field) != payment[field]
+                for field in ("id", "item", "total_cents", "quantity", "currency")
+            ):
+                raise ApprovalError(409, CONTRADICTION)
+            orders.add(payment["id"])
+        reused = {
+            r["order_id"] for r in parent["snapshot"]["procurement"].get("reused_licenses", [])
+        }
+        if (
+            len(orders) == 1
+            and len(orders | reused) == 1
+            and await unknown_binds_settled(conn, service, parent, unknown)
+        ):
+            return entries
+    raise ApprovalError(409, CONTRADICTION)
 
 
-async def revision_paid_items(conn, parent):
+async def revision_paid_items(conn, service, parent):
     """Reject replaced or unreconciled sources before preparing any revision."""
     successor = await (
         await conn.execute(
@@ -173,19 +266,12 @@ async def revision_paid_items(conn, parent):
     ).fetchone()
     if successor:
         raise ApprovalError(409, "procurement_revision_already_replaced")
-    entries = await journal(conn, parent)
-    paid = {
-        p["item_id"]: p["order_id"]
-        for p in parent["snapshot"]["procurement"].get("reused_licenses", [])
-    }
-    paid.update(
-        {
-            p["item_id"]: p["order_id"]
-            for p in (parent["snapshot"]["procurement"].get("source_revision") or {}).get(
-                "orders", []
-            )
-        }
-    )
+    entries = await execution_steps(conn, parent)
+    context = parent["snapshot"]["procurement"]
+    reused = context.get("reused_licenses", [])
+    inherited = (context.get("source_revision") or {}).get("orders", [])
+    paid_orders = {p["order_id"] for p in (*reused, *inherited)}
+    paid = {p["item_id"]: p["order_id"] for p in (*reused, *inherited)}
     for entry in entries:
         if entry["operation"] != "money.create_order":
             continue
@@ -209,27 +295,70 @@ async def revision_paid_items(conn, parent):
             if not result or result.get("id") != entry["result"]["id"]:
                 raise ApprovalError(409, "procurement_order_receipt_unproven")
             paid[result["item"]] = result["id"]
-    return paid
+            paid_orders.add(result["id"])
+    from core.procurement.receipt_evidence import ambiguous
+
+    unknown = [entry for entry in entries if ambiguous(entry)]
+    if not unknown:
+        return paid
+    if len(paid_orders) == 1:
+        proof = await settled_allocation_proof(conn, service, parent, unknown)
+        if proof is not None:
+            if {o["order_id"] for o in proof["orders"]} == paid_orders:
+                return paid
+            # Standalone reuse has no payment in the parent chain to include in the proof.
+            if (
+                not proof["orders"]
+                and not context.get("source_revision")
+                and {r["order_id"] for r in reused} == paid_orders
+            ):
+                for license in reused:
+                    order_id, item_id = license["order_id"], license["item_id"]
+                    active = await (
+                        await conn.execute(
+                            "SELECT 1 FROM mockcorp_state WHERE tenant=%s "
+                            "AND state->'orders'->%s->>'id'=%s "
+                            "AND state->'orders'->%s->>'item'=%s "
+                            "AND COALESCE((state->'orders'->%s->>'refunded_cents')::bigint,0)=0",
+                            (parent["tenant"], order_id, order_id, order_id, item_id, order_id),
+                        )
+                    ).fetchone()
+                    if not active:
+                        break
+                else:
+                    return paid
+    raise ApprovalError(409, "procurement_existing_effects_require_original_reconciliation")
 
 
-async def revision_target_eligibility(conn, service, parent, targets):
+async def revision_source_eligible(conn, service, parent):
+    """Prove the retained effects and capacity of a revision source."""
     from core.procurement.revisions import retained
 
-    paid = await revision_paid_items(conn, parent)
+    paid = await revision_paid_items(conn, service, parent)
     proof = await retained(conn, service, parent)
     capacities = {o["order_id"]: o["quantity"] for o in proof["orders"]}
     for reused in parent["snapshot"]["procurement"].get("reused_licenses", []):
         order_id = reused["order_id"]
         if order_id not in capacities:
-            row = await (await conn.execute(
-                "SELECT state->'orders'->%s AS license FROM mockcorp_state WHERE tenant=%s",
-                (order_id, parent["tenant"]),
-            )).fetchone()
+            row = await (
+                await conn.execute(
+                    "SELECT state->'orders'->%s AS license FROM mockcorp_state WHERE tenant=%s",
+                    (order_id, parent["tenant"]),
+                )
+            ).fetchone()
             license = (row or {}).get("license") or {}
-            if (license.get("id") != order_id or license.get("item") != reused["item_id"]
-                    or license.get("refunded_cents")):
+            if (
+                license.get("id") != order_id
+                or license.get("item") != reused["item_id"]
+                or license.get("refunded_cents")
+            ):
                 raise ApprovalError(409, "procurement_retained_effect_changed")
             capacities[order_id] = license["quantity"]
+    return paid, proof, capacities
+
+
+async def revision_target_eligibility(conn, service, parent, targets):
+    paid, proof, capacities = await revision_source_eligible(conn, service, parent)
     totals = {}
     for item_id, quantity in targets:
         totals[item_id] = totals.get(item_id, 0) + quantity
@@ -261,8 +390,75 @@ async def validate_revision(conn, service, parent, body):
     return proof
 
 
+async def ensure_no_pending_order_allocations(conn, service, tenant, order_id):
+    from core.procurement import intake
+    from core.procurement.receipt_evidence import CONTRADICTION, ambiguous
+
+    usage = (await intake.license_usage(conn, tenant, [order_id])).get(order_id)
+    if usage and (usage["reserved"] or usage["reserved_people"]):
+        raise ApprovalError(409, CONTRADICTION)
+    batches = await (
+        await conn.execute(
+            "SELECT a.* FROM approval_requests a WHERE a.tenant=%s "
+            "AND a.snapshot->'procurement'->>'allocation_order_id'=%s",
+            (tenant, order_id),
+        )
+    ).fetchall()
+    for batch in batches:
+        unknown = [
+            entry
+            for entry in await execution_steps(conn, batch)
+            if entry.get("operation") == "money.bind_seat" and ambiguous(entry)
+        ]
+        if unknown and not await unknown_binds_settled(conn, service, batch, unknown):
+            raise ApprovalError(409, CONTRADICTION)
+
+
+async def verified_refundable_order(conn, service, tenant, order_id, payment_key):
+    await ensure_no_pending_order_allocations(conn, service, tenant, order_id)
+    saved = await refunds.original(conn, tenant, order_id)
+    receipt = saved["response"]["result"]
+    order = saved["value"]
+    if (
+        saved["key"] != payment_key
+        or not isinstance(order, dict)
+        or not (order.get("id") == receipt.get("id") == order_id)
+        or not (order.get("currency") == receipt.get("currency") == "CNY")
+        or any(
+            field not in receipt or field not in order or order[field] != receipt[field]
+            for field in ("item", "quantity", "total_cents")
+        )
+    ):
+        raise ApprovalError(409, "procurement_original_payment_changed")
+    return saved
+
+
+async def verify_refund_pending_allocations(conn, service, row):
+    """Recheck the order for new refunds, including under the supplier's state lock."""
+    proof = row["snapshot"]["procurement"]["refund"]
+    for entry in await execution_steps(conn, row):
+        if entry["operation"] == "money.refund" and entry["status"] == "succeeded":
+            receipt = await (
+                await conn.execute(
+                    "SELECT response FROM mockcorp_receipts WHERE tenant=%s AND key=%s AND "
+                    "status_code=201",
+                    (row["tenant"], entry["key"]),
+                )
+            ).fetchone()
+            result = (receipt or {}).get("response", {}).get("result", {})
+            if (
+                result.get("id") == entry["result"]["id"]
+                and result.get("order_id") == proof["order_id"]
+                and result.get("amount_cents") == proof["amount_cents"]
+            ):
+                return
+    await verified_refundable_order(
+        conn, service, row["tenant"], proof["order_id"], proof["payment_receipt_key"]
+    )
+
+
 async def prepare_refund(service, conn, parent, subject, body, result_id):
-    entries = await journal(conn, parent)
+    entries = await journal(conn, parent, service=service)
     payment = next(
         (
             e
@@ -275,9 +471,9 @@ async def prepare_refund(service, conn, parent, subject, body, result_id):
     )
     if not payment:
         raise ApprovalError(409, "procurement_order_not_in_original_request")
-    saved = await refunds.original(conn, subject.tenant, body.order_id)
-    if saved["key"] != payment["key"]:
-        raise ApprovalError(409, "procurement_original_payment_changed")
+    saved = await verified_refundable_order(
+        conn, service, subject.tenant, body.order_id, payment["key"]
+    )
     reason = refunds.eligibility(saved, body.amount_cents)
     if not reason:
         snapshot, plan = await refunds.prepare(
@@ -513,13 +709,25 @@ async def execute(
                     request_id=parent_id,
                 )
         return await _committed_result(
-            service, conn, graph, subject, request_id, review_id,
+            service,
+            conn,
+            graph,
+            subject,
+            request_id,
+            review_id,
             newly_committed=created or (review_id is not None and not prior),
         )
 
 
 async def _committed_result(
-    service, conn, graph, subject, request_id, review_id, *, newly_committed,
+    service,
+    conn,
+    graph,
+    subject,
+    request_id,
+    review_id,
+    *,
+    newly_committed,
 ):
     try:
         if review_id:

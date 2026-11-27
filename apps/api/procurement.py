@@ -7,6 +7,7 @@ in-process MockCorp and the test settings without monkeypatching module globals.
 from __future__ import annotations
 
 import logging
+from contextlib import nullcontext
 from datetime import datetime
 from time import perf_counter
 from typing import Annotated
@@ -18,6 +19,7 @@ from core.procurement import intake, refunds, supplier
 from core.procurement import policy as threshold_policy
 from core.tools.payload import PreparedApproval
 from fastapi import APIRouter, Depends, Header, Query, Request
+from psycopg.pq import TransactionStatus
 from pydantic import Field
 
 from apps.api.approvals import ApprovalDep
@@ -117,6 +119,8 @@ async def capabilities(subject: SubjectDep, service: ApprovalDep):
         )
     return {
         "can_create": await service.permitted(subject, "approval.create"),
+        "can_reconcile": await service.permitted(subject, "approval.reconcile"),
+        "can_authorize_recovery": await service.permitted(subject, "recovery.authorize"),
         "can_read_account": await service.permitted(subject, "money.read_ledger"),
         "can_manage_threshold": await service.permitted(subject, "finance.policy.manage"),
         "can_prepare_onboarding_demand": can_prepare,
@@ -126,32 +130,14 @@ async def capabilities(subject: SubjectDep, service: ApprovalDep):
 
 @router.get("/people")
 async def people(
-    subject: SubjectDep, service: ApprovalDep,
+    subject: SubjectDep,
+    service: ApprovalDep,
     include_mapping_version: Annotated[bool, Header()] = False,
 ):
     from core.tools.preview_auth import digest
 
     async with service.connection() as conn:
-        member, departments = await intake.candidate_scope(conn, subject)
-        rows = await (
-            await conn.execute(
-                "SELECT m.id,m.department_id,h.display_name, jsonb_agg(jsonb_build_array("
-                "l.external_id,a.identity_user_id,a.department_id,l.version) "
-                "ORDER BY l.external_id) AS mappings FROM org_members m JOIN "
-                "asset_account_links l ON l.tenant=m.tenant AND l.person_id=m.id JOIN "
-                "mockcorp_accounts a ON a.tenant=l.tenant AND a.system=l.system AND "
-                "a.external_id=l.external_id JOIN mockcorp_state s ON "
-                "s.tenant=a.tenant LEFT JOIN hr_personnel_records h ON h.tenant=m.tenant "
-                "AND h.person_id=m.id AND h.status='confirmed' "
-                "WHERE m.tenant=%s AND m.active AND l.system='money' AND "
-                "l.status='confirmed' AND a.data->>'kind'='personnel' AND "
-                "a.data->>'protected'='false' AND "
-                "(s.state->'users'->a.identity_user_id->>'active')::boolean AND (m.id=%s OR "
-                "m.department_id=ANY(%s)) GROUP BY m.id,m.department_id,h.display_name "
-                "ORDER BY m.id",
-                (subject.tenant, subject.id, departments),
-            )
-        ).fetchall()
+        member, rows = await intake.directory_people(conn, subject)
         items = []
         for row in rows:
             mappings = row.pop("mappings")
@@ -358,22 +344,18 @@ async def read_available_licenses(subject, service, *, item_id: str | None = Non
 
     await service.require(subject, "approval.create")
     async with service.connection() as conn:
-        member = await ensure_active_member(conn, subject)
-        if not member:
-            raise ApprovalError(403, "procurement_org_membership_required")
-        departments = {member["department_id"], *await managed_departments_for(conn, subject)}
-        rows = await (
-            await conn.execute(
-                "SELECT m.resource_id,m.department_id,s.state->'orders'->m.resource_id AS value,"
-                "s.state->'seats' AS seats FROM mockcorp_asset_metadata m "
-                "LEFT JOIN mockcorp_state s "
-                "USING(tenant) WHERE m.tenant=%s AND m.system='money' AND "
-                "m.resource_type='license' "
-                "AND m.department_id=ANY(%s) AND m.data->>'subscription_status'='active' "
-                "AND m.data->>'currency'='CNY' ORDER BY m.resource_id",
-                (subject.tenant, list(departments)),
+        # A conversation prepare already owns a transaction and may have taken row locks.
+        standalone = conn.info.transaction_status == TransactionStatus.IDLE
+        async with conn.transaction() if standalone else nullcontext():
+            if standalone:
+                await conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            member = await ensure_active_member(conn, subject)
+            if not member:
+                raise ApprovalError(403, "procurement_org_membership_required")
+            departments = {member["department_id"], *await managed_departments_for(conn, subject)}
+            rows, usage = await intake.visible_license_stock(
+                conn, subject.tenant, list(departments)
             )
-        ).fetchall()
     items = []
     complete = True
     for r in rows:
@@ -385,13 +367,12 @@ async def read_available_licenses(subject, service, *, item_id: str | None = Non
             continue
         if order.get("refunded_cents"):
             continue
-        if not order.get("purchased_at") or not isinstance(r["seats"], dict):
+        if not order.get("purchased_at") or not r["has_seats"]:
             complete = False
             continue
         expires = datetime.fromisoformat(order["purchased_at"]) + timedelta(days=365)
-        free = order["quantity"] - sum(
-            s["active"] and s["order_id"] == order["id"] for s in r["seats"].values()
-        )
+        capacity = usage[r["id"]]
+        free = intake.free_license_seats(order["quantity"], capacity)
         if free > 0 and expires > datetime.now(UTC):
             items.append(
                 {
@@ -408,7 +389,10 @@ async def read_available_licenses(subject, service, *, item_id: str | None = Non
 
 @router.post("/requests/{request_id}/allocation-preview")
 async def allocation_preview(
-    request_id: str, body: intake.RevisionRequest, access: SupplierDep, subject: SubjectDep,
+    request_id: str,
+    body: intake.RevisionRequest,
+    access: SupplierDep,
+    subject: SubjectDep,
     service: ApprovalDep,
     correction_id: Annotated[str | None, Header(alias="Correction-Id")] = None,
 ):
@@ -423,6 +407,39 @@ async def allocation_preview(
         )
         _, context, binding = await eligible_batch(conn, service, parent, subject, body)
         return {**intake.manifest(context), "allocation_review": binding}
+
+
+@router.post("/requests/{request_id}/allocation-check")
+async def allocation_check(
+    request_id: str,
+    access: SupplierDep,
+    settings: SettingsDep,
+    subject: SubjectDep,
+    service: ApprovalDep,
+):
+    from core.procurement.allocation_verification import verify
+    from core.tools.gateway import HttpToolGateway
+    from core.tools.grant import CallAuthorizer
+
+    authorizer = CallAuthorizer(settings.provider_grant_secret.get_secret_value())
+    if settings.mockcorp_transport == "mcp_stdio":
+        from core.tools.mcp_gateway import McpToolGateway
+
+        gateway = McpToolGateway(
+            settings,
+            access.bearer,
+            authorizer=authorizer,
+            tenant=subject.tenant,
+            request_id=request_id,
+        )
+    else:
+        gateway = HttpToolGateway(
+            access.base_url,
+            access.bearer,
+            client=access.client,
+            authorizer=authorizer,
+        )
+    return await verify(service, subject, request_id, gateway)
 
 
 @router.post("/requests/{request_id}/revise")

@@ -82,7 +82,7 @@ const purpose = ref(""),
   department = ref(""),
   reason = ref(""),
   error = ref(""),
-  notice = ref(""),
+  notice = ref<string | { notCommittedRequestId: string }>(""),
   busy = ref(false);
 const reviewedScope = ref<{payment_proof?: string; available?: boolean; paid_cents: number; orders?: {item_id: string; quantity: number}[]}>();
 const revisedFrom = ref<string | null>(null),
@@ -125,6 +125,8 @@ const allocationMessages: Record<string, string> = {
   procurement_revision_already_replaced: '已有其他修订，不能沿此原订单分配。',
   procurement_order_receipt_unproven: '原订单或席位收据缺失，或与执行记录不符。',
   procurement_existing_effects_require_original_reconciliation: '执行结果未知或与收据矛盾。',
+  procurement_allocation_verification_unavailable: '供应方暂不可核实，待核对席位保持不变，未重发分配。',
+  procurement_allocation_read_forbidden: '无权核对此申请的分配结果。',
   procurement_allocation_batch_in_progress: '上一批仍在审批或执行中。',
   procurement_payment_changed: '原付款凭证已变化，请重新核对。',
   procurement_assignee_already_licensed: '接收人已持有该许可，请重新选择。',
@@ -167,11 +169,66 @@ const PRE_WRITE_REFUSAL_CODES = new Set([
 ]);
 const batchPeople = ref<string[]>([]);
 const batchReview = ref<{ signature: string; token: string; amount: number; payable: number; finance: boolean }>();
+function hasPendingVerification(request: any) {
+  const result = request?.procurement_result;
+  return (result?.pending_verification_seats || 0) > 0 || (result?.pending_verification || []).length > 0;
+}
+const selectedHasPendingVerification = computed(() => hasPendingVerification(selected.value));
+const refundableOrders = computed<string[]>(() => {
+  const row = selected.value;
+  if (!row || selectedHasPendingVerification.value) return [];
+  if (Array.isArray(row.refundable_orders)) return row.refundable_orders;
+  return row.procurement_result?.orders || [];
+});
+watch(refundableOrders, orders => {
+  if (!orders.includes(refundOrder.value)) refundOrder.value = orders[0] || "";
+});
+const canRevise = computed(() => {
+  const row = selected.value;
+  if (!row || selectedHasPendingVerification.value || !caps.value.can_create) return false;
+  if (typeof row.can_revise === "boolean") return row.can_revise;
+  return (
+    row.requester === props.identity.id &&
+    !row.snapshot?.procurement?.refund &&
+    !row.snapshot?.onboarding_p5 &&
+    row.status !== "succeeded" &&
+    !(row.procurement_relations || []).some(
+      (r: any) => r.direction === "successor" && r.kind === "revision",
+    )
+  );
+});
+watch(() => Boolean(revisedFrom.value) && (
+  !caps.value.can_create || (revisedFrom.value === selected.value?.id && !canRevise.value)
+), (blocked) => {
+  if (!blocked) return;
+  revisedFrom.value = null;
+  revisionPurpose.value = "";
+  revisionDepartment.value = "";
+  revisionExceptionReason.value = "";
+  revisionLines.value = [];
+  reviewedScope.value = undefined;
+});
+const canCheckAllocation = computed(() => Boolean(selected.value?.can_check_allocation));
+const allocationCheckGeneration = ref<number>();
 const canAllocate = computed(() => {
   const row = selected.value;
   const scope = row?.allocation_scope;
-  return scope?.available === true && scope.order_id && scope.item_id && row.revision_scope?.payment_proof &&
+  return !selectedHasPendingVerification.value && scope?.available === true && scope.order_id && scope.item_id && row.revision_scope?.payment_proof &&
     row.requester === props.identity.id && caps.value.can_create && !correction.value;
+});
+const canContinueViaRevision = computed(() => (
+  canRevise.value && selected.value?.allocation_scope?.reason === 'procurement_allocation_unique_order_required'
+));
+const displayNotice = computed(() => {
+  const current = notice.value;
+  if (typeof current === 'string') return current;
+  if (current.notCommittedRequestId !== selected.value?.id) return '';
+  // Keep the settled result, but use current eligibility for the next action.
+  if (canAllocate.value) return '已核实本次分配未成功，该席位已恢复办理入口。';
+  if (canContinueViaRevision.value && selected.value.can_revise === true) {
+    return '已核实本次分配未成功，已恢复修改并重新报价入口。';
+  }
+  return '已核实本次分配未成功，原单不满足续办条件，仅保留只读核对结果。';
 });
 const batchBody = computed(() => {
   if (!canAllocate.value || !batchPeople.value.length) return;
@@ -487,19 +544,23 @@ async function recoverAttempt(attempt: Attempt) {
     await refresh();
   }
 }
-async function act(action: () => Promise<void>) {
-  if (busy.value) return;
+async function act(action: () => Promise<void>, allowDuringCheck = false) {
+  // Request navigation can overlap verification, but does not own the busy flag.
+  const concurrentRead = busy.value && allowDuringCheck && allocationCheckGeneration.value === generation;
+  if (busy.value && !concurrentRead) return;
   let ticket = generation;
-  busy.value = true;
+  let detailTicket = detailGeneration;
+  if (!concurrentRead) busy.value = true;
   error.value = "";
   notice.value = "";
   try {
     const pending = action();
     ticket = generation;
+    detailTicket = detailGeneration;
     await pending;
   } catch (e) {
-    if (ticket === generation) {
-      if (workspacePath.value && !revisedFrom.value && e instanceof ApiError) {
+    if (ticket === generation && (!concurrentRead || detailTicket === detailGeneration)) {
+      if (!concurrentRead && workspacePath.value && !revisedFrom.value && e instanceof ApiError) {
         if (e.status === 409) {
           workspaceWriteFenced.value = true;
           workspaceRetryAvailable.value = false;
@@ -514,7 +575,7 @@ async function act(action: () => Promise<void>) {
       error.value = e instanceof Error ? e.message : "采购操作失败";
     }
   } finally {
-    if (ticket === generation) busy.value = false;
+    if (ticket === generation && !concurrentRead) busy.value = false;
   }
 }
 async function loadLedger(append = false) {
@@ -537,9 +598,119 @@ async function loadLedger(append = false) {
     throw e;
   }
 }
-async function refresh(initialize = false) {
+async function reconcilePostCheckAuthFailure(e: ApiError, root: string, isCurrent: () => boolean, clearAddressedDetail: () => void) {
+  if (!isCurrent()) return;
+  if (e.status === 404 || e.status === 403) {
+    ++refreshGeneration;
+    // A missing allocation batch does not imply that the root request is unreadable.
+    await Promise.allSettled([
+      props.api(`/v1/approval-requests/${root}`).then(detail => {
+        if (isCurrent() && selected.value?.id === root) selected.value = detail;
+      }, failure => {
+        if (failure instanceof ApiError && [403, 404].includes(failure.status)) clearAddressedDetail();
+      }),
+      props.api('/v1/procurement/capabilities').then(permissions => {
+        if (!isCurrent()) return;
+        caps.value = permissions;
+        if (!permissions.can_read_account) {
+          account.value = null;
+          entries.value = [];
+          nextAfter.value = null;
+        }
+      }, failure => {
+        if (!isCurrent() || !(failure instanceof ApiError) || failure.status !== 403) return;
+        caps.value = {};
+        licenses.value = [];
+        account.value = null;
+        entries.value = [];
+        nextAfter.value = null;
+        requests.value = [];
+        clearAddressedDetail();
+      }),
+    ]);
+    if (isCurrent()) {
+      await Promise.allSettled([
+        props.api('/v1/procurement/requests').then(listing => {
+          if (isCurrent()) requests.value = listing.items;
+        }, failure => {
+          if (isCurrent() && failure instanceof ApiError && failure.status === 403) requests.value = [];
+        }),
+        (caps.value.can_create ? props.api('/v1/procurement/available-licenses') : Promise.resolve({ items: [] })).then(available => {
+          if (isCurrent()) licenses.value = available.items;
+        }, () => {
+          if (isCurrent()) licenses.value = [];
+        }),
+      ]);
+    }
+  }
+}
+async function checkAllocation() {
+  const root = selected.value?.id;
+  if (!root || !selectedHasPendingVerification.value || !canCheckAllocation.value) return;
+  const ticket = generation;
+  let detailTicket = detailGeneration;
+  let cleared = false;
+  const isCurrent = () => ticket === generation && detailTicket === detailGeneration && (selected.value?.id === root || (cleared && !selected.value));
+  const clearAddressedDetail = () => {
+    if (!isCurrent()) return;
+    clearSelected();
+    requests.value = requests.value.filter(r => r.id !== root);
+    notice.value = "";
+    detailTicket = detailGeneration;
+    cleared = true;
+  };
+  allocationCheckGeneration.value = ticket;
+  try {
+    const { verification, ...detail } = await props.api(`/v1/procurement/requests/${root}/allocation-check`, { method: 'POST' });
+    if (!isCurrent()) return;
+    // Invalidate any detail read that started before the verification settled.
+    detailTicket = ++detailGeneration;
+    selected.value = detail;
+    switch (verification?.outcome) {
+      case 'verified_delivered':
+        notice.value = '已核实交付成功，该接收人的席位已转为已交付。';
+        break;
+      case 'verified_not_committed':
+        notice.value = { notCommittedRequestId: root };
+        break;
+      case 'no_pending_verification':
+        notice.value = '当前无待核对席位，已刷新最新状态。';
+        break;
+    }
+    try {
+      await refresh(false, true);
+    } catch (e) {
+      if (isCurrent() && e instanceof ApiError && [403, 404].includes(e.status)) {
+        await reconcilePostCheckAuthFailure(e, root, isCurrent, clearAddressedDetail);
+      }
+      // Transient refresh failures do not change the settled outcome.
+    }
+  } catch (e) {
+    if (!isCurrent()) return;
+    if (e instanceof ApiError) {
+      if ((e.status === 403 || e.status === 404) && selected.value?.id === root) {
+        selected.value = { ...selected.value, can_check_allocation: false };
+      }
+      error.value = allocationMessages[e.code || ''] || e.message;
+      await reconcilePostCheckAuthFailure(e, root, isCurrent, clearAddressedDetail);
+    } else {
+      error.value = e instanceof Error ? e.message : '核对分配结果失败。';
+    }
+  } finally {
+    if (allocationCheckGeneration.value === ticket) allocationCheckGeneration.value = undefined;
+  }
+}
+function clearSelected() {
+  ++detailGeneration;
+  selected.value = null;
+  batchPeople.value = [];
+  batchReview.value = undefined;
+  manualReviews.value = [];
+}
+async function refresh(initialize = false, includeLicenses = false) {
   const ticket = generation;
   const refreshTicket = ++refreshGeneration;
+  const isCurrent = () => ticket === generation && refreshTicket === refreshGeneration;
   const permissions = await props.api("/v1/procurement/capabilities");
   if (ticket !== generation || refreshTicket !== refreshGeneration) return;
   const revoked = caps.value.can_read_account && !permissions.can_read_account;
@@ -563,6 +734,17 @@ async function refresh(initialize = false) {
   requests.value = listing.items;
   people.value = directory.items;
   policy.value = currentPolicy;
+  if (includeLicenses) {
+    try {
+      const available = permissions.can_create ? await props.api("/v1/procurement/available-licenses") : { items: [] };
+      if (isCurrent()) licenses.value = available.items;
+    } catch (e) {
+      if (!isCurrent()) return;
+      if (!(e instanceof ApiError) || e.status !== 403) throw e;
+      licenses.value = [];
+    }
+  }
+  if (!isCurrent()) return;
   if (initialize) {
     department.value = directory.department_id;
     thresholdYuan.value = centsToYuan(currentPolicy.threshold_cents);
@@ -570,14 +752,14 @@ async function refresh(initialize = false) {
   if (selected.value) {
     const id = selected.value.id;
     const detailTicket = detailGeneration;
-    const detail = await props.api(`/v1/approval-requests/${id}`);
-    if (
-      ticket === generation &&
-      refreshTicket === refreshGeneration &&
-      detailTicket === detailGeneration &&
-      selected.value?.id === id
-    )
-      selected.value = detail;
+    try {
+      const detail = await props.api(`/v1/approval-requests/${id}`);
+      if (isCurrent() && detailTicket === detailGeneration && selected.value?.id === id)
+        selected.value = detail;
+    } catch (e) {
+      if (!isCurrent() || detailTicket !== detailGeneration || selected.value?.id !== id) return;
+      throw e;
+    }
   }
 }
 async function load() {
@@ -692,8 +874,13 @@ async function resumeCorrection(entry: any) {
     if (!parent) throw new Error("原付款关联不可读取，请由财务核对原收据。");
     await open(parent.id);
     if (ticket !== generation) return;
-    refundOrder.value = source.snapshot.procurement.refund.order_id;
-    refundAmount.value = source.snapshot.procurement.refund.amount_cents;
+    const refund = source.snapshot.procurement.refund;
+    if (!refundableOrders.value.includes(refund.order_id)) {
+      refundOrder.value = "";
+      throw new Error("此原订单当前不可申请退款。");
+    }
+    refundOrder.value = refund.order_id;
+    refundAmount.value = refund.amount_cents;
     refundReason.value = "";
     notice.value = `退款补正：${entry.reason}。请重新确认原订单、金额并填写理由；需重新两级审批。`;
   } else {
@@ -882,7 +1069,6 @@ async function open(id: string) {
     const detail = await props.api(`/v1/approval-requests/${id}`);
     if (ticket !== generation || detailTicket !== detailGeneration) return;
     selected.value = detail;
-    refundOrder.value = detail.procurement_result?.orders?.[0] || "";
     const page = await props.api(
       `/v1/procurement/requests/${id}/manual-reviews`,
     );
@@ -921,6 +1107,7 @@ async function decide(decision: string) {
   await refresh();
 }
 function revise() {
+  if (!canRevise.value) return;
   const context = selected.value.snapshot.procurement;
   revisedFrom.value = selected.value.id;
   reviewedScope.value = selected.value.revision_scope;
@@ -1060,10 +1247,10 @@ watch(
 onMounted(() => {
   void act(load);
   timer = setInterval(() => {
-    if (!polling) {
+    if (!polling && allocationCheckGeneration.value !== generation) {
       const ticket = generation;
       polling = true;
-      void refresh()
+      void refresh(false, true)
         .catch((e) => {
           if (ticket !== generation) return;
           if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
@@ -1134,7 +1321,7 @@ onUnmounted(() => {
         </li>
       </ul>
     </section>
-    <p v-if="notice" role="status" class="notice">{{ notice }}</p>
+    <p v-if="displayNotice" role="status" class="notice">{{ displayNotice }}</p>
     <p v-if="policy">
       当前高额阈值 {{ money(policy.threshold_cents) }} ·
       {{ policy.policy_version }}。达到阈值须主管及独立财务批准。
@@ -1338,7 +1525,7 @@ onUnmounted(() => {
     <h2>采购进度与待办</h2>
     <ul>
       <li v-for="row in requests" :key="row.id">
-        <button :disabled="busy" @click="act(() => open(row.id))">
+        <button :disabled="busy && allocationCheckGeneration !== generation" @click="act(() => open(row.id), true)">
           {{ row.summary?.purpose || row.id }} ·
           {{ labels[row.status] || row.status }} ·
           {{ gateNames[row.current_gate] || row.current_gate }}
@@ -1527,9 +1714,22 @@ onUnmounted(() => {
         </p>
         <button type="submit" :disabled="busy || !batchBody || batchReview?.signature !== batchSignature">确认并提交本批审批</button>
       </form>
+      <section v-else-if="selectedHasPendingVerification" aria-label="分配状态">
+        <p>待核对席位暂不可分配。</p>
+        <button
+          v-if="canCheckAllocation"
+          type="button"
+          :disabled="busy"
+          @click="act(checkAllocation)"
+        >查看核对结果</button>
+      </section>
       <p v-else-if="selected.allocation_scope?.available === false" aria-label="分配状态">
-        暂不可分配，仅供核对。{{ allocationMessages[selected.allocation_scope.reason] ||
-          (selected.allocation_scope.forbidden ? '无权查看关联申请或分配此订单的席位。' : '原单资格尚未证实。') }}
+        <template v-if="canContinueViaRevision">当前不开放分批分配入口，可通过下方“修改并重新报价”继续办理。</template>
+        <template v-else>暂不可分配，仅供核对。</template>
+        <template v-if="!canContinueViaRevision || typeof selected.can_revise !== 'boolean'">
+          {{ allocationMessages[selected.allocation_scope.reason] ||
+            (selected.allocation_scope.forbidden ? '无权查看关联申请或分配此订单的席位。' : '原单资格尚未证实。') }}
+        </template>
       </p>
       <BusinessSummary v-if="selected.business" :business="selected.business" />
       <ProcurementOutcome v-else :result="selected.procurement_result" />
@@ -1552,8 +1752,9 @@ onUnmounted(() => {
       </p>
       <form
         v-if="
-          selected.procurement_result?.orders?.length &&
-          (selected.requester === identity.id || caps.can_read_account)
+          refundableOrders.length &&
+          (selected.requester === identity.id || caps.can_read_account) &&
+          !selectedHasPendingVerification
         "
         @submit.prevent="act(refund)"
       >
@@ -1561,7 +1762,7 @@ onUnmounted(() => {
         <label
           >原订单<select v-model="refundOrder" required>
             <option
-              v-for="oid in selected.procurement_result.orders"
+              v-for="oid in refundableOrders"
               :key="oid"
               :value="oid"
             >
@@ -1589,18 +1790,7 @@ onUnmounted(() => {
         人工审核 {{ review.status }} · 负责人 {{ review.owner_id }} ·
         {{ review.reason }}
       </p>
-      <button
-        v-if="
-          selected.requester === identity.id &&
-          !selected.snapshot.procurement.refund &&
-          !selected.snapshot.onboarding_p5 &&
-          selected.status !== 'succeeded' &&
-          !(selected.procurement_relations || []).some(
-            (r: any) => r.direction === 'successor' && r.kind === 'revision',
-          )
-        "
-        @click="revise"
-      >
+      <button v-if="canRevise" @click="revise">
         修改并重新报价
       </button>
       <form

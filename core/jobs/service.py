@@ -11,7 +11,7 @@ from cryptography.fernet import InvalidToken
 from core.graph.approval_service import ApprovalError
 from core.memory.organization import ensure_active_member
 from core.policy.opa_client import PolicySubject
-from core.tools.execution import ExecutionService
+from core.tools.execution import UNRESOLVED_OUTCOME, ExecutionService
 from core.tools.gateway import HttpToolGateway
 from core.tools.grant import CallAuthorizer
 
@@ -361,8 +361,7 @@ class BackgroundJobs:
                 "SELECT j.request_id FROM background_jobs j JOIN approval_requests a "
                 "ON a.id=j.request_id LEFT JOIN execution_runs r ON r.request_id=j.request_id "
                 "WHERE (j.status IN ('queued','running','waiting') AND j.due_at<=now()) OR "
-                "(a.workflow_version=2 AND r.journal @> "
-                '\'{"steps":[{"outcome_unknown":true}]}\'::jsonb) ORDER BY j.due_at LIMIT %s',
+                f"({UNRESOLVED_OUTCOME}) ORDER BY j.due_at LIMIT %s",
                 (limit,),
             )
             return [row["request_id"] for row in await cursor.fetchall()] + personnel_ids
@@ -389,8 +388,10 @@ class BackgroundJobs:
                 uncertain = (
                     await (
                         await conn.execute(
-                            "SELECT 1 FROM execution_runs WHERE request_id=%s AND journal @> "
-                            '\'{"steps":[{"outcome_unknown":true}]}\'::jsonb',
+                            "SELECT 1 FROM background_jobs j JOIN approval_requests a "
+                            "ON a.id=j.request_id JOIN execution_runs r "
+                            "ON r.request_id=j.request_id "
+                            f"WHERE j.request_id=%s AND ({UNRESOLVED_OUTCOME})",
                             (request_id,),
                         )
                     ).fetchone()

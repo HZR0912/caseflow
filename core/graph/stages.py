@@ -67,7 +67,16 @@ def verify_confirmation(service, request, subject, plan, snapshot):
 
 
 async def event(
-    conn, row, key, status, *, gate_id=None, step_id=None, actor="svc:workflow", **summary
+    conn,
+    row,
+    key,
+    status,
+    *,
+    gate_id=None,
+    step_id=None,
+    actor="svc:workflow",
+    details=None,
+    **summary,
 ):
     # Serialize cursor allocation and commit within one request, including cancellation
     # which intentionally does not acquire the long-lived execution lock.
@@ -79,7 +88,16 @@ async def event(
         "INSERT INTO "
         "workflow_events(request_id,tenant,event_key,gate_id,step_id,actor,status,summary) "
         "VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(request_id,event_key) DO NOTHING",
-        (row["id"], row["tenant"], key, gate_id, step_id, actor, status, Jsonb(summary)),
+        (
+            row["id"],
+            row["tenant"],
+            key,
+            gate_id,
+            step_id,
+            actor,
+            status,
+            Jsonb({**summary, **(details or {})}),
+        ),
     )
 
 
@@ -662,22 +680,39 @@ async def view(service, conn, row, subject, state=None):
     if row["snapshot"].get("procurement"):
         from core.procurement.delivery import summary
 
-        result["procurement_result"] = summary(row, result["execution"])
-        if not row["snapshot"]["procurement"].get("refund"):
+        can_revise = False
+        refundable_orders = []
+        if row["snapshot"]["procurement"].get("refund"):
+            result["procurement_result"] = summary(row, result["execution"])
+        else:
+            from core.procurement.operations import (
+                journal,
+                revision_source_eligible,
+                verified_refundable_order,
+            )
             from core.procurement.paid_allocation import project_batches, single_purchase
+            from core.procurement.receipt_evidence import AllocationEvidence
             from core.procurement.revisions import inspect_retained, payment_proof
 
             check_binds = single_purchase(row) or bool(
                 row["snapshot"]["procurement"].get("allocation_order_id")
             )
+            allocation_evidence = AllocationEvidence()
             try:
                 evidence, reason = await inspect_retained(
-                    conn, service, row, allocation=check_binds
+                    conn,
+                    service,
+                    row,
+                    allocation=check_binds,
+                    evidence=allocation_evidence,
                 )
             except ApprovalError as exc:
                 if exc.status != 409:
                     raise
                 evidence, reason = {}, exc.detail
+            result["procurement_result"] = summary(
+                row, result["execution"], settled=allocation_evidence.settled
+            )
             if reason:
                 result["revision_scope"] = {"available": False, "reason": reason}
             else:
@@ -685,10 +720,81 @@ async def view(service, conn, row, subject, state=None):
                 if row["status"] in TERMINAL or evidence["orders"]:
                     result["revision_scope"].update(available=True, **evidence)
             allocation = await project_batches(
-                conn, service, subject, row, evidence, result["procurement_result"], reason
+                conn,
+                service,
+                subject,
+                row,
+                evidence,
+                result["procurement_result"],
+                reason,
+                evidence=allocation_evidence,
             )
             if allocation:
                 result["allocation_scope"] = allocation
+            pending = result["procurement_result"].get("pending_verification") or []
+            if pending:
+                from core.procurement.allocation_verification import can_check_pending
+
+                result["can_check_allocation"] = (
+                    not (allocation or {}).get("forbidden")
+                    and (allocation or {}).get("reason") != "approval_not_found"
+                    and await can_check_pending(conn, service, row, subject, pending)
+                )
+            orders = result["procurement_result"].get("orders")
+            if (
+                orders
+                and not pending
+                and (
+                    row["requester"] == subject.id
+                    or (
+                        subject.has_role("finance")
+                        and await service.permitted(subject, "money.read_ledger")
+                    )
+                )
+                and await service.permitted(subject, "approval.create")
+            ):
+                try:
+                    entries = await journal(conn, row, service=service)
+                except ApprovalError as exc:
+                    if exc.status != 409:
+                        raise
+                else:
+                    paid_orders = {
+                        entry["result"]["id"]: entry
+                        for entry in entries
+                        if entry["operation"] == "money.create_order"
+                        and entry["status"] == "succeeded"
+                    }
+                    for order_id in orders:
+                        payment = paid_orders.get(order_id)
+                        if payment is None:
+                            continue
+                        try:
+                            original = await verified_refundable_order(
+                                conn, service, row["tenant"], order_id, payment["key"]
+                            )
+                        except ApprovalError as exc:
+                            if exc.status != 409:
+                                raise
+                            continue
+                        order = original["value"]
+                        if order["total_cents"] - order["refunded_cents"] > 0:
+                            refundable_orders.append(order_id)
+            if (
+                row["requester"] == subject.id
+                and not row["snapshot"].get("onboarding_p5")
+                and row["status"] != "succeeded"
+                and not pending
+            ):
+                try:
+                    await revision_source_eligible(conn, service, row)
+                except ApprovalError as exc:
+                    if exc.status != 409:
+                        raise
+                else:
+                    can_revise = await service.permitted(subject, "approval.create")
+        result["refundable_orders"] = refundable_orders
+        result["can_revise"] = can_revise
         checks = await (
             await conn.execute(
                 "SELECT policy_version,threshold_cents,state,observed_at FROM "
@@ -966,8 +1072,13 @@ async def verify_runtime(service, conn, row, gate, grant, *, supplier_validation
     from core.access_lifecycle.runtime import verify
 
     await verify(conn, row)
+    procurement = row["snapshot"].get("procurement")
+    if procurement and procurement.get("refund"):
+        from core.procurement.operations import verify_refund_pending_allocations
+
+        await verify_refund_pending_allocations(conn, service, row)
     procurement_confirmation = bool(
-        row["snapshot"].get("procurement")
+        procurement
         and gate["gate_id"] == "procurement"
         and any(g["gate_id"] == "finance" for g in await gates(conn, row["id"]))
     )
@@ -1210,6 +1321,9 @@ async def persist_onboarding_effects(conn, row, context, plan, grant, *, service
 async def run(jobs, conn, graph, row):
     """Called by BackgroundJobs under its existing request advisory lock."""
     service = jobs.approvals
+    from core.procurement.receipt_evidence import allocation_checks, ambiguous
+    from core.tools.execution import ALLOCATION_OUTCOME_UNKNOWN, is_allocation_bind
+
     try:
         entries = await gates(conn, row["id"])
         gate = next((g for g in entries if g["gate_id"] == row["current_gate"]), None)
@@ -1228,6 +1342,58 @@ async def run(jobs, conn, graph, row):
             )
         ).fetchone()
         journal = saved["journal"] if saved else None
+        if journal and any(
+            is_allocation_bind(row, entry.get("operation")) and ambiguous(entry)
+            for entry in journal["steps"]
+        ):
+            # Settlement is append-only. Even if supplier evidence later changes,
+            # a settled or fenced batch must never resume the original write.
+            from core.procurement.delivery import persist_effects
+
+            async with conn.transaction():
+                latest = await (
+                    await conn.execute(
+                        "SELECT status FROM approval_requests WHERE id=%s FOR UPDATE",
+                        (row["id"],),
+                    )
+                ).fetchone()
+                if await allocation_checks(conn, row):
+                    await conn.execute(
+                        "UPDATE background_jobs SET status='completed',updated_at=now() "
+                        "WHERE request_id=%s",
+                        (row["id"],),
+                    )
+                    return
+                await persist_effects(conn, row, journal)
+                if latest["status"] in TERMINAL:
+                    changed = await conn.execute(
+                        "UPDATE background_jobs SET status='blocked',last_error=%s,"
+                        "updated_at=now() WHERE request_id=%s "
+                        "AND (status!='blocked' OR last_error IS DISTINCT FROM %s)",
+                        (ALLOCATION_OUTCOME_UNKNOWN, row["id"], ALLOCATION_OUTCOME_UNKNOWN),
+                    )
+                    if changed.rowcount:
+                        await event(
+                            conn,
+                            row,
+                            "stop:blocked:" + ALLOCATION_OUTCOME_UNKNOWN,
+                            "blocked",
+                            gate_id=row["current_gate"],
+                            reason=ALLOCATION_OUTCOME_UNKNOWN,
+                        )
+                else:
+                    await stop(conn, row, "blocked", ALLOCATION_OUTCOME_UNKNOWN)
+                    changed = None
+                if changed is None or changed.rowcount:
+                    await service.audit.append(
+                        conn,
+                        row["tenant"],
+                        "svc:workflow",
+                        "procurement.allocation_parked",
+                        {"request_id": row["id"], "reason": ALLOCATION_OUTCOME_UNKNOWN},
+                        request_id=row["id"],
+                    )
+            return
         grant = None
         executor = None
         subject = service.current_subject(row["requester"], row["tenant"])
@@ -1396,7 +1562,20 @@ async def run(jobs, conn, graph, row):
                 (s for s in result.get("steps", []) if s["step_id"] == result.get("failed_step")),
                 {},
             )
-            await stop(conn, row, "blocked", failed.get("code") or "stage_execution_failed")
+            reason = failed.get("code") or "stage_execution_failed"
+            if reason == ALLOCATION_OUTCOME_UNKNOWN:
+                async with conn.transaction():
+                    await stop(conn, row, "blocked", reason)
+                    await service.audit.append(
+                        conn,
+                        row["tenant"],
+                        "svc:workflow",
+                        "procurement.allocation_parked",
+                        {"request_id": row["id"], "reason": reason},
+                        request_id=row["id"],
+                    )
+            else:
+                await stop(conn, row, "blocked", reason)
             return
         async with conn.transaction():
             latest = await (

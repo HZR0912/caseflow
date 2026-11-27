@@ -1,7 +1,7 @@
 """Read-only receipt evidence retained by the existing atomic revision command."""
 
 from core.errors import ApprovalError
-from core.procurement.receipt_evidence import CHANGED, INVALID, inspect_effects
+from core.procurement.receipt_evidence import CHANGED, INVALID, AllocationEvidence, inspect_effects
 from core.tools.preview_auth import digest
 
 
@@ -13,12 +13,24 @@ def approval_amount(context):
 
 
 def payment_proof(parent, evidence):
-    return digest({
-        "parent": parent["id"], "plan": parent["plan_hash"], "orders": evidence["orders"],
-    })
+    return digest(
+        {
+            "parent": parent["id"],
+            "plan": parent["plan_hash"],
+            "orders": evidence["orders"],
+        }
+    )
 
 
-async def inspect_retained(conn, service, parent, *, allocation=False, require_complete=False):
+async def inspect_retained(
+    conn,
+    service,
+    parent,
+    *,
+    allocation=False,
+    require_complete=False,
+    evidence: AllocationEvidence | None = None,
+):
     chain = [parent]
     visited = {parent["id"]}
     while source := chain[-1]["snapshot"]["procurement"].get("source_revision"):
@@ -27,7 +39,19 @@ async def inspect_retained(conn, service, parent, *, allocation=False, require_c
         visited.add(row["id"])
     proof, first_issue = None, None
     for row in reversed(chain):
-        proof, reason = await inspect_effects(conn, service, row, proof, allocation=allocation)
+        proof, reason = await inspect_effects(
+            conn,
+            service,
+            row,
+            proof,
+            allocation=allocation,
+            collect_pending=row["id"] == parent["id"],
+            evidence=(
+                evidence
+                if row["id"] == parent["id"] or evidence is None
+                else AllocationEvidence(anomalies=evidence.anomalies)
+            ),
+        )
         if reason and require_complete:
             raise ApprovalError(409, reason)
         first_issue = first_issue or reason
@@ -36,7 +60,11 @@ async def inspect_retained(conn, service, parent, *, allocation=False, require_c
 
 async def retained(conn, service, parent, *, allocation=False):
     proof, _ = await inspect_retained(
-        conn, service, parent, allocation=allocation, require_complete=True,
+        conn,
+        service,
+        parent,
+        allocation=allocation,
+        require_complete=True,
     )
     return proof
 
@@ -65,7 +93,9 @@ async def verify(conn, service, row):
         return None
     parent = await source_row(conn, row, proof, {row["id"]})
     actual = await retained(
-        conn, service, parent,
+        conn,
+        service,
+        parent,
         allocation=bool(row["snapshot"]["procurement"].get("allocation_order_id")),
     )
     if proof != actual:

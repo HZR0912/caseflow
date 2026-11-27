@@ -305,7 +305,12 @@ async def payment_evidence(conn, row, record):
         confirmed_refunded_cents=sum(
             r["amount_cents"] for r in rows if r["entry_type"] == "refund"
         ),
-        has_unknown=any(e.get("outcome_unknown") for e in entries),
+        has_unknown=(
+            bool(record["procurement_result"].get("unknown_steps"))
+            or bool(record["procurement_result"].get("pending_verification_seats"))
+            if record.get("procurement_result") and "unknown_steps" in record["procurement_result"]
+            else any(e.get("outcome_unknown") for e in entries)
+        ),
         entries=[dict(r) for r in rows],
         basis="original_supplier_receipt_and_ledger",
     )

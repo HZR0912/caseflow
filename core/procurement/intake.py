@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import nullcontext
+from contextlib import asynccontextmanager, nullcontext
 from typing import Literal
 
 from core.errors import ApprovalError
@@ -12,6 +12,7 @@ from core.graph.requests import RequestEnvelope
 from core.memory.organization import ensure_active_member, managed_departments_for
 from core.procurement import policy as threshold_policy
 from core.procurement import supplier
+from psycopg.pq import TransactionStatus
 from pydantic import Field, model_validator
 
 MAX_LINES = 5
@@ -24,6 +25,32 @@ async def candidate_scope(conn, subject):
         await managed_departments_for(conn, subject) if subject.has_role("team_lead", "hr") else []
     )
     return member, departments
+
+
+async def directory_people(conn, subject, *, person_ids=None):
+    """Return the current procurement directory, optionally restricted to named recipients."""
+    member, departments = await candidate_scope(conn, subject)
+    query = (
+        "SELECT m.id,m.department_id,h.display_name, jsonb_agg(jsonb_build_array("
+        "l.external_id,a.identity_user_id,a.department_id,l.version) "
+        "ORDER BY l.external_id) AS mappings FROM org_members m JOIN "
+        "asset_account_links l ON l.tenant=m.tenant AND l.person_id=m.id JOIN "
+        "mockcorp_accounts a ON a.tenant=l.tenant AND a.system=l.system AND "
+        "a.external_id=l.external_id JOIN mockcorp_state s ON "
+        "s.tenant=a.tenant LEFT JOIN hr_personnel_records h ON h.tenant=m.tenant "
+        "AND h.person_id=m.id AND h.status='confirmed' "
+        "WHERE m.tenant=%s AND m.active AND l.system='money' AND "
+        "l.status='confirmed' AND a.data->>'kind'='personnel' AND "
+        "a.data->>'protected'='false' AND "
+        "(s.state->'users'->a.identity_user_id->>'active')::boolean AND (m.id=%s OR "
+        "m.department_id=ANY(%s))"
+    )
+    args = (subject.tenant, subject.id, departments)
+    if person_ids is not None:
+        query += " AND m.id=ANY(%s)"
+        args += (person_ids,)
+    query += " GROUP BY m.id,m.department_id,h.display_name ORDER BY m.id"
+    return member, await (await conn.execute(query, args)).fetchall()
 
 
 class ProcurementRequest(RequestEnvelope):
@@ -238,24 +265,261 @@ def verify_reported_total(request: ProcurementRequest, context: ProcurementConte
         raise ApprovalError(409, "procurement_quote_changed_before_submit")
 
 
-async def reusable_license(conn, tenant, department, order_id, item_id, quantity):
+async def license_usage(conn, tenant, order_ids, *, exclude_request_id=None):
+    """Count live seats and unresolved procurement reservations, excluding the current request."""
+    if not order_ids:
+        return {}
+    rows = await _license_rows(conn, tenant, order_ids, exclude_request_id)
+    return await _license_usage(conn, rows, tenant)
+
+
+async def visible_license_stock(conn, tenant, departments):
+    """Read visible order metadata and its capacity from the same statement snapshot."""
+    rows = await _license_rows(conn, tenant, departments=departments)
+    orders = {row["id"]: row for row in rows}
+    return orders.values(), await _license_usage(conn, rows, tenant)
+
+
+def binding_recipient(snapshot, item_id, user_id):
+    """Attribute a frozen procurement assignment."""
+    context = snapshot["procurement"]
+    assignments = context.get("assignments", {})
+    people = {
+        person["person_id"]
+        for person in assignments.get(item_id, [])
+        if isinstance(user_id, str) and person["identity_user_id"] == user_id
+    }
+    return next(iter(people)) if len(people) == 1 else None
+
+
+async def _license_rows(conn, tenant, order_ids=None, exclude_request_id=None, *, departments=None):
+    from core.procurement.receipt_evidence import ACTIVE_BINDING_RECEIPTS
+    from core.tools.execution import ALLOCATION_REQUEST_SQL
+
+    if departments is None:
+        selection = (
+            "SELECT id, NULL::text AS department_id,NULL::text AS cost_department_id,"
+            "NULL::text AS currency,NULL::text AS subscription_status "
+            "FROM unnest(%s::text[]) AS id"
+        )
+        selection_args = (order_ids,)
+    else:
+        selection = (
+            "SELECT resource_id AS id,department_id,"
+            "data->>'cost_department_id' AS cost_department_id,"
+            "data->>'currency' AS currency,data->>'subscription_status' AS subscription_status "
+            "FROM mockcorp_asset_metadata "
+            "WHERE tenant=%s AND system='money' AND resource_type='license' "
+            "AND department_id=ANY(%s) AND data->>'subscription_status'='active' "
+            "AND data->>'currency'='CNY'"
+        )
+        selection_args = (tenant, departments)
+        if order_ids is not None:
+            selection += " AND resource_id=ANY(%s)"
+            selection_args += (order_ids,)
+    # Metadata, seats, and settlement evidence must share one snapshot even at READ COMMITTED.
+    return await (
+        await conn.execute(
+            "WITH stock AS (SELECT state->'seats' AS seats,state->'orders' AS orders "
+            f"FROM mockcorp_state WHERE tenant=%s), candidates AS ({selection}), pending AS ("
+            "SELECT target.order_id,orders->target.order_id->>'item' AS item_id, "
+            "a.id AS request_id,a.status,a.plan_hash,a.snapshot,j AS entry,s AS step,outputs, "
+            "COALESCE(j->>'key',a.id||':'||(j->>'step_id')) AS key, "
+            "(r.status_code=201 AND seat->>'order_id'=target.order_id "
+            "AND seat->>'user_id'=target.user_id AND seat->'active'='true') AS already_occupied, "
+            "CASE WHEN r.key IS NOT NULL THEN "
+            "jsonb_build_object('fingerprint',r.fingerprint,'status_code',r.status_code,"
+            "'response',r.response) END AS receipt, seat, "
+            "CASE WHEN w.event_key IS NOT NULL THEN jsonb_build_object("
+            "'step_id',w.step_id,'status',w.status,'summary',w.summary,"
+            "'fenced',g.revoked_at IS NOT NULL AND g.contract->'steps' ? w.step_id) END AS check, "
+            "CASE WHEN w.status='verified_not_committed' THEN "
+            f"{ACTIVE_BINDING_RECEIPTS} END AS active_receipt_fingerprints "
+            "FROM approval_requests a JOIN execution_runs e ON e.request_id=a.id "
+            "CROSS JOIN stock CROSS JOIN LATERAL jsonb_array_elements(e.journal->'steps') j "
+            "JOIN LATERAL jsonb_array_elements(a.snapshot->'plan'->'steps') s "
+            "ON s->>'id'=j->>'step_id' AND s->>'operation'='money.bind_seat' "
+            "CROSS JOIN LATERAL (SELECT jsonb_object_agg(p->>'step_id',p->'result') AS outputs "
+            "FROM jsonb_array_elements(e.journal->'steps') p WHERE p->>'status'='succeeded' "
+            "AND p->'outcome_unknown' IS DISTINCT FROM 'true'::jsonb) prior "
+            "CROSS JOIN LATERAL (SELECT s->'arguments'->'order_id' AS order_arg, "
+            "s->'arguments'->'user_id' AS user_arg) args "
+            "CROSS JOIN LATERAL (SELECT a.tenant, stock.seats, j->>'key' AS key, "
+            "CASE jsonb_typeof(order_arg) WHEN 'string' THEN order_arg #>> '{}' "
+            "WHEN 'object' THEN outputs->(order_arg->>'step')->>'id' END AS order_id, "
+            "CASE jsonb_typeof(user_arg) WHEN 'string' THEN user_arg #>> '{}' "
+            "WHEN 'object' THEN outputs->(user_arg->>'step')->>'id' END AS user_id) target "
+            "LEFT JOIN mockcorp_receipts r ON r.tenant=a.tenant AND r.key=j->>'key' "
+            "LEFT JOIN LATERAL (SELECT stock.seats->(r.response->'result'->>'id') AS seat) "
+            "effect ON true "
+            "LEFT JOIN workflow_events w ON w.tenant=a.tenant AND w.request_id=a.id "
+            "AND w.event_key='allocation_check:'||(j->>'step_id') "
+            "LEFT JOIN approval_gates g ON g.request_id=a.id AND g.gate_id=w.gate_id "
+            "WHERE a.tenant=%s AND target.order_id IN (SELECT id FROM candidates) "
+            f"AND {ALLOCATION_REQUEST_SQL} "
+            "AND j->>'operation'='money.bind_seat' AND a.id IS DISTINCT FROM %s "
+            "AND (j->'outcome_unknown'='true' OR j->>'status'='running')) "
+            "SELECT c.*,stock.orders->c.id AS value, "
+            "jsonb_typeof(stock.seats)='object' AS has_seats, "
+            "(SELECT count(*) FROM jsonb_each(stock.seats) s WHERE "
+            "s.value->>'order_id'=c.id AND s.value->'active'='true') AS occupied,pending.* "
+            "FROM candidates c LEFT JOIN pending ON pending.order_id=c.id "
+            "LEFT JOIN stock ON true ORDER BY c.id",
+            (tenant, *selection_args, tenant, exclude_request_id),
+        )
+    ).fetchall()
+
+
+async def _license_usage(conn, rows, tenant):
+    from core.procurement.receipt_evidence import (
+        VERIFIED_DELIVERED,
+        SeatEvidence,
+        checked_effect,
+        current_effect,
+        step_result,
+    )
+
+    usage = {}
+    keys = {}
+    for record in rows:
+        oid = record["id"]
+        item = usage.setdefault(
+            oid, dict(occupied=record["occupied"], reserved_people=set(), reserved_sources={})
+        )
+        reserved = keys.setdefault(oid, set())
+        request_id = record["request_id"]
+        if request_id is None:
+            continue
+        batch = dict(
+            id=request_id,
+            tenant=tenant,
+            **{k: record[k] for k in ("status", "plan_hash", "snapshot")},
+        )
+        evidence = SeatEvidence(
+            record["receipt"], record["seat"], record["active_receipt_fingerprints"] or []
+        )
+        already_occupied = False
+        step = None
+        try:
+            if digest(batch["snapshot"]) != batch["plan_hash"]:
+                raise ValueError("invalid allocation snapshot")
+            step = PlanStep.model_validate(record["step"])
+            if record["already_occupied"]:
+                value = await step_result(
+                    conn,
+                    batch,
+                    step,
+                    record["entry"],
+                    record["outputs"] or {},
+                    True,
+                    pending=True,
+                    evidence=evidence,
+                )
+                if value is not None and value["item"] == record["item_id"]:
+                    await current_effect(
+                        conn, batch, step.operation, value, record["key"], evidence=evidence
+                    )
+                    already_occupied = True
+        except (ApprovalError, ValueError, KeyError, TypeError):
+            pass
+        check = record["check"]
+        if check and step is not None:
+            try:
+                await checked_effect(
+                    conn,
+                    batch,
+                    step,
+                    record["entry"],
+                    record["outputs"] or {},
+                    check,
+                    evidence=evidence,
+                )
+            except (ApprovalError, ValueError, KeyError, TypeError):
+                pass  # Invalid settlement evidence never releases the reservation.
+            else:
+                if check["status"] != VERIFIED_DELIVERED or already_occupied:
+                    continue
+        if not already_occupied:
+            reserved.add(record["key"])
+        person = binding_recipient(
+            batch["snapshot"], record["item_id"], record["step"]["arguments"].get("user_id")
+        )
+        if person is not None:
+            item["reserved_people"].add(person)
+            item["reserved_sources"].setdefault(person, set()).add(request_id)
+    return {oid: dict(item, reserved=len(keys[oid])) for oid, item in usage.items()}
+
+
+def free_license_seats(order_quantity, usage_entry):
+    return order_quantity - usage_entry["occupied"] - usage_entry["reserved"]
+
+
+_REUSE_CAPACITY_CHANGED = "procurement_reuse_license_capacity_changed"
+
+
+class _ReservedRecipientConflict(ApprovalError):
+    def __init__(self, visible_other_ids):
+        super().__init__(409, _REUSE_CAPACITY_CHANGED)
+        self.visible_other_ids = visible_other_ids
+
+
+async def reject_reserved_recipients_for_subject(
+    conn, service, subject, usage, person_ids, *, defer_policy=False
+):
+    """Reject conflicts locally or hand off policy candidates to the connection owner."""
+    from core.procurement.receipt_evidence import CONTRADICTION
+
+    reserved = set(person_ids).intersection(usage["reserved_people"])
+    if not reserved:
+        return
+    if service is not None and subject is not None and subject.active:
+        sources = {rid for person in reserved for rid in usage["reserved_sources"].get(person, ())}
+        if sources:
+            rows = await (
+                await conn.execute(
+                    "SELECT * FROM approval_requests WHERE tenant=%s AND id=ANY(%s)",
+                    (subject.tenant, list(sources)),
+                )
+            ).fetchall()
+            if any(source["requester"] == subject.id for source in rows):
+                raise ApprovalError(409, CONTRADICTION)
+            if defer_policy and conn.info.transaction_status == TransactionStatus.IDLE:
+                visible_other_ids = [
+                    source["id"]
+                    for source in rows
+                    if await service._in_visibility_scope(conn, source, subject)
+                ]
+                if visible_other_ids:
+                    raise _ReservedRecipientConflict(visible_other_ids)
+    raise ApprovalError(409, _REUSE_CAPACITY_CHANGED)
+
+
+async def reusable_license(
+    conn,
+    tenant,
+    department,
+    order_id,
+    item_id,
+    quantity,
+    *,
+    people=(),
+    service=None,
+    subject=None,
+    defer_policy=False,
+):
     """Read eligibility and free capacity for one explicitly addressed department license."""
     from datetime import UTC, datetime, timedelta
 
-    row = await (
-        await conn.execute(
-            "SELECT s.state->'orders'->%s AS license, "
-            "(SELECT count(*) FROM jsonb_each(s.state->'seats') seat WHERE "
-            "seat.value->>'order_id'=%s AND seat.value->'active'='true'::jsonb) AS occupied "
-            "FROM mockcorp_state s JOIN mockcorp_asset_metadata m ON m.tenant=s.tenant "
-            "AND m.system='money' AND m.resource_id=%s WHERE s.tenant=%s AND "
-            "m.department_id=%s AND m.data->>'cost_department_id'=%s AND "
-            "m.data->>'currency'='CNY' AND m.data->>'subscription_status'='active'",
-            (order_id, order_id, order_id, tenant, department, department),
-        )
-    ).fetchone()
-    license = (row or {}).get("license") or {}
-    if license.get("id") != order_id or license.get("item") != item_id or license["refunded_cents"]:
+    rows = await _license_rows(conn, tenant, [order_id], departments=[department])
+    row = rows[0] if rows else {}
+    license = row.get("value") or {}
+    if (
+        row.get("cost_department_id") != department
+        or license.get("id") != order_id
+        or license.get("item") != item_id
+        or license["refunded_cents"]
+        or not row.get("has_seats")
+    ):
         raise ApprovalError(409, "procurement_reuse_license_unqualified")
     try:
         valid_until = datetime.fromisoformat(license.get("purchased_at")) + timedelta(days=365)
@@ -263,12 +527,19 @@ async def reusable_license(conn, tenant, department, order_id, item_id, quantity
         raise ApprovalError(409, "procurement_reuse_license_unqualified") from exc
     if valid_until.tzinfo is None or valid_until <= datetime.now(UTC):
         raise ApprovalError(409, "procurement_reuse_license_unqualified")
-    available = license["quantity"] - row["occupied"]
+    usage = (await _license_usage(conn, rows, tenant))[order_id]
+    await reject_reserved_recipients_for_subject(
+        conn, service, subject, usage, people, defer_policy=defer_policy
+    )
+    available = free_license_seats(license["quantity"], usage)
     if quantity > available:
-        raise ApprovalError(409, "procurement_reuse_license_capacity_changed")
+        raise ApprovalError(409, _REUSE_CAPACITY_CHANGED)
     return {
-        "order_id": order_id, "item_id": item_id, "quantity": quantity,
-        "available": available, "valid_until": valid_until.isoformat(),
+        "order_id": order_id,
+        "item_id": item_id,
+        "quantity": quantity,
+        "available": available,
+        "valid_until": valid_until.isoformat(),
     }
 
 
@@ -303,8 +574,29 @@ async def resolve(
     excluded_people: set[str] | None = None,
 ) -> tuple[ProcurementFacts, ProcurementContext]:
     """Resolve department, fetch trusted quotes, freeze the applicable threshold."""
-    def read_connection():
-        return nullcontext(connection) if connection is not None else service.connection()
+
+    from core.procurement.receipt_evidence import CONTRADICTION
+
+    owns_connection = connection is None and getattr(service, "_caller_connection", None) is None
+
+    @asynccontextmanager
+    async def read_connection():
+        try:
+            async with (
+                nullcontext(connection) if connection is not None else service.connection()
+            ) as conn:
+                yield conn
+        except _ReservedRecipientConflict as conflict:
+            # Only an owned, idle read can defer a conflict. The connection is now released.
+            for request_id in conflict.visible_other_ids:
+                try:
+                    await service.require(subject, "approval.read", request_id)
+                except ApprovalError as exc:
+                    if exc.status not in {403, 404}:
+                        raise
+                else:
+                    raise ApprovalError(409, CONTRADICTION) from None
+            raise ApprovalError(409, _REUSE_CAPACITY_CHANGED) from None
 
     async with read_connection() as conn:
         member = await ensure_active_member(conn, subject)
@@ -403,6 +695,37 @@ async def resolve(
                     assignments[line.item_id] = [
                         p for p in assignments[line.item_id] if p["identity_user_id"] not in kept
                     ]
+        # Report the unresolved assignment even if the supplier already created the seat.
+        reuse_targets = [
+            (
+                line.reuse_order_id,
+                line.assignee_ids
+                or facts.assignee_ids
+                or ([subject.id] if line.quantity == 1 else []),
+            )
+            for line in facts.lines
+            if line.reuse_order_id
+        ]
+        reuse_targets.extend(
+            (allocation.order_id, allocation.assignee_ids)
+            for line in facts.lines
+            for allocation in line.reuse_allocations or []
+        )
+        if reuse_targets:
+            rows = await _license_rows(
+                conn, subject.tenant, list({o for o, _ in reuse_targets}), departments=[department]
+            )
+            usage = await _license_usage(conn, rows, subject.tenant)
+            for order_id, person_ids in reuse_targets:
+                if order_id in usage:
+                    await reject_reserved_recipients_for_subject(
+                        conn,
+                        service,
+                        subject,
+                        usage[order_id],
+                        person_ids,
+                        defer_policy=owns_connection,
+                    )
         await check_duplicates(conn, subject.tenant, assignments)
         review_lines = []
         for line in facts.lines:
@@ -454,6 +777,7 @@ async def resolve(
                 base_url=base_url,
                 bearer=bearer,
                 confirmed_quotes=confirmed_quotes,
+                connection=connection,
             )
             reused_licenses.extend(
                 [
@@ -476,7 +800,16 @@ async def resolve(
                 raise ApprovalError(409, "procurement_reuse_license_unqualified")
             async with read_connection() as conn:
                 license = await reusable_license(
-                    conn, subject.tenant, department, line.reuse_order_id, line.item_id, new_seats
+                    conn,
+                    subject.tenant,
+                    department,
+                    line.reuse_order_id,
+                    line.item_id,
+                    new_seats,
+                    people=[p["person_id"] for p in assignments[line.item_id]],
+                    service=service,
+                    subject=subject,
+                    defer_policy=owns_connection,
                 )
             if new_seats:
                 reused_licenses.append(license)

@@ -3,11 +3,18 @@
 from datetime import UTC, datetime, timedelta
 
 from core.errors import ApprovalError
-from core.procurement.intake import eligible_money_links
+from core.procurement.intake import (
+    binding_recipient,
+    eligible_money_links,
+    free_license_seats,
+    license_usage,
+)
 from psycopg.types.json import Jsonb
 
 
 async def verify_assignments(conn, row):
+    from core.procurement.receipt_evidence import CONTRADICTION
+
     context = row["snapshot"]["procurement"]
     saved = await (
         await conn.execute("SELECT journal FROM execution_runs WHERE request_id=%s", (row["id"],))
@@ -34,7 +41,8 @@ async def verify_assignments(conn, row):
             ):
                 raise ApprovalError(409, "procurement_assignee_authority_changed")
     for license in context.get("reused_licenses", []):
-        if not any(p.get("order_id") == license["order_id"] for p in pending):
+        bindings = [p for p in pending if p.get("order_id") == license["order_id"]]
+        if not bindings:
             continue
         current = await (
             await conn.execute(
@@ -57,6 +65,41 @@ async def verify_assignments(conn, row):
             order["purchased_at"]
         ) + timedelta(days=365) <= datetime.now(UTC):
             raise ApprovalError(409, "procurement_reuse_license_expired_or_unknown")
+        order_id = license["order_id"]
+        usage = (
+            await license_usage(conn, row["tenant"], [order_id], exclude_request_id=row["id"])
+        )[order_id]
+        people = {
+            person
+            for binding in bindings
+            if (
+                person := binding_recipient(
+                    row["snapshot"], license["item_id"], binding.get("user_id")
+                )
+            )
+        }
+        reserved = people.intersection(usage["reserved_people"])
+        if reserved:
+            sources = {
+                rid for person in reserved for rid in usage["reserved_sources"].get(person, ())
+            }
+            # This check also runs under the supplier stock lock. No policy IO here.
+            owners = await (
+                await conn.execute(
+                    "SELECT requester FROM approval_requests WHERE tenant=%s AND id=ANY(%s)",
+                    (row["tenant"], list(sources)),
+                )
+            ).fetchall()
+            reason = (
+                CONTRADICTION
+                if sources
+                and len(owners) == len(sources)
+                and all(source["requester"] == row["requester"] for source in owners)
+                else "procurement_reuse_license_capacity_changed"
+            )
+            raise ApprovalError(409, reason)
+        if len(bindings) > free_license_seats(order["quantity"], usage):
+            raise ApprovalError(409, "procurement_reuse_license_capacity_changed")
 
 
 async def persist_effects(conn, row, journal):
@@ -142,7 +185,7 @@ def delivery_person(snapshot, context, entries, step_id):
     return None
 
 
-def summary(row, journal):
+def summary(row, journal, *, settled=()):
     context = row["snapshot"]["procurement"]
     entries = (journal or {}).get("steps", [])
     if context.get("refund"):
@@ -169,7 +212,9 @@ def summary(row, journal):
         + sum(q["quantity"] for q in context.get("reused_licenses", []))
         + len(preserved_seats)
     )
-    unknown = [e["step_id"] for e in entries if e.get("outcome_unknown")]
+    unknown = [
+        e["step_id"] for e in entries if e.get("outcome_unknown") and e["step_id"] not in settled
+    ]
     state = (
         "needs_reconciliation"
         if unknown

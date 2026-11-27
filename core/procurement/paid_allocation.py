@@ -1,9 +1,19 @@
 """Review and project receipt-backed batches on one original supplier order."""
 
 from core.errors import ApprovalError
+from core.graph.contracts import Ref
 from core.graph.stages import TERMINAL
 from core.procurement import intake
-from core.procurement.receipt_evidence import CONTRADICTION, inspect_effects
+from core.procurement.receipt_evidence import (
+    CHANGED,
+    CONTRADICTION,
+    VERIFIED_DELIVERED,
+    VERIFIED_NOT_COMMITTED,
+    AllocationEvidence,
+    allocation_checks,
+    inspect_effects,
+    quote_items,
+)
 from core.procurement.revisions import approval_amount, payment_proof, retained
 from core.tools.preview_auth import digest
 
@@ -29,9 +39,33 @@ def original_order(row, proof):
     return None
 
 
-async def batches(conn, service, subject, original, proof, *, lock=False):
-    """Follow only explicit allocation successors; carry verified evidence forward once."""
-    [order] = proof["orders"]
+async def retryable_ordinary(conn, service, child, order_id, item_id, *, checks=None):
+    from core.procurement.revisions import inspect_retained
+
+    context = child["snapshot"]["procurement"]
+    if (
+        not order_id
+        or context.get("quotes") != []
+        or context.get("total_cents") != 0
+        or {(r["order_id"], r["item_id"]) for r in context.get("reused_licenses", [])}
+        != {(order_id, item_id)}
+        or child["status"] not in TERMINAL
+    ):
+        return False
+    evidence = AllocationEvidence()
+    _, reason = await inspect_retained(conn, service, child, allocation=True, evidence=evidence)
+    if checks is None:
+        checks = await allocation_checks(conn, child)
+    return not reason and any(
+        sid in evidence.settled and check["status"] == VERIFIED_NOT_COMMITTED
+        for sid, check in checks.items()
+    )
+
+
+async def allocation_children(
+    conn, service, subject, original, item_id, order_id=None, *, lock=False, include_ordinary=False
+):
+    """Follow readable frozen links, even when the root receipt cannot prove its order."""
     current = original
     visited = {current["id"]}
     while True:
@@ -53,23 +87,79 @@ async def batches(conn, service, subject, original, proof, *, lock=False):
         if child["id"] in visited:
             raise ApprovalError(409, "procurement_revision_source_invalid")
         visited.add(child["id"])
-        context = child["snapshot"]["procurement"]
+        context = child["snapshot"].get("procurement") or {}
         inherited = context.get("source_revision") or {}
+        child_order = context.get("allocation_order_id")
+        ordinary = not child_order
+        if ordinary:
+            if not include_ordinary and not await retryable_ordinary(
+                conn, service, child, order_id, item_id
+            ):
+                if not order_id:
+                    return
+                raise ApprovalError(409, "procurement_revision_already_replaced")
+            reused = {
+                r["order_id"]
+                for r in context.get("reused_licenses", [])
+                if r["item_id"] == item_id and (not order_id or r["order_id"] == order_id)
+            }
+            if len(reused) != 1:
+                raise ApprovalError(409, "procurement_revision_already_replaced")
+            child_order = next(iter(reused))
         if (
-            context.get("allocation_order_id") != order["order_id"]
-            or context["quotes"]
-            or context["total_cents"] != 0
-            or {r["order_id"] for r in context["reused_licenses"]} != {order["order_id"]}
+            child["snapshot"].get("onboarding_p5")
+            or (order_id and child_order != order_id)
+            or (
+                not ordinary
+                and (
+                    context.get("quotes") != []
+                    or context.get("total_cents") != 0
+                    or {(r["order_id"], r["item_id"]) for r in context["reused_licenses"]}
+                    != {(child_order, item_id)}
+                )
+            )
             or inherited.get("parent_id") != current["id"]
             or inherited.get("parent_plan_hash") != current["plan_hash"]
             or child["requester"] != original["requester"]
         ):
             raise ApprovalError(409, "procurement_revision_already_replaced")
-        proof, reason = await inspect_effects(conn, service, child, proof, allocation=True)
-        if proof["orders"] != [order]:
-            raise ApprovalError(409, UNIQUE_ORDER)
-        yield child, proof, reason
+        order_id = child_order
+        yield child
         current = child
+
+
+async def batches(
+    conn, service, subject, original, proof, *, lock=False, pending_by_batch=None, anomalies=None
+):
+    """Fold receipt evidence; absent root order proof permits pending projection only."""
+    order = original_order(original, proof)
+    item_id = original["snapshot"]["procurement"]["quotes"][0]["item_id"]
+    async for child in allocation_children(
+        conn,
+        service,
+        subject,
+        original,
+        item_id,
+        order and order["order_id"],
+        lock=lock,
+        include_ordinary=pending_by_batch is not None,
+    ):
+        pending = AllocationEvidence(anomalies=anomalies if anomalies is not None else set())
+        proof, reason = await inspect_effects(
+            conn,
+            service,
+            child,
+            proof or None,
+            allocation=True,
+            evidence=pending if pending_by_batch is not None else None,
+        )
+        if order and order not in proof["orders"]:
+            raise ApprovalError(409, UNIQUE_ORDER)
+        if pending_by_batch is None and order and proof["orders"] != [order]:
+            raise ApprovalError(409, UNIQUE_ORDER)
+        if pending_by_batch is not None and pending.pending_bindings:
+            pending_by_batch[child["id"]] = pending.pending_bindings
+        yield child, proof, reason
 
 
 def review_binding(context, *, live_threshold, live_version):
@@ -92,22 +182,30 @@ def review_binding(context, *, live_threshold, live_version):
     )
 
 
-def collect_deliveries(source, proof, order, seen_people: set[str], deliveries=None):
+def collect_deliveries(
+    source, proof, order, seen_people: set[str], deliveries=None, *, strict=True
+):
     """Attribute only this request's verified receipts, using its frozen assignments."""
-    assignments = source["snapshot"]["procurement"].get("assignments", {}).get(order["item_id"], [])
-    people = {p["identity_user_id"]: p["person_id"] for p in assignments}
-    for seat in proof["seats"]:
+    for seat in proof.get("seats", []):
         if (seat["source_id"], seat["order_id"], seat["item_id"]) != (
-            source["id"], order["order_id"], order["item_id"],
+            source["id"],
+            order["order_id"],
+            order["item_id"],
         ):
             continue
-        person = people.get(seat["identity_user_id"])
+        person = intake.binding_recipient(
+            source["snapshot"], order["item_id"], seat["identity_user_id"]
+        )
         if not person or person in seen_people:
-            raise ApprovalError(409, CONTRADICTION)
+            if strict:
+                raise ApprovalError(409, CONTRADICTION)
+            continue
         seen_people.add(person)
         if deliveries is not None:
             deliveries[seat["seat_id"]] = {
-                "seat_id": seat["seat_id"], "receipt_key": seat["receipt_key"], "person_id": person,
+                "seat_id": seat["seat_id"],
+                "receipt_key": seat["receipt_key"],
+                "person_id": person,
             }
 
 
@@ -193,10 +291,173 @@ async def eligible_batch(conn, service, parent, subject, body, *, lock=False):
     return source, context, binding
 
 
-async def project_batches(conn, service, subject, original, proof, result, unavailable_reason):
+async def recipient_names(conn, subject, recipients):
+    if not recipients:
+        return []
+    _, names = await intake.directory_people(
+        conn, subject, person_ids=[p["person_id"] for p in recipients]
+    )
+    display = {row["id"]: row["display_name"] for row in names}
+    return [dict(p, display_name=display.get(p["person_id"]) or p["person_id"]) for p in recipients]
+
+
+async def verification_history(conn, subject, batch, checks):
+    if not checks:
+        return []
+    steps = {s["id"]: s for s in batch["snapshot"]["plan"]["steps"]}
+    results = []
+    for sid, check in checks.items():
+        step = steps.get(sid, {})
+        summary = check["summary"]
+        if step.get("operation") != "money.bind_seat" or check["status"] not in {
+            VERIFIED_DELIVERED,
+            VERIFIED_NOT_COMMITTED,
+        }:
+            continue
+        item_id, order_id = summary.get("item_id"), summary.get("order_id")
+        person = intake.binding_recipient(
+            batch["snapshot"], item_id, step["arguments"].get("user_id")
+        )
+        if person and order_id:
+            results.append(
+                dict(
+                    person_id=person,
+                    batch_request_id=batch["id"],
+                    step_id=sid,
+                    item_id=item_id,
+                    order_id=order_id,
+                    outcome=check["status"],
+                )
+            )
+    return await recipient_names(conn, subject, sorted(results, key=lambda p: p["step_id"]))
+
+
+async def pending_recipients(conn, subject, batch, order, bindings, seen_people):
+    people = set(seen_people)
+    pending = []
+    quotes = dict(quote_items(batch["snapshot"]["procurement"]))
+    for step, _receipt in bindings:
+        ref = step.arguments.get("order_id")
+        if isinstance(ref, Ref):
+            if (
+                order["order_id"] is not None
+                or ref.field != "id"
+                or quotes.get(ref.step) != order["item_id"]
+                or order.get("quote_step", ref.step) != ref.step
+            ):
+                continue
+        elif not isinstance(ref, str) or ref != order["order_id"]:
+            continue
+        person = intake.binding_recipient(
+            batch["snapshot"], order["item_id"], step.arguments.get("user_id")
+        )
+        if not person or person in people:
+            continue
+        people.add(person)
+        pending.append(
+            dict(
+                person_id=person,
+                batch_request_id=batch["id"],
+                step_id=step.id,
+                item_id=order["item_id"],
+                order_id=order["order_id"],
+            )
+        )
+    return await recipient_names(conn, subject, pending)
+
+
+async def project_batches(
+    conn,
+    service,
+    subject,
+    original,
+    proof,
+    result,
+    unavailable_reason,
+    *,
+    evidence: AllocationEvidence,
+):
+    histories = await verification_history(
+        conn, subject, original, await allocation_checks(conn, original)
+    )
+    if histories:
+        result["allocation_verifications"] = histories
+    bindings = evidence.pending_bindings
+    settled = evidence.settled
     context = original["snapshot"]["procurement"]
     batch_order = context.get("allocation_order_id")
+    if bindings and unavailable_reason == CHANGED and single_purchase(original):
+        from core.procurement.operations import journal
+
+        # A refund invalidates allocation capacity, but not independently settled binds.
+        try:
+            await journal(conn, original, service=service)
+        except ApprovalError as exc:
+            if exc.status != 409:
+                raise
+        else:
+            bindings = []
+            result["unknown_steps"] = []
     if not batch_order and not single_purchase(original):
+        if bindings or settled:
+            targets = {
+                o["order_id"]: o
+                for o in (*context.get("reused_licenses", []), *proof.get("orders", []))
+            }
+            pending = []
+            deliveries = {}
+            retained_seats = [s for s in proof.get("seats", []) if s["source_id"] != original["id"]]
+            for target in targets.values():
+                seen = set()
+                collect_deliveries(original, proof, target, seen, deliveries, strict=False)
+                pending.extend(
+                    await pending_recipients(conn, subject, original, target, bindings, seen)
+                )
+            # Match missing order proof against the frozen purchase step, not a guessed SKU.
+            mapped = {p["step_id"] for p in pending}
+            quotes = dict(quote_items(context))
+            frozen_steps = {s["id"]: s for s in original["snapshot"]["plan"]["steps"]}
+            for binding in bindings:
+                step, _ = binding
+                if step.id in mapped:
+                    continue
+                frozen_ref = frozen_steps.get(step.id, {}).get("arguments", {}).get("order_id")
+                if not isinstance(frozen_ref, dict) or frozen_ref.get("field") != "id":
+                    continue
+                item_id = quotes.get(frozen_ref.get("step"))
+                ref = step.arguments.get("order_id")
+                if item_id and (not isinstance(ref, str) or ref not in targets):
+                    target = {"item_id": item_id, "order_id": ref if isinstance(ref, str) else None}
+                    pending.extend(
+                        await pending_recipients(conn, subject, original, target, [binding], set())
+                    )
+                    unavailable_reason = unavailable_reason or UNIQUE_ORDER
+            delivered_count = len(deliveries) + len(retained_seats)
+            result.update(
+                delivered_seats=delivered_count,
+                retained_seats=retained_seats,
+                seat_ids=list(deliveries),
+                deliveries=list(deliveries.values()),
+            )
+            if pending:
+                result.update(
+                    status="needs_reconciliation",
+                    pending_verification=pending,
+                    pending_verification_seats=len(pending),
+                )
+            elif delivered_count == result["expected_seats"]:
+                result["status"] = "delivered"
+            elif delivered_count:
+                result["status"] = "partially_delivered"
+            if unavailable_reason:
+                return {"available": False, "reason": unavailable_reason}
+            if pending:
+                return {
+                    "available": False,
+                    "reason": UNIQUE_ORDER
+                    if (not context.get("source_revision") and targets)
+                    else CONTRADICTION,
+                }
         if not context.get("source_revision") and (
             proof.get("orders") or context.get("reused_licenses")
         ):
@@ -210,34 +471,153 @@ async def project_batches(conn, service, subject, original, proof, result, unava
     source = original
     seen_people: set[str] = set()
     verified = {}
-    inherited = [s for s in proof.get("seats", []) if order and batch_order
-                 and s["order_id"] == order["order_id"] and s["item_id"] == order["item_id"]
-                 and s["source_id"] != original["id"]]
+    inherited = [
+        s
+        for s in proof.get("seats", [])
+        if order
+        and batch_order
+        and s["order_id"] == order["order_id"]
+        and s["item_id"] == order["item_id"]
+        and s["source_id"] != original["id"]
+    ]
     forbidden = False
+    replaced = False
+    pending = []
+    pending_people = set()
+    anomalies = set(evidence.anomalies)
+
+    async def add_pending(source, target, source_bindings):
+        mapped = await pending_recipients(
+            conn, subject, source, target, source_bindings, seen_people | pending_people
+        )
+        if len(mapped) != len(source_bindings) or any(
+            value is not None and value["item"] != target["item_id"] for _, value in source_bindings
+        ):
+            anomalies.add(CONTRADICTION)
+        pending.extend(mapped)
+        pending_people.update(p["person_id"] for p in mapped)
+
+    def collect(source, evidence):
+        nonlocal unavailable_reason
+        try:
+            collect_deliveries(source, evidence, order, seen_people, verified)
+        except ApprovalError as exc:
+            if exc.status != 409:
+                raise
+            anomalies.add(exc.detail)
+            unavailable_reason = unavailable_reason or exc.detail
+
     try:
         if inherited:
             # A child detail includes its predecessors but never its successors. Attribute those
             # seats using the same frozen source snapshots already checked by inspect_retained.
             parents = {s["source_id"] for s in inherited}
-            prior = await (await conn.execute(
-                "SELECT id,snapshot FROM approval_requests WHERE tenant=%s AND id=ANY(%s) "
-                "ORDER BY created_at,id", (original["tenant"], list(parents)),
-            )).fetchall()
+            prior = await (
+                await conn.execute(
+                    "SELECT id,snapshot FROM approval_requests WHERE tenant=%s AND id=ANY(%s) "
+                    "ORDER BY created_at,id",
+                    (original["tenant"], list(parents)),
+                )
+            ).fetchall()
             if len(prior) != len(parents):
                 raise ApprovalError(409, CONTRADICTION)
             for row in prior:
                 collect_deliveries(row, proof, order, seen_people, verified)
         if order:
-            collect_deliveries(original, proof, order, seen_people, verified)
-            if not batch_order:
-                async for source, evidence, reason in batches(
-                    conn, service, subject, original, proof
-                ):
-                    unavailable_reason = unavailable_reason or reason
-                    collect_deliveries(source, evidence, order, seen_people, verified)
+            collect(original, proof)
+        if bindings:
+            target = order or next(
+                (r for r in context.get("reused_licenses", []) if r["order_id"] == batch_order),
+                None,
+            )
+            if target:
+                await add_pending(original, target, bindings)
+            elif not batch_order:
+                # Payment proof is missing: preserve frozen recipient attribution only.
+                # This fallback must never qualify an order for further allocation.
+                order_ids = {
+                    ref if isinstance(ref, str) else None
+                    for step, _ in bindings
+                    for ref in [step.arguments.get("order_id")]
+                }
+                if len(order_ids) > 1:
+                    anomalies.add(CONTRADICTION)
+                unavailable_reason = unavailable_reason or UNIQUE_ORDER
+                for order_id in sorted(order_ids, key=lambda value: value or ""):
+                    target = {"item_id": context["quotes"][0]["item_id"], "order_id": order_id}
+                    group = [
+                        binding
+                        for binding in bindings
+                        if binding[0].arguments.get("order_id") == order_id
+                        or (
+                            order_id is None
+                            and isinstance(binding[0].arguments.get("order_id"), Ref)
+                        )
+                    ]
+                    await add_pending(original, target, group)
+        if not batch_order:
+            pending_by_batch = {}
+            async for source, batch_proof, reason in batches(
+                conn,
+                service,
+                subject,
+                original,
+                proof,
+                pending_by_batch=pending_by_batch,
+                anomalies=anomalies,
+            ):
+                checks = await allocation_checks(conn, source)
+                histories.extend(await verification_history(conn, subject, source, checks))
+                if histories:
+                    result["allocation_verifications"] = histories
+                bindings = pending_by_batch.pop(source["id"], ())
+                child_context = source["snapshot"]["procurement"]
+                ordinary_replacement = not child_context.get("allocation_order_id")
+                if ordinary_replacement and not replaced:
+                    replaced = not await retryable_ordinary(
+                        conn,
+                        service,
+                        source,
+                        order and order["order_id"],
+                        context["quotes"][0]["item_id"],
+                        checks=checks,
+                    )
+                target = order or next(
+                    (
+                        r
+                        for r in child_context.get("reused_licenses", [])
+                        if r["item_id"] == context["quotes"][0]["item_id"]
+                    ),
+                    None,
+                )
+                if not order:
+                    unavailable_reason = unavailable_reason or UNIQUE_ORDER
+                elif not ordinary_replacement:
+                    collect(source, batch_proof)
+                else:
+                    # A retryable ordinary revision still does not confer allocation provenance.
+                    verified_seats = {
+                        check["summary"].get("seat_id")
+                        for check in checks.values()
+                        if check["status"] == VERIFIED_DELIVERED
+                    }
+                    collect(
+                        source,
+                        {
+                            "seats": [
+                                seat
+                                for seat in batch_proof["seats"]
+                                if seat["seat_id"] in verified_seats
+                            ]
+                        },
+                    )
+                if bindings and target:
+                    await add_pending(source, target, bindings)
+                unavailable_reason = unavailable_reason or reason
     except ApprovalError as exc:
         if exc.status not in {403, 404, 409}:
             raise
+        anomalies.add(exc.detail)
         unavailable_reason, forbidden = exc.detail, exc.status == 403
 
     retained_seats = [s for s in inherited if s["seat_id"] in verified]
@@ -250,25 +630,94 @@ async def project_batches(conn, service, subject, original, proof, result, unava
     result["seat_ids"] = list(verified)
     if batch_order:
         result.update(retained_seats=retained_seats, retained_orders=[order] if order else [])
+    if replaced and unavailable_reason != "approval_not_found" and not forbidden:
+        unavailable_reason = "procurement_revision_already_replaced"
+        if pending:
+            result["status"] = "needs_reconciliation"
     if unavailable_reason:
         if unavailable_reason not in {UNIQUE_ORDER, "procurement_revision_already_replaced"}:
             result["status"] = "needs_reconciliation"
+        if pending:
+            result.update(pending_verification=pending, pending_verification_seats=len(pending))
+            remaining = result["expected_seats"] - len(seen_people) - len(pending)
+            if (
+                order
+                and unavailable_reason in {CONTRADICTION, "procurement_revision_already_replaced"}
+                and not anomalies
+                and remaining >= 0
+            ):
+                order_id, tenant = order["order_id"], original["tenant"]
+                usage = await intake.license_usage(conn, tenant, [order_id])
+                free = intake.free_license_seats(order["quantity"], usage[order_id])
+                if 0 <= free <= remaining:
+                    # External reuse can consume capacity without appearing in the batch history.
+                    unproven = await (
+                        await conn.execute(
+                            "SELECT 1 FROM mockcorp_state s, jsonb_each(s.state->'seats') seat "
+                            "WHERE s.tenant=%s AND seat.value->>'order_id'=%s "
+                            "AND seat.value->'active'='true' AND NOT EXISTS ("
+                            "SELECT 1 FROM mockcorp_receipts r WHERE r.tenant=s.tenant "
+                            "AND r.status_code=201 AND r.response->>'operation'='money.bind_seat' "
+                            "AND r.response->'result'->>'id'=seat.key "
+                            "AND r.response->'result'->>'order_id'=%s "
+                            "AND r.response->'result'->>'user_id'=seat.value->>'user_id'"
+                            ") LIMIT 1",
+                            (tenant, order_id, order_id),
+                        )
+                    ).fetchone()
+                    if not unproven:
+                        result["pending_seats"] = free
+        if (
+            unavailable_reason == "procurement_revision_already_replaced"
+            and not pending
+            and not anomalies
+            and not result.get("unknown_steps")
+            and order
+            and seen_people
+        ):
+            remaining = result["expected_seats"] - len(seen_people)
+            if remaining == 0:
+                result.update(status="delivered", pending_seats=0)
+            elif remaining > 0:
+                usage = (await intake.license_usage(conn, original["tenant"], [order["order_id"]]))[
+                    order["order_id"]
+                ]
+                free = max(0, intake.free_license_seats(order["quantity"], usage))
+                result.update(status="partially_delivered", pending_seats=min(remaining, free))
         scope = {"available": False, "reason": unavailable_reason}
         if forbidden:
             scope["forbidden"] = True
         return scope
+    if batch_order and not unavailable_reason and not result["unknown_steps"]:
+        if len(verified) + len(retained_seats) == result["expected_seats"]:
+            result["status"] = "delivered"
+        elif verified or retained_seats:
+            result["status"] = "partially_delivered"
     if not order or batch_order:
         return None
-    result["pending_seats"] = result["expected_seats"] - len(seen_people)
+    remaining = result["expected_seats"] - len(seen_people)
+    usage = (await intake.license_usage(conn, original["tenant"], [order["order_id"]]))[
+        order["order_id"]
+    ]
+    free = max(0, intake.free_license_seats(order["quantity"], usage))
+    result["pending_seats"] = min(remaining, free)
     if seen_people:
-        result["status"] = "partially_delivered" if result["pending_seats"] else "delivered"
+        result["status"] = "partially_delivered" if remaining else "delivered"
     if source["status"] not in TERMINAL:
         return {"available": False, "reason": IN_PROGRESS}
+    if remaining > 0 and not result["pending_seats"]:
+        return {"available": False, "reason": "procurement_reuse_license_capacity_changed"}
     if result["pending_seats"]:
         try:
             await intake.reusable_license(
-                conn, original["tenant"], context["department_id"], order["order_id"],
-                order["item_id"], 1,
+                conn,
+                original["tenant"],
+                context["department_id"],
+                order["order_id"],
+                order["item_id"],
+                1,
+                service=service,
+                subject=subject,
             )
         except ApprovalError as exc:
             if exc.status != 409:

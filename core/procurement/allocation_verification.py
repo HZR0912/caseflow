@@ -60,7 +60,7 @@ async def live_subject(conn, service, subject):
     return live
 
 
-async def root_view(conn, service, subject, request_id):
+async def root_view(conn, service, subject, request_id, *, can_resolve: bool = False):
     live = current_subject(service, subject)
     parent = await service.row(conn, request_id, live)
     await require_readable(conn, service, parent, live)
@@ -70,8 +70,11 @@ async def root_view(conn, service, subject, request_id):
         or parent["snapshot"].get("onboarding_p5")
     ):
         raise ApprovalError(404, "approval_not_found")
+    from core.procurement.manual_closure import require_open
+
+    await require_open(conn, live.tenant, request_id)
     await require_check_authority(service, parent, parent, live)
-    view = await stages.view(service, conn, parent, live)
+    view = await stages.view(service, conn, parent, live, can_resolve=can_resolve)
     scope = view.get("allocation_scope") or {}
     if scope.get("reason") == "approval_not_found":
         raise ApprovalError(404, "approval_not_found")
@@ -229,6 +232,13 @@ async def require_local_access(conn, service, authorized_parent, batch, subject)
 
 
 async def manually_closed(conn, batch_id):
+    from core.procurement.manual_closure import load_manual_closure
+
+    request = await (
+        await conn.execute("SELECT tenant FROM approval_requests WHERE id=%s", (batch_id,))
+    ).fetchone()
+    if request and await load_manual_closure(conn, request["tenant"], batch_id):
+        return True
     return bool(
         await (
             await conn.execute(
@@ -622,14 +632,15 @@ async def next_batch(conn, service, subject, pending):
 
 
 async def verify(service, subject, request_id, gateway):
+    can_resolve = await service.permitted(subject, "approval.resolve")
     async with service.connection() as conn:
-        view, pending = await root_view(conn, service, subject, request_id)
+        view, pending = await root_view(conn, service, subject, request_id, can_resolve=can_resolve)
         if not pending:
             return with_verification(view)
         batch_id = await next_batch(conn, service, subject, pending)
     async with service.session(batch_id, wait_for_lock=True) as (conn, _graph):
         # Another checker may have settled these same steps while we waited for the worker lock.
-        view, pending = await root_view(conn, service, subject, request_id)
+        view, pending = await root_view(conn, service, subject, request_id, can_resolve=can_resolve)
         if not pending:
             return with_verification(view)
         targets = [p for p in pending if p["batch_request_id"] == batch_id]
@@ -684,7 +695,7 @@ async def verify(service, subject, request_id, gateway):
         outcome = await apply_receipts(
             conn, service, subject, request_id, batch, plan, gate, checks
         )
-        view, _ = await root_view(conn, service, subject, request_id)
+        view, _ = await root_view(conn, service, subject, request_id, can_resolve=can_resolve)
         return with_verification(
             view, outcome, batch_id=batch_id, steps=[check.step.id for check in checks]
         )

@@ -25,6 +25,7 @@ import {
   activeStatuses,
   attentionStatuses,
   displayStatus,
+  isProcurementClosed,
   statusKey,
   statusTone,
   requestTitle,
@@ -165,7 +166,7 @@ const reviewItems = computed(() =>
 const attentionItems = computed(() =>
   items.value.filter(
     (item) =>
-      attentionStatuses.includes(statusKey(item)) || item.recovery_needed,
+      !isProcurementClosed(item) && (attentionStatuses.includes(statusKey(item)) || item.recovery_needed),
   ),
 );
 const readyItems = computed(() =>
@@ -234,7 +235,7 @@ const filteredItems = computed(() =>
         : filter.value === "attention"
           ? attentionStatuses.includes(status)
           : filter.value === "closed"
-            ? ["rejected", "expired"].includes(status)
+            ? ["rejected", "expired", "manually_closed"].includes(status)
             : status === filter.value);
     const text = [
       requestTitle(item),
@@ -1047,6 +1048,14 @@ function cancelRequest(reason: string) {
     }
   });
 }
+function onManualClosed(detail: Approval) {
+  if (selected.value?.id !== detail.id || !detail.manual_closure) return;
+  selected.value = detail;
+  items.value = items.value.map(item => item.id === detail.id
+    ? { ...item, manual_closure: detail.manual_closure, business: detail.business }
+    : item);
+  refreshProgress();
+}
 function refreshProgress() {
   if (identity.value && !busy.value) void run(refresh, true);
 }
@@ -1740,6 +1749,7 @@ function recheckVisible() {
             @cancel="cancelRequest"
             @recover="recover"
             @refresh="refreshProgress"
+            @manual-closed="onManualClosed"
             @back="navigate(listOrigin)"
             @new="openConversation"
             @correction="resumeCorrection"

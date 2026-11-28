@@ -142,25 +142,28 @@ class ApprovalService:
     @asynccontextmanager
     async def locked_session(self, conn, lock_id, *, wait_for_lock=False):
         saver = AsyncPostgresSaver(conn)
-        async with self.setup_lock:
-            if not self.ready:
-                # Separate workers can initialize concurrently; serialize saver migrations.
-                # A blocking SELECT holds a snapshot while waiting. Concurrent
-                # checkpoint index creation waits for that snapshot, deadlocking
-                # the initializer against the lock waiter. Poll without a live
-                # statement/transaction instead.
-                for _ in range(600):
-                    cursor = await conn.execute("SELECT pg_try_advisory_lock(60424001) AS locked")
-                    if (await cursor.fetchone())["locked"]:
-                        break
-                    await asyncio.sleep(0.05)
-                else:
-                    raise ApprovalError(503, "approval_setup_busy")
-                try:
-                    await saver.setup()
-                    self.ready = True
-                finally:
-                    await conn.execute("SELECT pg_advisory_unlock(60424001)")
+        if not self.ready:
+            async with self.setup_lock:
+                if not self.ready:
+                    # Separate workers can initialize concurrently; serialize saver migrations.
+                    # A blocking SELECT holds a snapshot while waiting. Concurrent
+                    # checkpoint index creation waits for that snapshot, deadlocking
+                    # the initializer against the lock waiter. Poll without a live
+                    # statement/transaction instead.
+                    for _ in range(600):
+                        cursor = await conn.execute(
+                            "SELECT pg_try_advisory_lock(60424001) AS locked"
+                        )
+                        if (await cursor.fetchone())["locked"]:
+                            break
+                        await asyncio.sleep(0.05)
+                    else:
+                        raise ApprovalError(503, "approval_setup_busy")
+                    try:
+                        await saver.setup()
+                        self.ready = True
+                    finally:
+                        await conn.execute("SELECT pg_advisory_unlock(60424001)")
         if lock_id:
             key = int.from_bytes(hashlib.sha256(lock_id.encode()).digest()[:8], signed=True)
             acquired = False
@@ -916,13 +919,24 @@ class ApprovalService:
         return await self.row(conn, request_id, subject)
 
     async def get(self, request_id, subject):
+        from core.procurement.manual_closure import visible_batch_ids
+
+        can_resolve = await self.permitted(subject, "approval.resolve")
+        visible_batches = await visible_batch_ids(self, subject, request_id)
         async with self.session() as (conn, graph):
             row = await self.row(conn, request_id, subject)
             await self.readable(row, subject, conn=conn)
             if row.get("workflow_version") == 2:
                 from core.graph import stages
 
-                return await stages.view(self, conn, row, subject)
+                return await stages.view(
+                    self,
+                    conn,
+                    row,
+                    subject,
+                    can_resolve=can_resolve,
+                    visible_batches=visible_batches,
+                )
             state = await graph.aget_state(self.config(request_id))
             result = self.view(row, state)
             cursor = await conn.execute(
@@ -1007,7 +1021,10 @@ class ApprovalService:
                                     "candidate_ids",
                                     "waiting_reason",
                                     "business",
+                                    "manually_closed",
+                                    "manual_closure",
                                 )
+                                if key in projected
                             }
                         )
                     result.append(item)
@@ -1135,6 +1152,10 @@ class ApprovalService:
                     "approval.create" if row["requester"] == subject.id else "recovery.authorize",
                     request_id,
                 )
+                if row["snapshot"].get("procurement"):
+                    from core.procurement.manual_closure import require_open
+
+                    await require_open(conn, subject.tenant, row["id"])
                 if row["status"] not in stages.TERMINAL:
                     async with conn.transaction():
                         await stages.queue(conn, row, subject)

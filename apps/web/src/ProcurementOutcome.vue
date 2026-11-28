@@ -1,5 +1,7 @@
 <script setup lang="ts">
-defineProps<{ result: any }>();
+import { fmt, manualClosureLabel, type ManualClosure } from './workflow';
+
+defineProps<{ result?: any; manualClosure?: ManualClosure; closed?: boolean }>();
 const labels: Record<string, string> = {
   delivered: "已按回执完成交付",
   partially_delivered: "部分交付，需合法补正",
@@ -9,14 +11,28 @@ const labels: Record<string, string> = {
 };
 </script>
 <template>
-  <section v-if="result" aria-label="真实采购交付">
-    <h3>{{ result.status === 'partially_delivered' && result.pending_seats != null ? '部分席位已交付' : labels[result.status] || "交付状态待核对" }}</h3>
-    <p v-if="result.pending_verification?.length">
+  <section v-if="manualClosure" aria-label="真实采购交付">
+    <h3>{{ manualClosureLabel }}</h3>
+    <p>结案原因：{{ manualClosure.reason }}</p>
+    <p>结案人 {{ manualClosure.actor }} · {{ fmt(manualClosure.closed_at) }}</p>
+    <p>已交付 {{ manualClosure.delivered_seats }} / {{ manualClosure.expected_seats }} 席 · 结案时未核实 {{ manualClosure.unverified_seats }} 席</p>
+    <p>原订单：{{ manualClosure.orders.join('、') || '尚无已证实订单' }}</p>
+    <ul aria-label="结案席位">
+      <li v-for="(seat, index) in manualClosure.seats" :key="index">
+        {{ seat.display_name || seat.person_id || '未确认使用人' }} · {{ seat.status === 'delivered' ? '已交付' : '结案时未核实' }}
+        · 商品 {{ seat.item_id }}<template v-if="seat.order_id"> · 订单 {{ seat.order_id }}</template>
+        <template v-if="seat.batch_request_id"> · 批次 {{ seat.batch_request_id }}</template>
+      </li>
+    </ul>
+  </section>
+  <section v-else-if="result" aria-label="真实采购交付">
+    <h3>{{ closed ? manualClosureLabel : result.status === 'partially_delivered' && result.pending_seats != null ? '部分席位已交付' : labels[result.status] || "交付状态待核对" }}</h3>
+    <p v-if="!closed && result.pending_verification?.length">
       已交付 {{ result.delivered_seats }} / {{ result.expected_seats }} 席
       · 待核对 {{ result.pending_verification_seats ?? result.pending_verification.length }} 席<span v-if="result.pending_seats != null"> · 待指定 {{ result.pending_seats }} 席</span>
     </p>
     <p v-else-if="result.expected_seats !== undefined">
-      已交付 {{ result.delivered_seats }} / {{ result.expected_seats }} 席<span v-if="result.pending_seats != null"> · 待交付 {{ result.pending_seats }} 席</span>
+      已交付 {{ result.delivered_seats }} / {{ result.expected_seats }} 席<span v-if="!closed && result.pending_seats != null"> · 待交付 {{ result.pending_seats }} 席</span>
     </p>
     <p>
       订单：{{
@@ -38,7 +54,7 @@ const labels: Record<string, string> = {
         {{ seat.seat_id }} · 原收据 {{ seat.receipt_key }}
       </li>
     </ul>
-    <template v-if="result.pending_verification?.length">
+    <template v-if="!closed && result.pending_verification?.length">
       <ul aria-label="待核对接收人">
         <li v-for="item in result.pending_verification" :key="`${item.batch_request_id}:${item.step_id}`">
           {{ item.display_name || item.person_id }}待核对 1 席 · 商品 {{ item.item_id }} · 批次 {{ item.batch_request_id }}
@@ -51,10 +67,10 @@ const labels: Record<string, string> = {
         {{ item.display_name || item.person_id }} · {{ item.outcome === 'verified_delivered' ? '核实成功（已转入已交付）' : '核实未成功（原分配未提交）' }} · 批次 {{ item.batch_request_id }}
       </li>
     </ul>
-    <p v-if="result.unknown_steps?.length">
+    <p v-if="!closed && result.unknown_steps?.length">
       存在结果未知步骤，必须按原键核对：{{ result.unknown_steps.join("、") }}
     </p>
-    <p v-if="result.status !== 'delivered'">
+    <p v-if="!closed && result.status !== 'delivered'">
       未报告办理成功。请到原申请查看等待原因和补正入口。
     </p>
   </section>

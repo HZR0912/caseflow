@@ -16,6 +16,7 @@ from core.memory.organization import ensure_active_member
 from core.obs.privacy import label
 from core.obs.runtime import span
 from core.policy.opa_client import PolicyContext, PolicyQuery, PolicyResource, PolicySubject
+from core.procurement.manual_closure import CLOSED_OUTCOME_SQL
 from core.tools.payload import ConstrainedExecutionGrant
 from core.tools.saga import Saga, summarize
 
@@ -39,7 +40,7 @@ ALLOCATION_REQUEST_SQL = (
 )
 ALLOCATION_BIND_SQL = f"step->>'operation'='money.bind_seat' AND {ALLOCATION_REQUEST_SQL}"
 UNRESOLVED_OUTCOME = (
-    "a.workflow_version=2 AND EXISTS (SELECT 1 FROM "
+    f"a.workflow_version=2 AND {CLOSED_OUTCOME_SQL} AND EXISTS (SELECT 1 FROM "
     "jsonb_array_elements(COALESCE(r.journal->'steps', '[]'::jsonb)) AS step "
     "WHERE step @> '{\"outcome_unknown\":true}'::jsonb AND NOT COALESCE("
     f"{ALLOCATION_BIND_SQL} AND ("

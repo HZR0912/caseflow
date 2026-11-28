@@ -4,10 +4,12 @@ import re
 
 from core.assistant.procurement_goal import NUMBER, number
 from core.errors import ApprovalError
+from core.procurement.manual_closure import require_open
 from core.procurement.operations import authorize_parent, revision_target_eligibility
 from core.procurement.revisions import payment_proof
 
 BLOCKED = {
+    "reconciliation_already_closed": "原采购已人工结案，不能继续修订。请查看结案记录。",
     "procurement_revision_already_replaced": "原申请已被后续修订替代，请查看后继申请。",
     "procurement_parent_required": "此申请不属于可单独修订的采购申请。",
     "procurement_revision_standalone_required": "此申请不属于可单独修订的采购申请。",
@@ -76,6 +78,7 @@ async def revision_draft(conn, service, subject, refs, quantity):
     parent = await service.row(conn, parent_id, subject)
     try:
         await authorize_parent(service, conn, parent, subject, "revise")
+        await require_open(conn, subject.tenant, parent["id"])
         context = parent["snapshot"]["procurement"]
         items = request_items(context) | {
             order["item_id"] for order in (context.get("source_revision") or {}).get("orders", [])

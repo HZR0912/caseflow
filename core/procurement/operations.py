@@ -331,6 +331,9 @@ async def revision_paid_items(conn, service, parent):
 
 
 async def revision_source_eligible(conn, service, parent):
+    from core.procurement.manual_closure import require_open
+
+    await require_open(conn, parent["tenant"], parent["id"])
     """Prove the retained effects and capacity of a revision source."""
     from core.procurement.revisions import retained
 
@@ -600,6 +603,10 @@ async def execute(
             revision_scope = None
             allocation = None
             new_revision = kind == "revise" and not prior
+            if new_revision:
+                from core.procurement.manual_closure import require_open
+
+                await require_open(conn, subject.tenant, parent["id"])
             if new_revision and allocating:
                 from core.procurement.paid_allocation import eligible_batch
 

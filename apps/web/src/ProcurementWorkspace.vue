@@ -19,6 +19,9 @@ import {
   waitingReason,
   operationName,
   nextAction,
+  isProcurementClosed,
+  manualClosureLabel,
+  useManualClosure,
   stageName,
 } from "./workflow";
 const props = defineProps<{
@@ -60,11 +63,17 @@ type Line = {
 };
 const items = ref<any[]>([]),
   people = ref<any[]>([]),
-  requests = ref<any[]>([]);
+  requests = ref<any[]>([]),
+  selected = ref<any>(null);
+const activeRequests = computed(() => requests.value.filter(row => !isProcurementClosed(row)));
+const closedRequests = computed(() => requests.value.filter(row => row.manual_closure));
+const selectedClosed = computed(() => isProcurementClosed(selected.value));
+const {
+  eligible: canManualClose, reason: closureReason, error: closureError, submit: closeManually,
+} = useManualClosure(() => selected.value, () => JSON.stringify(props.identity), props.api);
 const account = ref<any>(null),
   policy = ref<any>(null),
-  caps = ref<any>({}),
-  selected = ref<any>(null);
+  caps = ref<any>({});
 const entries = ref<any[]>([]),
   nextAfter = ref<number | null>(null);
 const licenses = ref<any[]>([]),
@@ -185,7 +194,7 @@ watch(refundableOrders, orders => {
 });
 const canRevise = computed(() => {
   const row = selected.value;
-  if (!row || selectedHasPendingVerification.value || !caps.value.can_create) return false;
+  if (!row || selectedClosed.value || selectedHasPendingVerification.value || !caps.value.can_create) return false;
   if (typeof row.can_revise === "boolean") return row.can_revise;
   return (
     row.requester === props.identity.id &&
@@ -208,12 +217,12 @@ watch(() => Boolean(revisedFrom.value) && (
   revisionLines.value = [];
   reviewedScope.value = undefined;
 });
-const canCheckAllocation = computed(() => Boolean(selected.value?.can_check_allocation));
+const canCheckAllocation = computed(() => !selectedClosed.value && Boolean(selected.value?.can_check_allocation));
 const allocationCheckGeneration = ref<number>();
 const canAllocate = computed(() => {
   const row = selected.value;
   const scope = row?.allocation_scope;
-  return !selectedHasPendingVerification.value && scope?.available === true && scope.order_id && scope.item_id && row.revision_scope?.payment_proof &&
+  return !selectedClosed.value && !selectedHasPendingVerification.value && scope?.available === true && scope.order_id && scope.item_id && row.revision_scope?.payment_proof &&
     row.requester === props.identity.id && caps.value.can_create && !correction.value;
 });
 const canContinueViaRevision = computed(() => (
@@ -698,6 +707,32 @@ async function checkAllocation() {
     }
   } finally {
     if (allocationCheckGeneration.value === ticket) allocationCheckGeneration.value = undefined;
+  }
+}
+async function submitManualClosure() {
+  const ticket = generation;
+  const root = selected.value?.id;
+  const detailTicket = detailGeneration;
+  const detail = await closeManually();
+  if (!detail || ticket !== generation || detailTicket !== detailGeneration || selected.value?.id !== root) return;
+  ++detailGeneration;
+  ++refreshGeneration;
+  selected.value = detail;
+  requests.value = requests.value.map(row => row.id === root
+    ? { ...row, manual_closure: detail.manual_closure, business: detail.business }
+    : row);
+  try {
+    await refresh(false, true);
+  } catch (e) {
+    const isCurrent = () => ticket === generation && detailTicket + 1 === detailGeneration && selected.value?.id === root;
+    if (!root || !isCurrent()) return;
+    if (e instanceof ApiError && [403, 404].includes(e.status)) {
+      await reconcilePostCheckAuthFailure(e, root, isCurrent, () => {
+        clearSelected();
+        requests.value = requests.value.filter(row => row.id !== root);
+      });
+    }
+    if (isCurrent()) error.value = '人工结案已记录，但最新列表或详情暂不可读取。';
   }
 }
 function clearSelected() {
@@ -1524,7 +1559,7 @@ onUnmounted(() => {
     </form>
     <h2>采购进度与待办</h2>
     <ul>
-      <li v-for="row in requests" :key="row.id">
+      <li v-for="row in activeRequests" :key="row.id">
         <button :disabled="busy && allocationCheckGeneration !== generation" @click="act(() => open(row.id), true)">
           {{ row.summary?.purpose || row.id }} ·
           {{ labels[row.status] || row.status }} ·
@@ -1532,15 +1567,31 @@ onUnmounted(() => {
         </button>
       </li>
     </ul>
+    <section v-if="closedRequests.length" aria-label="已结案历史">
+      <h2>已结案历史</h2>
+      <ul>
+        <li v-for="row in closedRequests" :key="row.id">
+          <button type="button" :disabled="busy" @click="act(() => open(row.id), true)">{{ row.id }}</button>
+          · {{ row.summary?.purpose || '采购申请' }} · 已交付 {{ row.manual_closure.delivered_seats }}/{{ row.manual_closure.expected_seats }} 席
+          <p>结案原因：{{ row.manual_closure.reason }}</p>
+        </li>
+      </ul>
+    </section>
     <article v-if="selected" class="notice">
+      <form v-if="canManualClose" aria-label="人工结案" @submit.prevent="act(submitManualClosure)">
+        <h3>人工结案</h3>
+        <label>结案原因<textarea v-model="closureReason" required maxlength="1000" :disabled="busy" /></label>
+        <button type="submit" :disabled="busy || !closureReason.trim()">确认人工结案</button>
+        <p v-if="closureError" role="alert">{{ closureError }}</p>
+      </form>
       <CorrectionPanel
         :key="selected.id"
         :record="selected"
         kind="approval"
         :api="api"
-        :can-return="selected.can_return_correction ?? !!selected.can_decide"
+        :can-return="!selectedClosed && (selected.can_return_correction ?? !!selected.can_decide)"
         :disabled="busy"
-        :requester="selected.requester === identity.id"
+        :requester="!selectedClosed && selected.requester === identity.id"
         @refresh="refresh"
         @resume="act(() => resumeCorrection($event))"
       />
@@ -1680,7 +1731,7 @@ onUnmounted(() => {
         </li>
       </ol>
       <form
-        v-if="selected.can_decide"
+        v-if="!selectedClosed && selected.can_decide"
         @submit.prevent="act(() => decide('approve'))"
       >
         <label>审批理由<textarea v-model="reason" required /></label
@@ -1714,7 +1765,7 @@ onUnmounted(() => {
         </p>
         <button type="submit" :disabled="busy || !batchBody || batchReview?.signature !== batchSignature">确认并提交本批审批</button>
       </form>
-      <section v-else-if="selectedHasPendingVerification" aria-label="分配状态">
+      <section v-else-if="!selectedClosed && selectedHasPendingVerification" aria-label="分配状态">
         <p>待核对席位暂不可分配。</p>
         <button
           v-if="canCheckAllocation"
@@ -1723,7 +1774,7 @@ onUnmounted(() => {
           @click="act(checkAllocation)"
         >查看核对结果</button>
       </section>
-      <p v-else-if="selected.allocation_scope?.available === false" aria-label="分配状态">
+      <p v-else-if="!selectedClosed && selected.allocation_scope?.available === false" aria-label="分配状态">
         <template v-if="canContinueViaRevision">当前不开放分批分配入口，可通过下方“修改并重新报价”继续办理。</template>
         <template v-else>暂不可分配，仅供核对。</template>
         <template v-if="!canContinueViaRevision || typeof selected.can_revise !== 'boolean'">
@@ -1731,9 +1782,9 @@ onUnmounted(() => {
             (selected.allocation_scope.forbidden ? '无权查看关联申请或分配此订单的席位。' : '原单资格尚未证实。') }}
         </template>
       </p>
-      <BusinessSummary v-if="selected.business" :business="selected.business" />
-      <ProcurementOutcome v-else :result="selected.procurement_result" />
-      <p v-if="selected.procurement_result">
+      <BusinessSummary v-if="selected.business" :business="selected.business" :manual-closure="selected.manual_closure" />
+      <ProcurementOutcome v-else :result="selected.procurement_result" :manual-closure="selected.manual_closure" />
+      <p v-if="selected.procurement_result && !selectedClosed">
         {{ selected.snapshot?.procurement?.refund ? "退款" : "交付" }}：{{
           selected.snapshot?.procurement?.refund &&
           selected.procurement_result.status === "delivered"
@@ -1795,7 +1846,7 @@ onUnmounted(() => {
       </button>
       <form
         v-if="
-          selected.requester === identity.id &&
+          !selectedClosed && selected.requester === identity.id &&
           !['succeeded', 'cancelled', 'rejected'].includes(selected.status)
         "
         @submit.prevent="act(cancel)"

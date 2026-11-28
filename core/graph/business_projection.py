@@ -227,6 +227,10 @@ def project(record, *, payments=None):
         if status in {"blocked", "cancelled", "expired"}
         else "查看办理记录"
     )
+    if record.get("manual_closure"):
+        action = "查看人工结案结果"
+    elif record.get("manually_closed"):
+        action = "原采购已人工结案，后续办理已停止"
     return dict(
         schema_version=1,
         business_type=kind,

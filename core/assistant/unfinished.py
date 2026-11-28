@@ -84,10 +84,16 @@ def _target_label(business_type: str, record: dict) -> str:
 
 async def _approval_items(conversations, subject, business_type: str) -> list[dict]:
     service = conversations.approvals
+    from core.procurement.manual_closure import load_manual_closures
+
     rows = await service.list(subject, limit=200)
+    closed = {}
+    if business_type == "procurement":
+        async with service.connection() as conn:
+            closed = await load_manual_closures(conn, subject.tenant, [row["id"] for row in rows])
     items: list[dict] = []
     for summary_row in rows:
-        if summary_row.get("requester") != subject.id:
+        if summary_row["id"] in closed or summary_row.get("requester") != subject.id:
             continue
         if summary_row.get("business_type") != business_type:
             continue

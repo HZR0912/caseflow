@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, toRefs, watch } from "vue";
 import BusinessSummary from './BusinessSummary.vue';
+import ProcurementOutcome from './ProcurementOutcome.vue';
 import ActionPanel from './ActionPanel.vue';
 import Card from './Card.vue';
 import BackgroundPanel from "./BackgroundPanel.vue";
@@ -24,6 +25,9 @@ import {
   operationName,
   waitingReason,
   fmt,
+  isProcurementClosed,
+  manualClosureLabel,
+  useManualClosure,
   type Approval,
   type Identity,
   type OnboardingContext,
@@ -47,8 +51,19 @@ const emit = defineEmits<{
   back: [];
   new: [];
   correction: [record: any];
+  manualClosed: [detail: Approval];
 }>();
 const reconciliationClosed = ref(false);
+const procurementClosed = computed(() => isProcurementClosed(selected.value));
+const {
+  eligible: canManualClose, reason: closureReason, error: closureError,
+  pending: closingManually, submit: closeManually,
+} = useManualClosure(() => selected.value, () => JSON.stringify(identity.value), props.api);
+async function submitManualClosure() {
+  if (busy.value) return;
+  const detail = await closeManually();
+  if (detail) emit('manualClosed', detail);
+}
 const cancellationReason = ref("");
 const audit = ref<{ items?: any[]; error?: string }>({});
 const auditVerify = ref<any>(null);
@@ -237,7 +252,7 @@ const flowNodes = computed(() => {
   };
 });
 const currentOwner = computed(() => {
-  if (reconciliationClosed.value) return "已人工结案，处理记录保留在下方";
+  if (reconciliationClosed.value || procurementClosed.value) return "已人工结案，处理记录保留在下方";
   if (selected.value.followup)
     return selected.value.followup.candidate_ids.length
       ? `${selected.value.followup.candidate_ids.join("、")} · 核对原操作收据`
@@ -423,7 +438,7 @@ const policyBasis = computed(() => {
       />
       <div>
         <strong>{{
-          reconciliationClosed ? "已人工结案" : displayStatus(selected)
+          reconciliationClosed ? manualClosureLabel : displayStatus(selected)
         }}</strong>
         <p>
           {{
@@ -442,13 +457,19 @@ const policyBasis = computed(() => {
         重新填写申请
       </button>
     </div>
+    <form v-if="canManualClose" aria-label="人工结案" @submit.prevent="submitManualClosure">
+      <h3>人工结案</h3>
+      <label>结案原因<textarea v-model="closureReason" required maxlength="1000" :disabled="busy || closingManually" /></label>
+      <button type="submit" :disabled="busy || closingManually || !closureReason.trim()">确认人工结案</button>
+      <p v-if="closureError" role="alert">{{ closureError }}</p>
+    </form>
     <CorrectionPanel
       :key="selected.id"
       :record="selected"
       kind="approval"
       :api="api"
-      :can-return="selected.can_return_correction ?? stageCanDecide"
-      :requester="selected.requester === identity.id"
+      :can-return="!procurementClosed && (selected.can_return_correction ?? stageCanDecide)"
+      :requester="!procurementClosed && selected.requester === identity.id"
       @refresh="emit('refresh')"
       @resume="emit('correction', $event)"
     />
@@ -461,7 +482,8 @@ const policyBasis = computed(() => {
     <div class="detail-layout">
       <section class="panel detail">
         <h2>申请内容</h2>
-        <BusinessSummary v-if="selected.business" :business="selected.business" />
+        <BusinessSummary v-if="selected.business" :business="selected.business" :manual-closure="selected.manual_closure" />
+        <ProcurementOutcome v-else-if="selected.manual_closure" :result="selected.procurement_result" :manual-closure="selected.manual_closure" />
         <dl
           v-else-if="lifecycle"
           class="review-values"
@@ -691,7 +713,7 @@ const policyBasis = computed(() => {
           </p>
           <form
             v-if="
-              selected.requester === identity.id &&
+              !procurementClosed && selected.requester === identity.id &&
               ![
                 'succeeded',
                 'rejected',
@@ -740,6 +762,7 @@ const policyBasis = computed(() => {
             此历史审批没有可恢复的执行参数，请重新预演并提交。
           </p>
           <BackgroundPanel
+            v-if="!procurementClosed"
             :key="'background-' + selected.id"
             :request-id="selected.id"
             :execution-status="selected.execution?.status"
@@ -752,7 +775,7 @@ const policyBasis = computed(() => {
             v-if="
               selected.executable &&
               identity.can_execute &&
-              !reconciliationClosed &&
+              !reconciliationClosed && !procurementClosed &&
               !['queued', 'running', 'waiting', 'completed'].includes(
                 backgroundState,
               ) &&
@@ -967,7 +990,7 @@ const policyBasis = computed(() => {
             </template>
           </template>
           <ReconciliationPanel
-            v-if="selected.execution"
+            v-if="selected.execution && !procurementClosed"
             :key="'reconciliation-' + selected.id"
             :request-id="selected.id"
             :execution-status="selected.execution.status"
@@ -1199,10 +1222,10 @@ const policyBasis = computed(() => {
       <aside class="detail-aside">
         <ActionPanel title="当前审批动作"
           v-if="
-            selected.workflow_version !== 2 ||
+            !procurementClosed && (selected.workflow_version !== 2 ||
             ['awaiting_approval', 'pending_assignment'].includes(
               selected.status,
-            )
+            ))
           "
           class="decision"
         >

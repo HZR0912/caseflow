@@ -106,6 +106,9 @@ async def return_request(service, subject, source_id, body, *, kind="approval"):
                     "SELECT * FROM approval_requests WHERE id=%s FOR UPDATE", (source_id,)
                 )
             ).fetchone()
+            from core.procurement.manual_closure import require_open
+
+            await require_open(conn, subject.tenant, source_id)
             stopped_request = row["status"] in {"blocked", "cancelled", "expired"} and bool(
                 row["snapshot"].get("procurement") or row["snapshot"].get("onboarding_p5")
             )

@@ -37,7 +37,7 @@ def progress(record, business, closed=False):
         record = {**record, **record["approval_view"]}
     steps = (record.get("execution") or {}).get("steps", [])
     delivery = business.get("delivery") or {}
-    if closed:
+    if closed or record.get("manual_closure"):
         return "manually_closed", "人工结案，保留实际效果"
     if any(s.get("outcome_unknown") for s in steps):
         return "unknown", "结果未知，待原键核对"
@@ -47,7 +47,10 @@ def progress(record, business, closed=False):
         return record["status"], "原流程已停止，保留已发生效果"
     if record.get("expired") and record["status"] not in {"succeeded", "completed"}:
         return "expired", "审批期限已到，等待原流程核对，保留已发生效果"
-    if delivery.get("status") == "partially_delivered":
+    if delivery.get("status") == "partially_delivered" or (
+        record.get("procurement_result", {}).get("pending_verification_seats", 0) > 0
+        and (delivery.get("delivered_seats") or 0) > 0
+    ):
         return "partial", "部分完成，剩余范围待办理"
     if delivery.get("status") == "purchased_unassigned":
         return "unassigned", "已购未分配"
@@ -117,7 +120,14 @@ class Followup:
                 if kind == "approval"
                 else None
             )
-        state, label = progress(record, business, bool(resolution))
+        if kind == "approval":
+            from core.procurement.manual_closure import load_manual_closure
+
+            async with self.a.connection() as conn:
+                closure = await load_manual_closure(conn, subject.tenant, rid)
+        else:
+            closure = None
+        state, label = progress(record, business, bool(resolution or closure))
         execution_record = record.get("approval_view") or record
         # No raw error text, private turns, execution arguments or internal policy snapshots.
         facts = dict(
@@ -136,7 +146,7 @@ class Followup:
                 {k: c.get(k) for k in ("id", "source_id", "result_id", "source_version")}
                 for c in record.get("corrections", [])
             ],
-            remaining=record.get("revision_scope"),
+            remaining=None if closure else record.get("revision_scope"),
         )
         actions = [dict(id="open_request", label="进入原办理流程核对", requires_confirmation=False)]
         if state == "unknown":

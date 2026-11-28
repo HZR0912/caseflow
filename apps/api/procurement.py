@@ -30,6 +30,10 @@ router = APIRouter(prefix="/v1/procurement", tags=["procurement"])
 timings = logging.getLogger("caseflow.procurement.timing")
 
 
+class ManualCloseRequest(StrictModel):
+    reason: str = Field(min_length=1, max_length=1000)
+
+
 class ThresholdWrite(StrictModel):
     threshold_cents: int = Field(strict=True, ge=0, le=100_000_000)
     reason: str = Field(min_length=1, max_length=500)
@@ -119,6 +123,7 @@ async def capabilities(subject: SubjectDep, service: ApprovalDep):
         )
     return {
         "can_create": await service.permitted(subject, "approval.create"),
+        "can_resolve": await service.permitted(subject, "approval.resolve"),
         "can_reconcile": await service.permitted(subject, "approval.reconcile"),
         "can_authorize_recovery": await service.permitted(subject, "recovery.authorize"),
         "can_read_account": await service.permitted(subject, "money.read_ledger"),
@@ -154,6 +159,19 @@ async def requests(subject: SubjectDep, service: ApprovalDep):
             r for r in await service.list(subject) if r.get("summary", {}).get("currency") == "CNY"
         ]
     }
+
+
+@router.post("/requests/{request_id}/manual-close")
+async def manual_close(
+    request_id: str,
+    body: ManualCloseRequest,
+    subject: SubjectDep,
+    service: ApprovalDep,
+    key: Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=100)],
+):
+    from core.procurement.manual_closure import close
+
+    return await close(service, subject, request_id, body.reason, key)
 
 
 @router.post("/quote")

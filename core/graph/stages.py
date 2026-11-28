@@ -585,7 +585,16 @@ async def waiting(service, conn, row, gate, *, park_job=False):
     row.update(status=status, current_gate=gate["gate_id"])
 
 
-async def view(service, conn, row, subject, state=None):
+async def view(
+    service,
+    conn,
+    row,
+    subject,
+    state=None,
+    *,
+    can_resolve: bool = False,
+    visible_batches: set[str] | None = None,
+):
     entries = await gates(conn, row["id"])
     current = next((g for g in entries if g["gate_id"] == row["current_gate"]), None)
     available = []
@@ -678,8 +687,10 @@ async def view(service, conn, row, subject, state=None):
             "status": "qualified_contacts" if qualified else "pending_assignment",
         }
     if row["snapshot"].get("procurement"):
+        from core.procurement import manual_closure
         from core.procurement.delivery import summary
 
+        closure = await manual_closure.load_manual_closure(conn, row["tenant"], row["id"])
         can_revise = False
         refundable_orders = []
         if row["snapshot"]["procurement"].get("refund"):
@@ -835,6 +846,33 @@ async def view(service, conn, row, subject, state=None):
                 }
             )
         result["procurement_relations"] = visible_relations
+        result["can_manual_close"] = False
+        result["manually_closed"] = bool(closure)
+        if closure:
+            if closure["request_id"] == row["id"]:
+                result["manual_closure"] = await manual_closure.project(
+                    conn, subject, closure, visible_batches=visible_batches
+                )
+                delivery = result["procurement_result"]
+                snapshot = closure["closure_snapshot"]
+                delivery.update(
+                    expected_seats=snapshot["expected_seats"],
+                    delivered_seats=snapshot["delivered_seats"],
+                )
+                if delivery["status"] == "delivered" and snapshot["unverified_seats"]:
+                    delivery["status"] = "partially_delivered"
+            result.update(
+                can_decide=False,
+                can_revise=False,
+                can_check_allocation=False,
+                can_return_correction=False,
+                allocation_scope={"available": False, "reason": manual_closure.CLOSED},
+                revision_scope={"available": False, "reason": manual_closure.CLOSED},
+            )
+        else:
+            result["can_manual_close"] = await manual_closure.can_close(
+                conn, row, result["procurement_result"], can_resolve=can_resolve
+            )
     job = await (
         await conn.execute(
             "SELECT last_error FROM background_jobs WHERE request_id=%s", (row["id"],)
@@ -878,6 +916,10 @@ async def decide(service, conn, graph, row, choice, subject):
             raise ApprovalError(409, "approval_expired")
         # No checkpoint advancement or scheduling on retries: the durable worker owns it.
         return await view(service, conn, row, subject)
+    if row["snapshot"].get("procurement"):
+        from core.procurement.manual_closure import require_open
+
+        await require_open(conn, subject.tenant, row["id"])
     if row["status"] in TERMINAL or gate["gate_id"] != row["current_gate"]:
         raise ApprovalError(409, "gate_not_current")
     if any(g["status"] != "completed" for g in entries if g["ordinal"] < gate["ordinal"]):
@@ -1321,8 +1363,19 @@ async def persist_onboarding_effects(conn, row, context, plan, grant, *, service
 async def run(jobs, conn, graph, row):
     """Called by BackgroundJobs under its existing request advisory lock."""
     service = jobs.approvals
+    from core.procurement.manual_closure import CLOSED, load_manual_closure
     from core.procurement.receipt_evidence import allocation_checks, ambiguous
     from core.tools.execution import ALLOCATION_OUTCOME_UNKNOWN, is_allocation_bind
+
+    if row["snapshot"].get("procurement") and await load_manual_closure(
+        conn, row["tenant"], row["id"]
+    ):
+        await conn.execute(
+            "UPDATE background_jobs SET status='blocked',last_error=%s,updated_at=now() "
+            "WHERE request_id=%s AND status IN ('waiting','queued','running')",
+            (CLOSED, row["id"]),
+        )
+        return
 
     try:
         entries = await gates(conn, row["id"])

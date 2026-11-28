@@ -1,3 +1,92 @@
+import { computed, onScopeDispose, ref, watch } from 'vue';
+import { ApiError } from './session';
+
+export type ManualClosure = {
+  reason: string;
+  actor: string;
+  closed_at: string;
+  expected_seats: number;
+  delivered_seats: number;
+  unverified_seats: number;
+  orders: string[];
+  seats: {
+    status: 'delivered' | 'unverified_at_closure';
+    person_id: string | null;
+    display_name: string | null;
+    order_id: string | null;
+    item_id: string;
+    batch_request_id: string | null;
+  }[];
+};
+
+type ManualClosureFields = {
+  manually_closed?: boolean;
+  manual_closure?: ManualClosure;
+  can_manual_close?: boolean;
+  allocation_scope?: { available: boolean; reason?: string };
+};
+
+export function isProcurementClosed(record?: ManualClosureFields | null) {
+  return Boolean(record?.manually_closed || record?.manual_closure || record?.allocation_scope?.reason === 'reconciliation_already_closed');
+}
+
+export const manualClosureLabel = '已人工结案';
+
+export function useManualClosure<T extends ManualClosureFields & { id: string }>(
+  record: () => T | null,
+  identityKey: () => string,
+  api: (path: string, init?: RequestInit) => Promise<T>,
+) {
+  const reason = ref(''), error = ref(''), pending = ref(false);
+  const eligible = computed(() => record()?.can_manual_close === true && !isProcurementClosed(record()));
+  let generation = 0;
+  let attempt: { reason: string; key: string } | undefined;
+  watch([() => record()?.id, identityKey, eligible], () => {
+    generation++;
+    reason.value = '';
+    error.value = '';
+    pending.value = false;
+    attempt = undefined;
+  }, { flush: 'sync' });
+  onScopeDispose(() => { generation++; });
+
+  async function submit() {
+    const id = record()?.id;
+    const text = reason.value.trim();
+    if (!id || !eligible.value || pending.value || !text || text.length > 1000) return;
+    const ticket = generation;
+    pending.value = true;
+    error.value = '';
+    try {
+      if (attempt?.reason !== text) {
+        const key = globalThis.crypto.randomUUID?.() ?? Array.from(
+          globalThis.crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0'),
+        ).join('');
+        attempt = { reason: text, key };
+      }
+      const detail = await api(`/v1/procurement/requests/${encodeURIComponent(id)}/manual-close`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': attempt.key },
+        body: JSON.stringify({ reason: text }),
+      });
+      if (ticket !== generation) return;
+      if (detail.id !== id || !detail.manual_closure) throw new Error();
+      attempt = undefined;
+      return detail;
+    } catch (e) {
+      if (ticket !== generation) return;
+      error.value = e instanceof ApiError && [401, 403, 404].includes(e.status)
+        ? '当前无法对该申请结案，请刷新并核对权限。'
+        : e instanceof ApiError && e.status === 409
+          ? '申请状态已变化，暂无法确认结案，请刷新查看最新记录。'
+          : '未能确认人工结案，请查看最新记录后重试。';
+    } finally {
+      if (ticket === generation) pending.value = false;
+    }
+  }
+  return { eligible, reason, error, pending, submit };
+}
+
 export type BusinessType =
   "onboarding" | "offboarding" | "procurement" | "role_change";
 export type Identity = {
@@ -16,7 +105,8 @@ export type Identity = {
   can_reconcile: boolean;
   can_resolve: boolean;
 };
-export type Approval = {
+export type Approval = ManualClosureFields & {
+  procurement_result?: any;
   business?: any;
   business_type?: string;
   corrections?: any[];
@@ -284,6 +374,7 @@ export const attentionStatuses = [
   "failed",
 ];
 export function statusKey(item: Approval) {
+  if (isProcurementClosed(item)) return 'manually_closed';
   if (item.workflow_version === 2) return item.status;
   return (
     item.execution?.status ??
@@ -291,7 +382,7 @@ export function statusKey(item: Approval) {
   );
 }
 export const displayStatus = (item: Approval) =>
-  labels[statusKey(item)] ?? statusKey(item);
+  isProcurementClosed(item) ? manualClosureLabel : labels[statusKey(item)] ?? statusKey(item);
 export function statusTone(item: Approval) {
   const status = statusKey(item);
   if (status === "succeeded") return "success";
@@ -375,6 +466,7 @@ export function stageName(item: Approval, id?: string | null) {
 }
 export function nextAction(item: Approval, identity?: Identity | null) {
   const status = statusKey(item);
+  if (status === 'manually_closed') return '原办理结果保留，后续办理已停止。';
   if (item.workflow_version === 2) {
     if (status === "pending_assignment")
       return "当前关口没有合格审批人，流程保持阻塞，请联系组织管理员指派。";

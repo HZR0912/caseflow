@@ -211,6 +211,9 @@ def collect_deliveries(
 
 async def eligible_batch(conn, service, parent, subject, body, *, lock=False):
     """Shared workspace review. A new command holds the original and locks each successor."""
+    from core.procurement.manual_closure import require_open
+
+    await require_open(conn, parent["tenant"], parent["id"])
     proof = await retained(conn, service, parent, allocation=single_purchase(parent))
     order = original_order(parent, proof)
     if not order or order["order_id"] != body.allocation_order_id:

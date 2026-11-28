@@ -1,14 +1,19 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import DataState from './DataState.vue';
 import ProcurementOutcome from './ProcurementOutcome.vue';
 import BusinessStatus from './BusinessStatus.vue';
 import { money } from './money';
-defineProps<{ business: any }>();
+import type { ManualClosure } from './workflow';
+const props = defineProps<{ business: any; manualClosure?: ManualClosure }>();
+// Some read projections carry the next action but not the root closure snapshot.
+const closed = computed(() => Boolean(props.manualClosure) ||
+  props.business.progress?.next_action === '查看人工结案结果');
 </script>
 <template>
   <section class="business-summary" aria-label="统一业务事实">
     <h3>{{ business.title }}</h3>
-    <BusinessStatus :status="business.status" />
+    <BusinessStatus v-if="!closed" :status="business.status" />
     <dl class="review-values">
       <div v-for="field in business.fields" :key="field.label"><dt>{{ field.label }}</dt><dd><template v-if="field.state === 'known'">{{ field.value }}</template><DataState v-else :state="field.state" /></dd></div>
     </dl>
@@ -22,7 +27,7 @@ defineProps<{ business: any }>();
       </dl>
       <p>应付为批准范围；实际付款、退款与交付分别以原收据核验。</p>
     </section>
-    <ProcurementOutcome :result="business.delivery" />
+    <ProcurementOutcome :result="business.delivery" :manual-closure="manualClosure" :closed="closed" />
     <section v-if="business.payments" aria-label="实际付款事实">
       <h3>实际付款事实</h3>
       <p>原收据确认付款 {{ money(business.payments.confirmed_paid_cents) }}；已退款 {{ money(business.payments.confirmed_refunded_cents) }}。</p>

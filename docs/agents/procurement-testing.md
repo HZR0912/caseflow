@@ -26,3 +26,6 @@
 
 真实策略撤权与浏览器隔离：通过 OPA HTTP 接口安装唯一命名的真实策略模块，对指定对象注入拒绝，并在 `finally` 删除模块。向浏览器工具传入显式的操作系统环境变量白名单，按 ADR-0042 核对负载的精确键集后再写证据。审查前先运行 `python -m scripts.verify_procurement_batch2 --hygiene` 和 `python -m scripts.verify_procurement_batch2 --suites --only t15-api t15-edge` 等受影响分组，再进行一次完整的冻结回归。
 例：[供应方读取后重验父单权限](../../tests/test_t15_allocation_unknown_verification_integration.py)，`test_r19_allocation_check_rechecks_parent_action_after_provider_read`；[T15 浏览器验收](../../tests/t15_allocation_unknown_browser.py)，`test_read_only_allocation_verification_in_edge`。
+
+人工结案：写路径先取连接，完成冷初始化并释放初始化锁后再做 OPA 授权；已决关口的原键重放先于结案守卫，保留原权限与到期校验；无 `.env` 浏览器副本须同步 `data/policies`。
+例：[T16 授权与重放回归](../../tests/test_t16_manual_closure_integration.py)，`test_manual_close_authorizes_after_cold_initialization_wait`、`test_closed_batch_replays_committed_decision_without_effects`；[T16 浏览器验收](../../tests/t16_manual_closure_browser.py)，`test_manual_closure_preserves_partial_delivery_in_edge`。

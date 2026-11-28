@@ -34,13 +34,25 @@ class Suite:
 
 T15_API = "tests/test_t15_allocation_unknown_verification_integration.py"
 T15_EDGE = "tests/t15_allocation_unknown_browser.py"
-HYGIENE_FILES = (T15_API, T15_EDGE, "apps/web/tests/t15-allocation-unknown.test.ts")
+T16_API = "tests/test_t16_manual_closure_integration.py"
+T16_EDGE = "tests/t16_manual_closure_browser.py"
+HYGIENE_FILES = (
+    T15_API,
+    T15_EDGE,
+    "apps/web/tests/t15-allocation-unknown.test.ts",
+    T16_API,
+    T16_EDGE,
+    "apps/web/tests/t16-manual-closure.test.ts",
+    "scripts/t16_manual_closure_browser.mjs",
+)
 
 BATCH2_SUITES = (
     Suite("t14-api", ("tests/test_t14_paid_allocation_integration.py",)),
     Suite("t14-edge", ("tests/t14_paid_allocation_browser.py",), extra_args=("-s",), browser=True),
     Suite("t15-api", (T15_API,)),
     Suite("t15-edge", (T15_EDGE,), extra_args=("-s",), browser=True, requires_no_dotenv=True),
+    Suite("t16-api", (T16_API,)),
+    Suite("t16-edge", (T16_EDGE,), extra_args=("-s",), browser=True, requires_no_dotenv=True),
     Suite(
         "batch1-browser",
         ("tests/batch1_procurement_browser.py",),
@@ -304,7 +316,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--eol", nargs="+", metavar="FILE")
     parser.add_argument(
-        "--hygiene", nargs="*", metavar="FILE", help="check test hygiene (default: T15 test files)"
+        "--hygiene",
+        nargs="*",
+        metavar="FILE",
+        help="check test hygiene (default: T15/T16 test files)",
     )
     parser.add_argument(
         "--list", action="store_true", help="list all suites and test file presence"

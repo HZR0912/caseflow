@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
-from core.assistant.procurement_goal import project_goal
+from core.assistant.procurement_goal import named_recipients, project_goal
 from core.errors import ApprovalError
 
 
@@ -103,3 +103,38 @@ def test_quantity_unit_xiang_still_rejected():
             {"e1.0": {"kind": "item", "data": {"item_id": "design-seat"}}},
         )
     assert exc.value.detail == "assistant_goal_quantity_unproven"
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("我要办理两席持续集成席位，使用人是hr和emp", ["hr", "emp"]),
+        ("使用人是：hr和emp", ["hr", "emp"]),
+        ("使用人：hr、emp", ["hr", "emp"]),
+        ("使用人是hr, emp", ["hr", "emp"]),
+        ("给hr和emp办理两席", ["hr", "emp"]),
+        ("hr和emp已确定", ["hr", "emp"]),
+        ("不要给hr, 给emp", ["emp"]),
+        ("使用人是back_emp和emp-back", []),
+        ("为hr部门买两席", []),
+        ("为公司项目推进买两席，找hr问一下", []),
+        ("使用人是other", []),
+        ("使用人是张三和李四", ["u1", "u2"]),
+        ("使用人是张伟", []),
+    ],
+)
+def test_named_recipients_extracts_person_ids_and_unique_names(text, expected):
+    directory = {
+        "department_id": "front",
+        "items": [
+            {"id": "emp", "department_id": "front"},
+            {"id": "hr", "department_id": "front"},
+            {"id": "lead", "department_id": "front"},
+            {"id": "u1", "department_id": "front", "display_name": "张三"},
+            {"id": "u2", "department_id": "front", "display_name": "李四"},
+            {"id": "u3", "department_id": "front", "display_name": "张伟"},
+            {"id": "u4", "department_id": "front", "display_name": "张伟"},
+            {"id": "other", "department_id": "back", "display_name": "王五"},
+        ],
+    }
+    assert named_recipients(text, directory) == expected

@@ -171,26 +171,48 @@ def requirement_update(text, previous=None, *, started=False):
 
 
 def named_recipients(text, directory):
+    department = directory["department_id"]
+    same_dept = [p for p in directory["items"] if p["department_id"] == department]
     people_by_name = {}
-    for person in directory["items"]:
+    for person in same_dept:
         name = person.get("display_name")
-        if name and person["department_id"] == directory["department_id"]:
+        if name:
             people_by_name.setdefault(name, []).append(person["id"])
-    result = []
+    tokens = {}
     for name, ids in people_by_name.items():
-        if len(ids) != 1:
-            continue
-        for clause in re.split(r"[，。；！？,;!?]", text):
-            if name not in clause or re.search(r"不|别|暂缓|待定|未定|换掉", clause):
+        if len(ids) == 1:
+            tokens[name] = (ids[0], False)
+    for person in same_dept:
+        pid = person["id"]
+        if pid and pid not in tokens:
+            tokens[pid] = (pid, True)
+    if not tokens:
+        return []
+    ordered = sorted(tokens, key=len, reverse=True)
+    parts = [
+        rf"(?<![A-Za-z0-9_-]){re.escape(tok)}(?![A-Za-z0-9_-]|部门|团队|组)"
+        if tokens[tok][1] and re.fullmatch(r"[A-Za-z0-9_-]+", tok)
+        else re.escape(tok)
+        for tok in ordered
+    ]
+    token_pat = f"(?:{'|'.join(parts)})"
+    token_re = re.compile(token_pat)
+    sep = r"(?:\s*(?:和|与|及|跟|还有|、|,|/|\+)\s*|\s+)"
+    chain = rf"{token_pat}(?:{sep}{token_pat})*"
+    prefix = rf"(?:分配给|(?:人员|接收人|使用人)(?:是|为)?[：:]?|给|为|供)\s*(?P<list>{chain})"
+    suffix = rf"(?P<list>{chain})\s*(?:已确定|已确认|使用|来用)"
+    negation = re.compile(r"不|别|暂缓|待定|未定|换掉")
+    result = []
+    for raw_clause in re.split(r"[，。；！？;!?]", text):
+        sub_clauses = raw_clause.split(",") if negation.search(raw_clause) else [raw_clause]
+        for clause in sub_clauses:
+            if negation.search(clause):
                 continue
-            literal = re.escape(name)
-            if re.search(
-                rf"(?:给|为|供|分配给|人员是|接收人是|使用人是)\s*{literal}|{literal}\s*(?:已确定|已确认|使用|来用)",
-                clause,
-            ):
-                result.extend(ids)
-                break
-    return result
+            for pattern in (prefix, suffix):
+                for match in re.finditer(pattern, clause):
+                    for tok_match in token_re.finditer(match.group("list")):
+                        result.append(tokens[tok_match.group(0)][0])
+    return list(dict.fromkeys(result))
 
 
 def requirement_ask(state):

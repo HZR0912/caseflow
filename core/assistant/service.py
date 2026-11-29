@@ -480,7 +480,7 @@ class Conversations:
                     ):
                         known.append(subject.id)
                     if known:
-                        state["assignee_ids"] = list(
+                        merged = list(
                             dict.fromkeys(
                                 [
                                     *state.get("assignee_ids", []),
@@ -488,6 +488,18 @@ class Conversations:
                                 ]
                             )
                         )
+                        state["assignee_ids"] = merged
+                        draft = state.get("draft")
+                        if (
+                            draft
+                            and not draft.get("revision_of")
+                            and len(draft.get("lines", [])) == 1
+                            and len(merged) <= draft["lines"][0]["quantity"]
+                        ):
+                            state["draft"] = {
+                                **draft,
+                                "lines": [{**draft["lines"][0], "assignee_ids": merged}],
+                            }
                 state["ask"] = requirement_ask(state)
                 safe["requirement_state"] = state
             await conn.execute(

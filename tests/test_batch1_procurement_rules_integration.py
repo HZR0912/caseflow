@@ -263,6 +263,62 @@ async def test_explicit_self_is_one_recipient_without_authorizing_buy_then_assig
     assert workspace["draft"]["lines"][0]["assignee_ids"] == ["hr"]
 
 
+async def test_named_person_ids_fill_requirement_state_and_workspace_before_purpose(procurement):
+    c = procurement
+    sid = await conversation(c, "lead")
+    saved = ok(
+        await turn(
+            c,
+            sid,
+            0,
+            "我要办理两席持续集成席位，使用人是hr和emp",
+            "lead",
+            {"procurement_item_id": "ci-seat"},
+        )
+    )
+    assert saved["requirement_state"]["assignee_ids"] == ["hr", "emp"]
+    workspace = ok(
+        await c["client"].get(f"{BASE}/{sid}/procurement-workspace", headers=auth("lead"))
+    )
+    assert workspace["draft"]["lines"][0]["assignee_ids"] == ["hr", "emp"]
+
+    sid2 = await conversation(c, "lead")
+    t1 = ok(
+        await turn(
+            c,
+            sid2,
+            0,
+            "我要办理两席持续集成席位",
+            "lead",
+            {"procurement_item_id": "ci-seat"},
+        )
+    )
+    t2 = ok(
+        await turn(
+            c,
+            sid2,
+            t1["version"],
+            "保存采购草稿",
+            "lead",
+            {
+                "procurement_draft": json.dumps(
+                    {
+                        "lines": [{"item_id": "ci-seat", "quantity": 2, "assignee_ids": []}],
+                        "purpose": "",
+                    }
+                )
+            },
+        )
+    )
+    t3 = ok(await turn(c, sid2, t2["version"], "使用人是：hr和emp", "lead"))
+    assert t3["requirement_state"]["assignee_ids"] == ["hr", "emp"]
+    assert t3["requirement_state"]["draft"]["lines"][0]["assignee_ids"] == ["hr", "emp"]
+    workspace2 = ok(
+        await c["client"].get(f"{BASE}/{sid2}/procurement-workspace", headers=auth("lead"))
+    )
+    assert workspace2["draft"]["lines"][0]["assignee_ids"] == ["hr", "emp"]
+
+
 async def test_entry_keeps_exact_quantity_budget_and_recipient_intent(procurement):
     response = await intake(
         procurement, "请现在先买 3 席 ci-seat 用于研发构建，人员下周再定，本次预算最多 200 元。"

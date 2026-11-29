@@ -237,7 +237,9 @@ class ReadTools:
                 items = [r for r in raw["items"] if r["item_id"] == item["item_id"]]
             else:
                 if business == "procurement" and view.get("requirement_state", {}).get("intent"):
-                    raise ApprovalError(409, "assistant_procurement_quote_requires_structured_draft")
+                    raise ApprovalError(
+                        409, "assistant_procurement_quote_requires_structured_draft"
+                    )
                 value = await self.supplier("quote", item["item_id"], query.quantity)
                 if value.tenant != self.subject.tenant:
                     raise ApprovalError(403, "assistant_quote_tenant_mismatch")

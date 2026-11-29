@@ -169,9 +169,7 @@ class Adapters:
                     getattr(self.http_request.app.state, "supplier_client", None),
                 )
             try:
-                preview = await preview_adapter.preview(
-                    prepared.plan, authorization=authorization
-                )
+                preview = await preview_adapter.preview(prepared.plan, authorization=authorization)
             except (httpx.HTTPStatusError, GrantError) as exc:
                 if isinstance(exc, GrantError):
                     status, code = exc.status, exc.detail

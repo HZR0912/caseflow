@@ -46,6 +46,29 @@ async def _session(params):
             shutdown.start_soon(_drain_shutdown, tail)
 
 
+def _build_child_env() -> dict[str, str]:
+    child_env = dict(os.environ)
+    for target in ("SYSTEMROOT", "PATH"):
+        if target not in child_env:
+            for key, value in os.environ.items():
+                if key.upper() == target:
+                    child_env[target] = value
+                    break
+    pythonpath_entries = [p for p in child_env.get("PYTHONPATH", "").split(os.pathsep) if p]
+    site_packages = Path(ROOT) / ".venv" / "Lib" / "site-packages"
+    for extra in (
+        ROOT,
+        str(site_packages),
+        str(site_packages / "win32"),
+        str(site_packages / "win32" / "lib"),
+    ):
+        if extra not in pythonpath_entries and Path(extra).exists():
+            pythonpath_entries.append(extra)
+    if pythonpath_entries:
+        child_env["PYTHONPATH"] = os.pathsep.join(pythonpath_entries)
+    return child_env
+
+
 class McpToolGateway(HttpToolGateway):
     def __init__(self, settings, bearer, *, settings_provider=None, **kwargs):
         super().__init__(settings.mockcorp_url, bearer, **kwargs)
@@ -64,23 +87,7 @@ class McpToolGateway(HttpToolGateway):
             "provider_service_identity",
         ):
             config[field] = getattr(current_settings, field).get_secret_value()
-        child_env = dict(os.environ)
-        if "SYSTEMROOT" not in child_env and "SystemRoot" in os.environ:
-            child_env["SYSTEMROOT"] = os.environ["SystemRoot"]
-        if "PATH" not in child_env and "Path" in os.environ:
-            child_env["PATH"] = os.environ["Path"]
-        pythonpath_entries = [p for p in child_env.get("PYTHONPATH", "").split(os.pathsep) if p]
-        site_packages = Path(ROOT) / ".venv" / "Lib" / "site-packages"
-        for extra in [
-            ROOT,
-            str(site_packages),
-            str(site_packages / "win32"),
-            str(site_packages / "win32" / "lib"),
-        ]:
-            if extra not in pythonpath_entries and Path(extra).exists():
-                pythonpath_entries.append(extra)
-        if pythonpath_entries:
-            child_env["PYTHONPATH"] = os.pathsep.join(pythonpath_entries)
+        child_env = _build_child_env()
         child_env.update(
             {
                 "PYTHONIOENCODING": "utf-8",

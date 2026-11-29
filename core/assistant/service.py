@@ -414,8 +414,11 @@ class Conversations:
             followup = None
             if row["business_type"] == "procurement" and view["submissions"]:
                 followup = await submitted_procurement.followup(
-                    conn, self.approvals.on_connection(conn), subject,
-                    view["submissions"], body.content,
+                    conn,
+                    self.approvals.on_connection(conn),
+                    subject,
+                    view["submissions"],
+                    body.content,
                 )
             if followup:
                 if draft := followup.get("revision_draft"):

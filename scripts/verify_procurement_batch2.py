@@ -36,6 +36,8 @@ T15_API = "tests/test_t15_allocation_unknown_verification_integration.py"
 T15_EDGE = "tests/t15_allocation_unknown_browser.py"
 T16_API = "tests/test_t16_manual_closure_integration.py"
 T16_EDGE = "tests/t16_manual_closure_browser.py"
+T17_API = "tests/test_t17_late_receipt_integration.py"
+T17_EDGE = "tests/t17_late_receipt_browser.py"
 HYGIENE_FILES = (
     T15_API,
     T15_EDGE,
@@ -44,6 +46,10 @@ HYGIENE_FILES = (
     T16_EDGE,
     "apps/web/tests/t16-manual-closure.test.ts",
     "scripts/t16_manual_closure_browser.mjs",
+    T17_API,
+    T17_EDGE,
+    "apps/web/tests/t17-late-receipt.test.ts",
+    "scripts/t17_late_receipt_browser.mjs",
 )
 
 BATCH2_SUITES = (
@@ -53,6 +59,8 @@ BATCH2_SUITES = (
     Suite("t15-edge", (T15_EDGE,), extra_args=("-s",), browser=True, requires_no_dotenv=True),
     Suite("t16-api", (T16_API,)),
     Suite("t16-edge", (T16_EDGE,), extra_args=("-s",), browser=True, requires_no_dotenv=True),
+    Suite("t17-api", (T17_API,)),
+    Suite("t17-edge", (T17_EDGE,), extra_args=("-s",), browser=True, requires_no_dotenv=True),
     Suite(
         "batch1-browser",
         ("tests/batch1_procurement_browser.py",),
@@ -319,7 +327,7 @@ def main(argv: list[str] | None = None) -> int:
         "--hygiene",
         nargs="*",
         metavar="FILE",
-        help="check test hygiene (default: T15/T16 test files)",
+        help="check test hygiene (default: T15/T16/T17 test files)",
     )
     parser.add_argument(
         "--list", action="store_true", help="list all suites and test file presence"

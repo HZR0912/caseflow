@@ -29,3 +29,6 @@
 
 人工结案：写路径先取连接，完成冷初始化并释放初始化锁后再做 OPA 授权；已决关口的原键重放先于结案守卫，保留原权限与到期校验；无 `.env` 浏览器副本须同步 `data/policies`。
 例：[T16 授权与重放回归](../../tests/test_t16_manual_closure_integration.py)，`test_manual_close_authorizes_after_cold_initialization_wait`、`test_closed_batch_replays_committed_decision_without_effects`；[T16 浏览器验收](../../tests/t16_manual_closure_browser.py)，`test_manual_closure_preserves_partial_delivery_in_edge`。
+
+结案后补记回执：详情动作 `can_check_late_receipts` 在会话锁外按 `request_id` 查 `approval.resolve`；仅当原订单、收件人与分配动作三者均匹配时补记，冻结快照 `closure_snapshot` 不可变，缺失 `delivered_at` 时保持为空且不以 `received_at` 替代；同回执并发重入去重，绝不重开待办或写入供应方。
+例：[T17 迟到回执集成回归](../../tests/test_t17_late_receipt_integration.py)，`test_late_receipt_counts_third_seat_without_reopening_or_supplier_writes`、`test_late_receipt_rejects_unclosed_and_unmatched_evidence`、`test_late_receipt_deduplicates_during_contention_and_preserves_unknown_time`、`test_late_receipt_rechecks_live_opa_and_redacts_hidden_batch`；[T17 浏览器验收](../../tests/t17_late_receipt_browser.py)，`test_late_receipt_edge_side_by_side_readback`。

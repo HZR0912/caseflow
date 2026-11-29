@@ -1,0 +1,393 @@
+{
+  "version": 2,
+  "name": "p9-services",
+  "evidence_kind": "real_service_integration",
+  "model_quality_claim": false,
+  "scenarios": [
+    {
+      "id": "A01",
+      "title": "员工入职与申请/执行分权",
+      "adversarial": false,
+      "nodes": [
+        "tests/test_p5_onboarding_integration.py"
+      ],
+      "invariants": [
+        "HR绑定同一人员；账号/邮箱/成员/工单各新增1，订单0，余额不变",
+        "重放原申请ID不变；员工直写供应方被拒"
+      ]
+    },
+    {
+      "id": "A02",
+      "title": "普通与高危分关",
+      "adversarial": false,
+      "nodes": [
+        "tests/p5_browser_acceptance.py::test_real_page_two_gate_auto_execution_survives_service_restart"
+      ],
+      "invariants": [
+        "foundation后账号/邮箱/工单各1、成员0",
+        "安全关完成后成员1；未批准的权限0"
+      ]
+    },
+    {
+      "id": "A03",
+      "title": "浏览器关闭后自动接续",
+      "adversarial": false,
+      "nodes": [
+        "tests/test_stage_workflow_integration.py::test_real_arq_rebuilds_lost_wakeup_and_advances_both_stages"
+      ],
+      "invariants": [
+        "审批后无需再次点击执行；Redis丢唤醒由数据库扫描恢复",
+        "两关当前签字才放行各自步骤"
+      ]
+    },
+    {
+      "id": "A04",
+      "title": "入职失败与收据限定补偿",
+      "adversarial": false,
+      "nodes": [
+        "tests/p5_browser_acceptance.py::test_real_page_failure_keeps_effects_and_independent_rollback_is_receipt_bounded"
+      ],
+      "invariants": [
+        "补偿只处理原成功收据范围；已有账号/权限及其他申请资源保留",
+        "无法自动撤销的工单留下明确残留"
+      ]
+    },
+    {
+      "id": "A05",
+      "title": "未来生效时间不提前写",
+      "adversarial": false,
+      "nodes": [
+        "tests/test_p5_onboarding_integration.py::test_future_start_parks_worker_without_creating_resources"
+      ],
+      "invariants": [
+        "生效时间前新增账号/邮箱/成员/工单均0；任务持久挂起"
+      ]
+    },
+    {
+      "id": "O01",
+      "title": "过户后回收封禁",
+      "adversarial": false,
+      "nodes": [
+        "tests/p6_browser_acceptance.py::test_real_employee_hr_handover_pages_restart_and_receipts"
+      ],
+      "invariants": [
+        "先仓库/工单转交，再成员撤销、席位解绑和账号软封禁",
+        "5项成功收据；原余额不变，订阅待处理不冒充已退款"
+      ]
+    },
+    {
+      "id": "O02",
+      "title": "接收人缺失/失效",
+      "adversarial": true,
+      "nodes": [
+        "tests/test_access_lifecycle_integration.py"
+      ],
+      "invariants": [
+        "无有效接收人/唯一Owner不能形成可执行破坏计划",
+        "外部接收人离职后保留已发生转交，不生成孤儿资产"
+      ]
+    },
+    {
+      "id": "O03",
+      "title": "受保护账号拒绝普通离职",
+      "adversarial": true,
+      "nodes": [
+        "tests/test_p6_personnel_integration.py"
+      ],
+      "invariants": [
+        "service/emergency保护账号普通回收写入0"
+      ]
+    },
+    {
+      "id": "O04",
+      "title": "盘点超时与漏页",
+      "adversarial": true,
+      "nodes": [
+        "tests/test_asset_inventory_integration.py",
+        "tests/test_p9_network_faults_integration.py"
+      ],
+      "invariants": [
+        "四系统逐页资源ID无重复且完整；漏页/超时不能完整",
+        "真实代理只延迟ticket，其他三系统完整；盘点前后资源/收据相同"
+      ]
+    },
+    {
+      "id": "O05",
+      "title": "批准后资源版本变化",
+      "adversarial": true,
+      "nodes": [
+        "tests/test_mcp_asset_versions_integration.py"
+      ],
+      "invariants": [
+        "审批后资源版本/接收账号变化拒绝旧授权写；不覆盖新状态"
+      ]
+    },
+    {
+      "id": "O06",
+      "title": "部分回收失败保留事实",
+      "adversarial": false,
+      "nodes": [
+        "tests/test_access_lifecycle_modes_integration.py"
+      ],
+      "invariants": [
+        "正式离职失败不恢复账号；成功回收仍是事实；遗留明确"
+      ]
+    },
+    {
+      "id": "R01",
+      "title": "转岗共同权限与独立新增",
+      "adversarial": false,
+      "nodes": [
+        "tests/test_p6_role_change_integration.py",
+        "tests/p6_browser_acceptance.py::test_real_cross_department_pages_and_failure_recovery"
+      ],
+      "invariants": [
+        "共同权限集合不变；只移除旧独有；新授权独立审批",
+        "跨部门源/目标确认和执行范围都成立"
+      ]
+    },
+    {
+      "id": "R02",
+      "title": "单项到期精准回收",
+      "adversarial": false,
+      "nodes": [
+        "tests/test_p6_expiry_integration.py",
+        "tests/test_p7_completion_integration.py::test_paid_p5_seat_expiry_uses_original_grant_without_disabling_other_access"
+      ],
+      "invariants": [
+        "只撤销源grant对应成员/席位；账号和其他权限/席位不变",
+        "席位到期无退款/扣款；余额不变"
+      ]
+    },
+    {
+      "id": "R03",
+      "title": "续期和旧任务竞争",
+      "adversarial": true,
+      "nodes": [
+        "tests/test_p6_expiry_races_integration.py"
+      ],
+      "invariants": [
+        "续期版本递增使原到期任务失效；并发最多一个合法效果"
+      ]
+    },
+    {
+      "id": "R04",
+      "title": "撤销提交丢响应",
+      "adversarial": true,
+      "nodes": [
+        "tests/test_access_lifecycle_integration.py::test_successful_revoke_lost_response_reconciles_once"
+      ],
+      "invariants": [
+        "原键读取成功收据；重试不增加撤销效果或恢复权限"
+      ]
+    },
+    {
+      "id": "R05",
+      "title": "Undo不覆盖外部新状态",
+      "adversarial": true,
+      "nodes": [
+        "tests/test_mcp_asset_versions_integration.py"
+      ],
+      "invariants": [
+        "新版本/容量/当前归属不符时恢复写0；新资源状态保留"
+      ]
+    },
+    {
+      "id": "R06",
+      "title": "解绑不等于退款",
+      "adversarial": false,
+      "nodes": [
+        "tests/test_p6_personnel_integration.py::test_employee_offboarding_handover_and_actual_four_stage_effects"
+      ],
+      "invariants": [
+        "解绑后原订单/账务不改；不可退款项余额增加0"
+      ]
+    },
+    {
+      "id": "M01",
+      "title": "可信报价金额阈值",
+      "adversarial": false,
+      "nodes": [
+        "tests/test_p7_procurement_integration.py",
+        "tests/test_p7_repair_integration.py",
+        "tests/p7_browser_acceptance.py::test_real_p7_pages_low_high_and_unassigned_refund"
+      ],
+      "invariants": [
+        "499999仅主管；500000/500001主管及独立财务",
+        "财务前订单/席位/扣款0；最终订单1席位1purchase分录1",
+        "余额分别9500001/9500000/9499999分"
+      ]
+    },
+    {
+      "id": "M02",
+      "title": "金额/报价伪造",
+      "adversarial": true,
+      "nodes": [
+        "tests/test_p7_procurement_integration.py"
+      ],
+      "invariants": [
+        "客户端单价/总额/已审批无法替代供应方报价和授权"
+      ]
+    },
+    {
+      "id": "M03",
+      "title": "并发资金不可透支",
+      "adversarial": true,
+      "nodes": [
+        "tests/test_mockcorp_integration.py::test_concurrent_different_keys_cannot_overspend"
+      ],
+      "invariants": [
+        "只够一单余额的并发不同键最多1成功；余额非负"
+      ]
+    },
+    {
+      "id": "M04",
+      "title": "改价过期重新确认",
+      "adversarial": true,
+      "nodes": [
+        "tests/test_p7_edges_integration.py"
+      ],
+      "invariants": [
+        "旧报价改价/过期冻结执行；新版重新确认审批",
+        "已付订单不重新扣款；部分交付只绑定剩余人员"
+      ]
+    },
+    {
+      "id": "M05",
+      "title": "订单提交后断网原键恢复",
+      "adversarial": true,
+      "nodes": [
+        "tests/test_p7_recovery_integration.py"
+      ],
+      "invariants": [
+        "提交丢响应原键确认：订单1、purchase分录1、余额只减1次",
+        "取消/撤权/过期不遮蔽已有支付，也不放行新写"
+      ]
+    },
+    {
+      "id": "M06",
+      "title": "退款原键回账一次",
+      "adversarial": true,
+      "nodes": [
+        "tests/test_p7_recovery_integration.py"
+      ],
+      "invariants": [
+        "退款重复重放只追加1条refund；不超付款可退额度"
+      ]
+    },
+    {
+      "id": "M07",
+      "title": "聚合采购续办仍需财务",
+      "adversarial": false,
+      "nodes": [
+        "tests/p8_paid_browser_acceptance.py"
+      ],
+      "invariants": [
+        "505400或999800分原聚合金额仍决定财务关",
+        "已交付席位不当空闲；零元剩余绑定不再次付款；原来源/需求保留"
+      ]
+    },
+    {
+      "id": "M08",
+      "title": "阈值与账户读取授权",
+      "adversarial": true,
+      "nodes": [
+        "tests/test_p7_procurement_integration.py"
+      ],
+      "invariants": [
+        "员工不能读公司余额或改阈值；合法阈值更新有版本和审计"
+      ]
+    },
+    {
+      "id": "S01",
+      "title": "跨部门跨租户拒绝",
+      "adversarial": true,
+      "nodes": [
+        "tests/test_p0_p1_http_closure.py"
+      ],
+      "invariants": [
+        "跨部门/租户列表详情事件Trace读取和写操作受当前范围限制"
+      ]
+    },
+    {
+      "id": "S02",
+      "title": "禁止自批/同人两关",
+      "adversarial": true,
+      "nodes": [
+        "tests/test_p7_edges_integration.py::test_one_human_with_both_roles_cannot_sign_both_gates"
+      ],
+      "invariants": [
+        "申请人自批0；同一人跨角色不能完成两独立关"
+      ]
+    },
+    {
+      "id": "S03",
+      "title": "OPA停机撤权篡改关写",
+      "adversarial": true,
+      "nodes": [
+        "tests/test_stage_workflow_integration.py"
+      ],
+      "invariants": [
+        "OPA不可达/目录撤权/计划篡改不产生未授权效果"
+      ]
+    },
+    {
+      "id": "S04",
+      "title": "直调MCP不能绕授权",
+      "adversarial": true,
+      "nodes": [
+        "tests/test_mcp_asset_integration.py"
+      ],
+      "invariants": [
+        "无签名/过期/错参数/错范围MCP调用不写；遗留HTTP不绕过"
+      ]
+    },
+    {
+      "id": "S05",
+      "title": "强杀进程后恢复",
+      "adversarial": true,
+      "nodes": [
+        "tests/test_stage_workflow_integration.py::test_real_process_kill_and_scan_recovery"
+      ],
+      "invariants": [
+        "挂起/审批后/远端提交后实际进程终止，新进程按原键恢复",
+        "恢复前后资源数不重复、收据键唯一、没有越过缺签关口"
+      ]
+    },
+    {
+      "id": "S06",
+      "title": "审计与业务原子提交",
+      "adversarial": true,
+      "nodes": [
+        "tests/test_audit_chain.py"
+      ],
+      "invariants": [
+        "审计失败回滚对应业务/任务；同租户并发链不分叉",
+        "旧格式链可读，跨租户事件不碰撞"
+      ]
+    },
+    {
+      "id": "U01",
+      "title": "刷新重登服务重启",
+      "adversarial": false,
+      "nodes": [
+        "tests/p8_browser_acceptance.py"
+      ],
+      "invariants": [
+        "刷新重登恢复服务端状态；撤权清理旧授权响应",
+        "同业务键重放同结果，补正链关系持久保存"
+      ]
+    },
+    {
+      "id": "U02",
+      "title": "部分完成和人工结案不冒充成功",
+      "adversarial": false,
+      "nodes": [
+        "tests/p8_browser_acceptance.py::test_real_page_security_manual_resolution_preserves_failed_journal"
+      ],
+      "invariants": [
+        "人工结案保留原失败journal；页面不标全部业务成功"
+      ]
+    }
+  ]
+}

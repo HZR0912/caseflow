@@ -34,5 +34,6 @@ data/*
 .DS_Store
 Thumbs.db
 # Frontend build and local dependencies
+/node_modules/
 apps/web/node_modules/
 apps/web/dist/

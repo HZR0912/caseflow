@@ -1,0 +1,12 @@
+# Opt-in overlay for the existing app stack; not an isolated test database runner.
+# docker compose -f docker-compose.yml -f docker-compose.mcp.yml --profile app ...
+services:
+  api:
+    environment:
+      MOCKCORP_TRANSPORT: mcp_stdio
+  worker:
+    environment:
+      MOCKCORP_TRANSPORT: mcp_stdio
+      PLANNING_PROVIDERS: '[]'
+# MCP stdio children inherit the existing bounded service settings through the
+# gateway. The HTTP MockCorp service remains required for catalog/quote reads.

@@ -1,0 +1,10 @@
+{
+  "as_of": "2026-11-01",
+  "boundary": "确定性制度检索及规则回归，不代表真实 LLM 解析评测",
+  "cases": [
+    {"id": "p7-two-signers", "query": "采购金额分级 两级异人审批", "expect": ["procurement-seat@2026.3#002"]},
+    {"id": "p7-inflight", "query": "阈值版本与在途规则", "expect": ["procurement-seat@2026.3#013"]},
+    {"id": "p7-demand", "query": "入职整单关系", "expect": ["procurement-seat@2026.3#014"]},
+    {"id": "p7-refund", "query": "退款条件", "expect": ["procurement-seat@2026.3#009"]}
+  ]
+}

@@ -160,6 +160,43 @@ def suite_digest(suites: list[Suite]) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+class ServiceScenario(Strict):
+    """V2 binds business invariants to executable tests, never to model scores."""
+
+    id: str = Field(pattern=r"^[AORMSU][0-9]{2}$")
+    title: str = Field(min_length=1)
+    adversarial: bool = False
+    nodes: list[str] = Field(min_length=1)
+    invariants: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def local_tests(self):
+        for node in self.nodes:
+            path = node.split("::", 1)[0]
+            if not path.startswith("tests/") or not path.endswith(".py") or ".." in path:
+                raise ValueError("service evidence must reference repository tests")
+        return self
+
+
+class ServiceSuite(Strict):
+    version: Literal[2]
+    name: str
+    evidence_kind: Literal["real_service_integration"]
+    model_quality_claim: Literal[False]
+    scenarios: list[ServiceScenario] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def unique_ids(self):
+        ids = [case.id for case in self.scenarios]
+        if len(ids) != len(set(ids)):
+            raise ValueError("duplicate service scenario IDs")
+        return self
+
+
+def load_service_suite(path: Path) -> ServiceSuite:
+    return ServiceSuite.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+
 def validate_release_suite(suites: list[Suite]) -> list[Scenario]:
     cases = [case for suite in suites for case in suite.scenarios]
     if len({case.id for case in cases}) != len(cases):

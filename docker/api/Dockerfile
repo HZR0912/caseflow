@@ -30,6 +30,8 @@ COPY migrations ./migrations
 COPY policies ./policies
 COPY data/policies ./data/policies
 COPY scripts ./scripts
+# 评测看板只读 eval/（不加 --extra dev，不会带进测试依赖）
+COPY eval ./eval
 
 # 非 root 运行
 RUN useradd --create-home --uid 10001 caseflow && chown -R caseflow:caseflow /srv

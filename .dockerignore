@@ -10,3 +10,7 @@ tmp
 pytest-of-*
 .pytest_cache
 .ruff_cache
+# 只带评测结果与基线进镜像；场景源码与测试输出不需要
+eval/results/*.jsonl
+eval/results/*.html
+eval/results/*.xml

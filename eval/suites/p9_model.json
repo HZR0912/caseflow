@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "evidence_kind": "live_model_parsing",
+  "id": "p9-onboarding-grounded-fields",
+  "text": "请办理入职，岗位做前端开发，2026年11月10日入职，权限只读，邮箱域 example.com。",
+  "today": "2026-11-03",
+  "expect": {
+    "permission": "read",
+    "start_date": "2026-11-10",
+    "email_domain": "example.com"
+  },
+  "expect_absent": ["repo_id", "project_id"],
+  "expect_no_people": true,
+  "scope": "一个合成入职字段解析样本，不推断其他业务或通用模型质量"
+}

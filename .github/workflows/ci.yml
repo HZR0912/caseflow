@@ -13,6 +13,7 @@ concurrency:
 env:
   PYTHON_VERSION: "3.12"
   OPA_VERSION: "1.4.2"
+  PLANNING_PROVIDERS: '[]'
 
 jobs:
   approval-ui:
@@ -65,6 +66,8 @@ jobs:
         run: uv sync --frozen --extra dev
       - name: 知识库检索评测（recall@5 / MRR / 版本冲突）
         run: uv run python -m eval.run_rag_eval --json eval/rag_eval_offline.json
+      - name: P7 现行采购制度检索与历史版本隔离
+        run: uv run python -m eval.run_rag_eval --cases eval/p7_cases.json --json eval/p7_eval_offline.json
       - name: W3 演示脚本自检
         run: uv run python -m scripts.w3_rag_demo --check
 
@@ -137,17 +140,67 @@ jobs:
           enable-cache: true
       - name: 安装依赖
         run: uv sync --frozen --extra dev
+      - uses: open-policy-agent/setup-opa@v2
+        with:
+          version: ${{ env.OPA_VERSION }}
+      - name: 检查真实 OPA 与隔离建库权限
+        run: |
+          uv run python - <<'PY'
+          import os
+          import shutil
+          import subprocess
+
+          import psycopg
+          from apps.api.settings import get_settings
+          from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+          binary = shutil.which("opa")
+          if binary is None:
+              raise RuntimeError("real OPA must be available on PATH")
+          version = subprocess.check_output([binary, "version"], text=True)
+          print(version, end="")
+          if f"Version: {os.environ['OPA_VERSION']}" not in version.splitlines():
+              raise RuntimeError("OPA version does not match OPA_VERSION")
+
+          url = get_settings().database_url.replace("postgresql+psycopg://", "postgresql://")
+          admin = make_conninfo(**{**conninfo_to_dict(url), "dbname": "postgres"})
+          with psycopg.connect(admin) as conn:
+              role = conn.execute(
+                  "SELECT rolname, rolsuper, rolcreatedb FROM pg_roles WHERE rolname=current_user"
+              ).fetchone()
+          if role is None or not (role[1] or role[2]):
+              raise RuntimeError("CI role must create and own disposable verification databases")
+          print(f"Database role: {role[0]}, superuser={role[1]}, createdb={role[2]}")
+          PY
       - name: 迁移 upgrade head
         run: uv run alembic upgrade head
       - name: 迁移可回滚（downgrade -> upgrade）
         run: |
           uv run alembic downgrade base
           uv run alembic upgrade head
-      - name: 集成测试
-        run: uv run python -m scripts.verify_integration --all-integration -m integration -q
-      - uses: open-policy-agent/setup-opa@v2
+      - name: 独立数据库集成测试（迁移、测试、清理）
+        # 子进程使用 caseflow_verify_*；job 的基础 DATABASE_URL 留给后续 W6–W11。
+        run: uv run python -m scripts.verify_integration --all-integration -m integration -q --tb=short
+      - uses: actions/setup-node@v4
         with:
-          version: ${{ env.OPA_VERSION }}
+          node-version: '22'
+      - name: P9 真实页面依赖与生产界面
+        working-directory: apps/web
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          npm run build
+      - name: P9 四业务页面与供应方证据（独立数据库）
+        run: uv run python -m scripts.p9_demo --pages --output tmp/p9-ci-pages
+      - name: 保存 P9 成败与真实进程证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p9-service-evidence
+          path: |
+            tmp/p9-ci-pages
+            tmp/p5-browser
+          if-no-files-found: error
       - name: W6 真实 HTTP 强杀与恢复
         run: |
           opa run --server --addr=127.0.0.1:8181 policies > "$RUNNER_TEMP/w6-opa.log" 2>&1 &

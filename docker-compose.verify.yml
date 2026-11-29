@@ -1,0 +1,28 @@
+# Standalone dependencies only. Never merge this with the business Compose file.
+# Applications are started by scripts.p9_demo inside its random verification DB.
+name: caseflow-p9-verification
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: caseflow_verify
+      POSTGRES_PASSWORD: isolated_verify_only
+      POSTGRES_DB: postgres
+    ports:
+      - "127.0.0.1:${VERIFY_PG_PORT:-15432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U caseflow_verify -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:${VERIFY_REDIS_PORT:-16379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+# No named business volumes, migrations or worker here. On this workstation the
+# existing P8 isolated dependencies own these ports; reuse them instead of up.

@@ -33,8 +33,8 @@ CASES = ROOT / "eval" / "rag_cases.json"
 POLICIES = ROOT / "data" / "policies"
 
 
-def load_cases() -> tuple[date, list[dict]]:
-    payload = json.loads(CASES.read_text(encoding="utf-8"))
+def load_cases(path: Path | None = None) -> tuple[date, list[dict]]:
+    payload = json.loads((path or CASES).read_text(encoding="utf-8"))
     return date.fromisoformat(payload["as_of"]), payload["cases"]
 
 
@@ -118,10 +118,11 @@ def main() -> int:
         help="把哈希向量也接进融合（只验证管线，数字无语义含义）",
     )
     parser.add_argument("--top-k", type=int, default=5)
+    parser.add_argument("--cases", type=Path, default=None, help="指定有日期的评测用例集")
     parser.add_argument("--json", default=None, help="把结果写到该路径")
     args = parser.parse_args()
 
-    as_of, cases = load_cases()
+    as_of, cases = load_cases(args.cases)
     chunks, _ = load_corpus(POLICIES)
 
     if args.database_url:

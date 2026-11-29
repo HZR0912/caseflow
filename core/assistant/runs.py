@@ -353,9 +353,11 @@ class Runs:
             check_text(history)
             if user.get("business_clarification"):
                 raise ApprovalError(409, "assistant_business_change_requires_new_conversation")
-            if view["business_type"] == "procurement" and view.get("requirement_state", {}).get(
-                "ask"
-            ):
+            requirement = view.get("requirement_state", {})
+            structured_procurement = view["business_type"] == "procurement" and bool(
+                requirement.get("intent")
+            )
+            if view["business_type"] == "procurement" and requirement.get("ask"):
                 raise ApprovalError(409, "assistant_procurement_clarification_required")
             reason = self.model.readiness()
             if not reason:
@@ -373,6 +375,8 @@ class Runs:
                                 "date": datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat(),
                             },
                         }
+                        if structured_procurement:
+                            context["procurement_quote_enabled"] = False
                         if history:
                             context["history"] = history
                         if view["business_type"] in {"procurement", "onboarding"}:

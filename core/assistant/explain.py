@@ -129,7 +129,7 @@ REASON_KINDS = {
     "assistant_procurement_preview_unavailable": "unavailable",
     "assistant_procurement_purpose_pending": "goal_unclear",
     "assistant_procurement_quantity_unresolved": "goal_unclear",
-    "assistant_procurement_quote_requires_structured_draft": "goal_unclear",
+    "assistant_procurement_quote_requires_structured_draft": "procurement_quote_requires_draft",
     "assistant_procurement_single_unassigned_unsupported": "person_selection",
     "assistant_procurement_workspace_constraints_changed": "evidence_changed",
     "assistant_procurement_workspace_not_editable": "blocked",
@@ -186,6 +186,11 @@ TEMPLATES = {
         "数量或用途尚未明确。",
         "没看懂数量或用途，请用数字说明要几席，并补充用途。",
         "请补充后再发送查证。",
+    ),
+    "procurement_quote_requires_draft": (
+        "本轮未获取正式报价。",
+        "正式报价需通过采购草稿触发。",
+        "请确认右侧采购草稿后生成办理单，以获取正式报价。",
     ),
     "quantity_limit": (
         "需求数量超过单次上限。",

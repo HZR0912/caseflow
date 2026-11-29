@@ -60,6 +60,13 @@ class ConfiguredModel:
     def envelope(self, context):
         schema = Decision.model_json_schema()
         business = context.get("business")
+        structured_procurement = (
+            business == "procurement" and context.get("procurement_quote_enabled") is False
+        )
+        if structured_procurement:
+            query = schema["properties"]["queries"]["items"]
+            quote_ref = query["discriminator"]["mapping"].pop("quote")
+            query["oneOf"].remove({"$ref": quote_ref})
         if business in {"procurement", "onboarding"}:
             # Show only fields applicable to this business; the original strict
             # Decision and source/authorization checks still validate the reply.
@@ -203,17 +210,38 @@ class ConfiguredModel:
                 "不得输出思维链、SQL、URL、代码或执行DAG。"
                 + json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
             )
-        if context.get("business") == "procurement":
+        if business == "procurement":
             system += (
                 "采购目录是子串匹配，不是语义搜索；空query返回当前可见目录。"
                 "用户用业务描述商品时先列目录，从观察选择匹配商品，不反复猜商品ID。"
-                "每轮最多三次模型调用，可按需批量查目录与人员，再根据商品观察查询许可或报价。"
+            )
+            if structured_procurement:
+                system += (
+                    "每轮最多三次模型调用，先批量查catalog和people，再根据商品观察查licenses。"
+                    "禁止调用quote。查证完成后，许可查询完整且为空时直接输出request_quote候选；"
+                    "有可复用许可时输出reuse_license，缺口留给采购草稿处理。"
+                    "候选lines携带已核实的item、people和licenses引用；"
+                    "无可用许可时licenses为空，不填quote或quoted_total_cents。"
+                    "正式报价由用户确认右侧采购草稿后触发。"
+                )
+            else:
+                system += (
+                    "每轮最多三次模型调用，可按需批量查目录与人员，再根据商品观察查询许可或报价。"
+                )
+            system += (
                 "采购候选同时给出procurement_goal，数量及用途逐字摘自用户原文。"
                 "用户原文不等于已保存facts；未保存的数量用途只放procurement_goal，"
-                "不输出source=user的facts。已有有效报价时可提出prepare_procurement。"
-                "candidate.evidence只取schema列出的真实组或条目ref；空查询没有子条目。"
-                "目录后将所需licenses与quote查询同批发出；用户要求重报价时按新数量查quote。"
-                "只要求建议时无需quote，许可为空即request_quote，存在即reuse_license。"
+                "不输出source=user的facts。"
+            )
+            if not structured_procurement:
+                system += "已有有效报价时可提出prepare_procurement。"
+            system += "candidate.evidence只取schema列出的真实组或条目ref；空查询没有子条目。"
+            if not structured_procurement:
+                system += (
+                    "目录后将所需licenses与quote查询同批发出；用户要求重报价时按新数量查quote。"
+                    "只要求建议时无需quote，许可为空即request_quote，存在即reuse_license。"
+                )
+            system += (
                 "许可覆盖全部数量时，reuse_license不带quote和quoted_total_cents，"
                 "evidence也不引用新购报价；不得把许可复用和全量新购报价混成同一行。"
                 "如“一席…用于研发构建”可逐字抽取quantity_text=一席、purpose_text=研发构建。"

@@ -131,6 +131,7 @@ it('正式方案和草稿互斥，切换及收起保留输入并恢复聊天焦�
   expect(page.get<HTMLInputElement>(`${pane} input`).element.value).toBe('unsaved-person');
   await button(pane, '收起').trigger('click');
   await flushPromises();
+  expect(document.activeElement).toBe(entry.element);
   expect(api.mock.calls.some(([, init]) => init?.method)).toBe(false);
 });
 
@@ -147,6 +148,7 @@ it('采购收起后重新读取仍会展开查证失败的草稿', async () => {
   const run = { status: 'waiting', reason: 'model_or_tool_unavailable' };
   await reload({ run });
   expect(page.get(pane).text()).toContain('采购草稿');
+  expect(page.text()).toContain('可以换个说法再发一次，或者直接用右侧草稿填写');
   await button(pane, '收起').trigger('click');
   expect(page.find(pane).exists()).toBe(false);
   await reload({ run });

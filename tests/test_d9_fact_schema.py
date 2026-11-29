@@ -13,15 +13,41 @@ from jsonschema import Draft202012Validator
 from tests.test_d3_evidence_links import observations
 
 
-def model_schema(context):
+def model_prompt(context):
     model = ConfiguredModel(
         SimpleNamespace(planning_providers=[SimpleNamespace(name="none", model="none")])
     )
     body, _ = model.envelope(context)
-    text = body["messages"][0]["content"]
+    return body["messages"][0]["content"]
+
+
+def model_schema(context):
+    text = model_prompt(context)
     schema, _ = json.JSONDecoder().raw_decode(text[text.index("{") :])
     Draft202012Validator.check_schema(schema)
     return schema
+
+
+@pytest.mark.parametrize("structured", [True, False])
+def test_procurement_quote_tool_matches_draft_mode(structured):
+    context = {"business": "procurement", "limits": {"remaining_model_calls": 2}}
+    if structured:
+        context["procurement_quote_enabled"] = False
+    schema = model_schema(context)
+    items = schema["properties"]["queries"]["items"]
+    validator = Draft202012Validator(schema)
+    quote = {"intent": "procurement", "queries": [{"tool": "quote", "ref": "e1.0", "quantity": 2}]}
+    assert validator.is_valid(quote) is not structured
+    assert ("Quote" in schema["$defs"]) is not structured
+    assert ("quote" in items["discriminator"]["mapping"]) is not structured
+    assert validator.is_valid(
+        {"intent": "procurement", "queries": [{"tool": "licenses", "ref": "e1.0"}]}
+    )
+    prompt = model_prompt(context)
+    assert ("目录后将所需licenses与quote查询同批发出" in prompt) is not structured
+    if structured:
+        assert "禁止调用quote" in prompt
+        assert "正式报价由用户确认右侧采购草稿后触发" in prompt
 
 
 def visible(context):

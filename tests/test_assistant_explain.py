@@ -75,6 +75,16 @@ FULL = {
 }
 
 
+def test_quote_requires_confirmation_of_procurement_draft():
+    result = explain(
+        reason="assistant_procurement_quote_requires_structured_draft", status="waiting"
+    )
+    assert result["kind"] == "procurement_quote_requires_draft"
+    assert "正式报价" in result["headline"]
+    assert "确认右侧采购草稿" in result["next"]
+    assert "没看懂数量或用途" not in json.dumps(result, ensure_ascii=False)
+
+
 @pytest.mark.parametrize(
     "kind,kwargs",
     [

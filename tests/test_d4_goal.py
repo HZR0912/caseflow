@@ -9,7 +9,7 @@ def goal(**fields):
     return SimpleNamespace(
         quantity_text="两位",
         purpose_text="设计工具",
-        people=[],
+        people=fields.pop("people", []),
         items=fields.pop("items", ["e1.0"]),
         **fields,
     )
@@ -29,6 +29,27 @@ def test_literal_goal_uses_only_authorized_handles():
         "assignee_ids": [],
         "requires_user_selection": True,
     }
+
+
+@pytest.mark.parametrize(
+    "mention,complete,expected",
+    [
+        ("hr和emp", True, ["emp"]),
+        ("back_emp", True, []),
+        ("emp-back", True, []),
+        ("emp", False, []),
+    ],
+)
+def test_procurement_assignee_ids_match_whole_tokens_after_resolution(mention, complete, expected):
+    person = {"kind": "person", "data": {"person_id": "emp", "display_name": "同事甲"}}
+    result = project_goal(
+        goal(people=["e2.0"]),
+        "procurement",
+        {"content": f"为两位同事准备设计工具，使用人是：{mention}"},
+        {"e1.0": {"kind": "item", "data": {"item_id": "design-seat"}}, "e2.0": person},
+        {"e2.0": {"complete": complete, "items": [person]}},
+    )
+    assert result["assignee_ids"] == expected
 
 
 @pytest.mark.parametrize(

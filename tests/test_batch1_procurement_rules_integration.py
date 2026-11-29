@@ -60,6 +60,101 @@ async def turn(c, sid, version, content, who="emp", facts=None):
     )
 
 
+@pytest.mark.parametrize("attempt_quote", [False, True], ids=["draft", "server-guard"])
+async def test_named_assignees_reach_structured_draft(procurement, monkeypatch, attempt_quote):
+    from core.assistant.queries import ReadTools
+    from core.errors import ApprovalError
+    from jsonschema import Draft202012Validator
+
+    from tests.test_d3_assistant_integration import ScriptedModel, install
+    from tests.test_d9_fact_schema import model_schema
+
+    c = procurement
+    who = "lead"
+    sid = await conversation(c, who)
+    first = "帮我采购 2 席 ci-seat，用于研发构建"
+    second = "使用人是：hr和emp"
+    ok(await turn(c, sid, 0, first, who))
+    key = str(uuid4())
+    saved = ok(
+        await post(
+            c,
+            f"/{sid}/turns",
+            {"turn_key": key, "expected_version": 1, "content": second},
+            who,
+        )
+    )
+    assert saved["requirement_state"]["intent"] == "start"
+    before = c["store"].snapshot(c["tenant"])
+    quote_errors = []
+    call = ReadTools.call
+
+    async def capture_quote_error(tools, query, observations):
+        try:
+            return await call(tools, query, observations)
+        except ApprovalError as exc:
+            if query.tool == "quote":
+                quote_errors.append(exc.status)
+            raise
+
+    monkeypatch.setattr(ReadTools, "call", capture_quote_error)
+
+    def script(context):
+        assert context["procurement_quote_enabled"] is False
+        assert context["user"]["content"] == second and context["history"] == [first]
+        observations = context["observations"]
+        decision = {"intent": "procurement"}
+        if not observations:
+            decision["queries"] = [
+                {"tool": "catalog", "query": "ci-seat"},
+                {"tool": "people", "query": "hr"},
+                {"tool": "people", "query": "emp"},
+            ]
+        else:
+            catalog, hr, emp = observations[:3]
+            item = catalog["items"][0]["ref"]
+            people = [hr["items"][0]["ref"], emp["items"][0]["ref"]]
+            if len(observations) == 3:
+                if attempt_quote:
+                    return {**decision, "queries": [{"tool": "quote", "ref": item, "quantity": 2}]}
+                decision["queries"] = [{"tool": "licenses", "ref": item}]
+            else:
+                licenses = observations[3]
+                assert licenses["complete"] and not licenses["items"]
+                decision["candidate"] = {
+                    "action": "request_quote",
+                    "evidence": [item, *people, licenses["ref"]],
+                    "lines": [{"item": item, "people": people, "licenses": [], "quantity": 2}],
+                }
+                decision["procurement_goal"] = {
+                    "items": [item],
+                    "people": people,
+                    "quantity_text": "2 席",
+                    "purpose_text": "研发构建",
+                }
+        Draft202012Validator(model_schema(context)).validate(decision)
+        return decision
+
+    install(c, ScriptedModel(script))
+    result = ok(
+        await post(c, f"/{sid}/runs", {"turn_key": key, "expected_version": saved["version"]}, who)
+    )
+    if attempt_quote:
+        assert quote_errors == [409]
+        assert result["status"] == "waiting"
+        assert result["result"]["reason"] == "assistant_procurement_quote_requires_structured_draft"
+        assert result["result"]["explanation"]["kind"] == "procurement_quote_requires_draft"
+    else:
+        assert result["status"] == "completed", result
+        assert result["usage"]["tool_calls"] == 4
+        decision = result["result"]["decision"]
+        assert decision["candidate"]["action"] == "request_quote"
+        draft = decision["procurement_draft"]
+        assert draft["item_ids"] == ["ci-seat"] and draft["quantity"] == 2
+        assert sorted(draft["assignee_ids"]) == ["emp", "hr"]
+    assert c["store"].snapshot(c["tenant"]) == before
+
+
 async def test_ambiguous_update_disables_old_draft_until_explicit_quantity(procurement):
     c = procurement
     sid = await conversation(c)

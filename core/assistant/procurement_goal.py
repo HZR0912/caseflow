@@ -271,9 +271,11 @@ def project_goal(goal, business, user, sources, parents=None, history=()):
         ]
         if not person_resolved(person, (parents or {}).get(ref), user):
             continue
-        if user.get("facts", {}).get("selected_person_id") != person["data"]["person_id"] and (
-            not name or name not in text or len(homonyms) != 1
+        pid = person["data"]["person_id"]
+        if (
+            user.get("facts", {}).get("selected_person_id") == pid
+            or (name and name in text and len(homonyms) == 1)
+            or re.search(rf"(?<![A-Za-z0-9_-]){re.escape(pid)}(?![A-Za-z0-9_-])", text)
         ):
-            continue
-        result["assignee_ids"].append(person["data"]["person_id"])
+            result["assignee_ids"].append(pid)
     return result

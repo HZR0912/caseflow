@@ -724,7 +724,7 @@ onBeforeUnmount(() => {
         }}；未绑定席位将等待逐人入职交付，不表示已完成入职。
       </p>
       <p v-if="generated" class="suggest-note">
-        办理单已生成，请在办理单里核对并确认。需要调整时展开下面的表单重新生成。
+        办理单已生成，请在办理单里核对并确认。需要调整时{{ sidepane ? '打开右侧草稿' : '展开下面的表单' }}重新生成。
       </p>
       <p v-if="savedNotice" role="status">{{ savedNotice }}</p>
       <p v-if="ordinary && requirement.quantity_pending" class="suggest-note">席位数量待明确，原数量不能用于生成方案。</p>
@@ -773,7 +773,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <p v-else-if="hasSuggestion && !localAsk" class="suggest-note need">
-        {{ sourceLabels[source] }}还差{{ missing.join("、") }}，请在下面的表单里补齐。
+        {{ sourceLabels[source] }}还差{{ missing.join("、") }}，请在{{ sidepane ? '右侧草稿' : '下面的表单' }}里补齐。
       </p>
       <p
         v-else-if="
@@ -784,7 +784,7 @@ onBeforeUnmount(() => {
         发送需求并查证后，这里会给出采购建议。
       </p>
       <p v-if="runFailed" class="suggest-note">
-        这一轮没有得到可用建议。可以换个说法再发一次，或者直接用下面的表单填写。
+        这一轮没有得到可用建议。可以换个说法再发一次，或者直接用{{ sidepane ? '右侧草稿' : '下面的表单' }}填写。
       </p>
       <Teleport v-if="!sidepane || draftTarget" :to="draftTarget || undefined" :disabled="!sidepane">
       <component

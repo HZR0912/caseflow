@@ -132,6 +132,11 @@ def test_mentions_of_responsibility_or_rights_are_not_admin_grants(text):
         ("11月15日", date(2026, 11, 15)),
         ("6月底", date(2027, 6, 30)),
         ("月底", date(2026, 10, 31)),
+        ("年底", date(2026, 12, 31)),
+        ("今年底", date(2026, 12, 31)),
+        ("明年底", date(2027, 12, 31)),
+        ("2028年底", date(2028, 12, 31)),
+        ("2026-11-30", date(2026, 11, 30)),
     ],
 )
 def test_parse_date(text, expected):
@@ -140,6 +145,7 @@ def test_parse_date(text, expected):
 
 def test_parse_date_returns_none_instead_of_guessing():
     assert parse_date("尽快处理", today=TODAY) is None
+    assert parse_date("2026-02-30", today=TODAY) is None
 
 
 def test_multiple_dates_are_assigned_to_start_and_end():

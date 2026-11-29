@@ -11,6 +11,8 @@ from apps.api.main import app
 from apps.api.settings import get_settings
 from fastapi.testclient import TestClient
 
+pytestmark = pytest.mark.usefixtures("unit_identity_directory")
+
 TOKEN = "guardrails-test-token"
 TODAY = date(2026, 10, 24).isoformat()
 

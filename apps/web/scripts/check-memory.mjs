@@ -13,7 +13,8 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(process.env.W9_BROWSER_URL + "/approvals");
   await page.locator("#credential").fill(process.env.W9_BROWSER_TOKEN);
-  await page.getByRole("button", { name: "连接 / 切换身份" }).click();
+  await page.getByRole("button", { name: "进入工作台" }).click();
+  await page.getByRole("button", { name: "个人设置", exact: true }).click();
   await page.getByRole("heading", { name: "记忆与组织" }).waitFor();
   await page
     .getByText("个人长期记忆 · 明确保存与遗忘", { exact: true })
@@ -46,17 +47,25 @@ try {
     "建议导师 reviewer",
   );
   await page
+    .getByRole("navigation", { name: "主导航" })
+    .getByRole("button", { name: "首页", exact: true })
+    .click();
+  await page
+    .getByRole("textbox", { name: "搜索申请" })
+    .fill(process.env.W9_BROWSER_REQUEST.slice(0, 8));
+  await page
     .locator(".request-item")
     .filter({ hasText: process.env.W9_BROWSER_REQUEST.slice(0, 8) })
     .click();
   await expect(page.locator("article .eyebrow")).toContainText(
     process.env.W9_BROWSER_REQUEST.slice(0, 8),
   );
+  await page.getByText("查看操作明细、预演与制度依据", { exact: true }).click();
   await page
     .getByText("本次使用的记忆来源（提交时冻结）", { exact: true })
     .click();
   await expect(page.locator(".memory-provenance")).toContainText(
-    "permission ← 长期偏好",
+    "permission ← 个人偏好",
   );
   await expect(page.locator(".memory-provenance")).toContainText("组织版本 1");
   await page.screenshot({

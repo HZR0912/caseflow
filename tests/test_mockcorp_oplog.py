@@ -8,11 +8,13 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from tests.test_mockcorp import OTHER_TOKEN, write
+from tests.conftest import AUDITOR_HEADERS, AUDITOR_TOKEN
+from tests.test_mockcorp import write
 
 
 def oplog(client, **params):
-    response = client.get("/v1/oplog", params=params)
+    # oplog 是供给方审计流水，只有安全管理员/管理员可以读全量。
+    response = client.get("/v1/oplog", params=params, headers=AUDITOR_HEADERS)
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -28,7 +30,8 @@ def test_committed_write_is_logged_with_result_id(context):
     assert entry["outcome"] == "committed"
     assert entry["status_code"] == 201
     assert entry["result_id"] == created["id"]
-    assert entry["actor"] == "operator"
+    # 写操作由受限服务身份发起；个人身份只作为申请/审批的审计来源，不再是供应方 actor。
+    assert entry["actor"] == "svc:mockcorp"
     assert entry["dry_run"] is False
     assert entry["replayed"] is False
     assert entry["idempotency_key"] == "log-commit"
@@ -111,7 +114,7 @@ def test_oplog_is_tenant_scoped(context):
     client, _, _ = context
     write(client, "/v1/code/repos", {"name": "only-acme"})
 
-    other = client.get("/v1/oplog", headers={"Authorization": f"Bearer {OTHER_TOKEN}"})
+    other = client.get("/v1/oplog", headers={"Authorization": f"Bearer {AUDITOR_TOKEN}-other"})
     assert other.json()["items"] == []
     assert len(oplog(client)["items"]) >= 1
 
@@ -126,7 +129,7 @@ def test_oplog_does_not_leak_password(context, seeded):
         key="password-log",
         expected=200,
     )
-    assert password not in client.get("/v1/oplog").text
+    assert password not in client.get("/v1/oplog", headers=AUDITOR_HEADERS).text
 
 
 def test_oplog_records_actor_from_credential_not_request(context):
@@ -134,4 +137,4 @@ def test_oplog_records_actor_from_credential_not_request(context):
     client, _, _ = context
     write(client, "/v1/code/repos", {"name": "actor-check"})
     entry = oplog(client)["items"][-1]
-    assert entry["actor"] == "operator"
+    assert entry["actor"] == "svc:mockcorp"

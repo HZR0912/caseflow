@@ -1,0 +1,23 @@
+{
+  "business_changes": [
+    {
+      "step_id": "p1_invite",
+      "basis": "preview",
+      "status": "pending_resource_review",
+      "field": "permission",
+      "label": "权限",
+      "before": "不存在",
+      "after": "读写"
+    },
+    {
+      "step_id": "p1_invite",
+      "basis": "receipt",
+      "status": "succeeded",
+      "field": "permission",
+      "label": "权限",
+      "before": "不存在",
+      "after": "读写"
+    }
+  ],
+  "source": "tmp/p5-browser/p8-partial-onboarding-correction-e5055b4ba0/verification.json"
+}

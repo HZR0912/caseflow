@@ -11,10 +11,61 @@ from core.tools.compensation import compensation_key
 from core.tools.reconciliation import HttpEvidenceGateway, ReconciliationService
 
 
+@pytest.mark.parametrize("status", ["blocked", "cancelled", "expired", "rejected"])
+def test_stopped_stages_require_evidence_only_when_execution_was_attempted(status):
+    from copy import deepcopy
+
+    from core.tools.reconciliation import needs_reconciliation
+
+    empty = {"status": status, "steps": [{"status": "not_started", "attempts": 0}]}
+    assert not needs_reconciliation(empty)
+    with pytest.raises(ApprovalError, match="reconciliation_not_required"):
+        ReconciliationService.require_exception(empty)
+    attempted = {
+        "status": status,
+        "steps": [
+            {"status": "succeeded", "key": "original-user-key", "attempts": 1},
+            {"status": "compensation_required", "key": "original-mail-key", "attempts": 1},
+        ],
+    }
+    original = deepcopy(attempted)
+    assert needs_reconciliation(attempted)
+    ReconciliationService.require_exception(attempted)
+    assert attempted == original
+
+
 def target():
     return EvidenceTarget(
         step_id="order", operation="money.create_order", key="source-key", fingerprint="f" * 64
     )
+
+
+@pytest.mark.parametrize("proof", [None, {}, {"amount_cents": -499}])
+def test_append_only_ledger_requires_matching_receipt_key_and_complete_entry(proof):
+    item = target()
+    entry = dict(
+        entry_type="purchase",
+        operation="money.create_order",
+        order_id="o1",
+        amount_cents=-500,
+        balance_after_cents=99500,
+    )
+    source = {
+        "fingerprint": item.fingerprint,
+        "status": 201,
+        "body": {
+            "operation": item.operation,
+            "dry_run": False,
+            "diff": [{"collection": "ledger", "entry": entry}],
+        },
+    }
+    bad = receipt_evidence({}, {item.key: source}, item, ledger={item.key: proof})
+    assert bad["forward"] == "invalid" and bad["state"] == "unconfirmed"
+    matching = receipt_evidence(
+        {"balance_cents": 123}, {item.key: source}, item, ledger={item.key: entry}
+    )
+    assert matching["forward"] == "committed" and matching["state"] == "retained"
+    assert "99500" not in json.dumps(matching)
 
 
 def test_matching_undo_receipt_proves_refund_without_exposing_source_pii():

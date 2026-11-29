@@ -108,13 +108,28 @@ async def test_active_workspace_submit_recovers_one_original_approval(procuremen
     ref = result["request_ref"]
     winner = next(i for i, response in enumerate(responses) if response.status_code == 200)
     winning_key, winning_body = keys[winner], bodies[winner]
-    assert ok(await api.post(lookup, json=winning_body, headers={
-        **owner, "Idempotency-Key": winning_key,
-    })) == result
+    assert (
+        ok(
+            await api.post(
+                lookup,
+                json=winning_body,
+                headers={
+                    **owner,
+                    "Idempotency-Key": winning_key,
+                },
+            )
+        )
+        == result
+    )
     for bad_key in (keys[1 - winner], winning_key):
-        conflict = await api.post(lookup, json=bodies[1 - winner], headers={
-            **owner, "Idempotency-Key": bad_key,
-        })
+        conflict = await api.post(
+            lookup,
+            json=bodies[1 - winner],
+            headers={
+                **owner,
+                "Idempotency-Key": bad_key,
+            },
+        )
         assert conflict.status_code == 409
         assert "request_ref" not in conflict.json()
     assert (

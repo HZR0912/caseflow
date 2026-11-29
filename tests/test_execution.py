@@ -44,6 +44,12 @@ def user_plan():
         (409, "seat_limit", "compensation_required"),
         (409, "duplicate_name", "compensation_required"),
         (409, "insufficient_funds", "compensation_required"),
+        (409, "mailboxes_already_exists", "compensation_required"),
+        (409, "users_already_exists", "compensation_required"),
+        (409, "active_mailbox_required", "compensation_required"),
+        (409, "code_seat_limit", "compensation_required"),
+        (409, "members_already_exists", "compensation_required"),
+        (409, "user_disabled", "compensation_required"),
         (207, "", "human_required"),
         (302, "", "human_required"),
     ],
@@ -51,6 +57,24 @@ def user_plan():
 def test_failure_classes(status, code, expected):
     response = httpx.Response(status, json={"error": {"code": code, "retryable": True}})
     assert classify(response, "identity.create_user").status == expected
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "mailboxes_already_exists",
+        "users_already_exists",
+        "active_mailbox_required",
+        "code_seat_limit",
+        "members_already_exists",
+        "user_disabled",
+    ],
+)
+def test_mockcorp_business_error_preserves_code(code):
+    response = httpx.Response(409, json={"error": {"code": code, "retryable": False}})
+    result = classify(response, "identity.create_mailbox")
+    assert result.status == "compensation_required"
+    assert result.code == code
 
 
 @pytest.mark.parametrize(

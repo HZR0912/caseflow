@@ -53,9 +53,9 @@ class ApprovalPolicy:
     denied = False
 
     async def authorize(self, query):
-        return PolicyDecision(
-            allow=not self.denied and query.subject.role == "admin", reason="test"
-        )
+        role = query.subject.role
+        allowed_role = role == "admin" or role == "system_executor"
+        return PolicyDecision(allow=not self.denied and allowed_role, reason="test")
 
 
 @pytest_asyncio.fixture
@@ -104,6 +104,21 @@ def choice(row, decision="approve", **extra):
 async def create(env):
     service, owner, _, request, prepare, _ = env
     return await service.create(request, owner, str(uuid4()), prepare)
+
+
+async def test_list_includes_business_summary_without_copying_roster(approval_env):
+    service, owner, *_ = approval_env
+    created = await create(approval_env)
+    listed = (await service.list(owner))[0]
+    facts = created["snapshot"]["facts"]
+    assert listed["summary"] == {
+        "role": facts.get("role"),
+        "employee_count": len(facts["employees"]),
+        "repo_id": facts.get("repo_id"),
+        "project_id": facts.get("project_id"),
+    }
+    assert "snapshot" not in listed
+    assert "employees" not in listed["summary"]
 
 
 @pytest.mark.parametrize("decision,status", [("approve", "approved_ready"), ("reject", "rejected")])

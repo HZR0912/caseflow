@@ -309,11 +309,15 @@ async def test_t12_followups_with_linked_parent_and_child(live):
     code, report = await run_browser(live, "t12-linked", session=sid, ids=[parent, child])
     after, current, state, journal, new_links = await read_effects(live)
     evidence = {
-        "scenario": "t12-linked", "result": report["result"], "browser_exit_code": code,
-        "request_ids": links, "requests_unchanged": after == before and new_links == links,
+        "scenario": "t12-linked",
+        "result": report["result"],
+        "browser_exit_code": code,
+        "request_ids": links,
+        "requests_unchanged": after == before and new_links == links,
         "conversations_delta": current["conversations"] - counts["conversations"],
         "receipts_delta": current["receipts"] - counts["receipts"],
-        "supplier_unchanged": state == supplier, "ledger_unchanged": journal == ledger,
+        "supplier_unchanged": state == supplier,
+        "ledger_unchanged": journal == ledger,
         "network_calls": report["calls"],
     }
     (live.output / "network-and-result.json").write_text(

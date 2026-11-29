@@ -1,0 +1,139 @@
+{
+  "id": "personnel-fixture-request",
+  "mode": "offboarding",
+  "version": 1,
+  "requester": "emp",
+  "target_person_id": "emp",
+  "department_id": "front",
+  "target_department_id": null,
+  "target_job_role": null,
+  "status": "waiting_hr",
+  "reason": null,
+  "actions": {
+    "hr_confirm": {
+      "allowed": false,
+      "reason": "personnel_policy_denied",
+      "scope": {
+        "person_id": "emp",
+        "department_id": "front"
+      }
+    },
+    "assign": {
+      "allowed": false,
+      "reason": "not_applicable_in_current_state",
+      "scope": {
+        "person_id": "emp",
+        "department_id": "front"
+      }
+    },
+    "handover_review": {
+      "allowed": false,
+      "reason": "not_applicable_in_current_state",
+      "scope": {
+        "person_id": "emp",
+        "department_id": "front"
+      }
+    },
+    "source_review": {
+      "allowed": false,
+      "reason": "not_applicable_in_current_state",
+      "scope": {
+        "person_id": "emp",
+        "department_id": "front"
+      }
+    },
+    "destination_review": {
+      "allowed": false,
+      "reason": "not_applicable_in_current_state",
+      "scope": {
+        "person_id": "emp",
+        "department_id": "front"
+      }
+    },
+    "replan": {
+      "allowed": false,
+      "reason": "not_applicable_in_current_state",
+      "scope": {
+        "person_id": "emp",
+        "department_id": "front"
+      }
+    },
+    "recovery": {
+      "allowed": false,
+      "reason": "not_applicable_in_current_state",
+      "scope": {
+        "person_id": "emp",
+        "department_id": "front"
+      }
+    },
+    "accept": {
+      "allowed": false,
+      "reason": null,
+      "scope": {
+        "resource_keys": []
+      }
+    },
+    "cancel": {
+      "allowed": true,
+      "reason": null,
+      "scope": {
+        "request_id": "414bf37f-2be9-5540-975b-9ca4599ba568"
+      }
+    }
+  },
+  "corrections": [],
+  "inventory_summary": [
+    {
+      "system": "identity",
+      "status": "not_started",
+      "count": null,
+      "snapshot_id": null,
+      "version": null,
+      "observed_at": null
+    },
+    {
+      "system": "code",
+      "status": "not_started",
+      "count": null,
+      "snapshot_id": null,
+      "version": null,
+      "observed_at": null
+    },
+    {
+      "system": "ticket",
+      "status": "not_started",
+      "count": null,
+      "snapshot_id": null,
+      "version": null,
+      "observed_at": null
+    },
+    {
+      "system": "money",
+      "status": "not_started",
+      "count": null,
+      "snapshot_id": null,
+      "version": null,
+      "observed_at": null
+    }
+  ],
+  "effective_at": null,
+  "checklist": [],
+  "recipients": [],
+  "required_recipients": [],
+  "role_change_reviews": {},
+  "execution": null,
+  "approval_view": null,
+  "recovery": null,
+  "next_responsible_person": null,
+  "events": [
+    {
+      "id": 1,
+      "status": "waiting_hr",
+      "actor": "emp",
+      "summary": {},
+      "created_at": "2026-11-02T00:00:00Z"
+    }
+  ],
+  "next_cursor": 1,
+  "time_zone": "Asia/Shanghai"
+}

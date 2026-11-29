@@ -85,6 +85,96 @@ def test_ingest_is_idempotent(store):
     assert count == len(chunks)
 
 
+@pytest.mark.parametrize(
+    "query,doc_key,clause,new_text,old_text",
+    [
+        (
+            "采购金额分级",
+            "procurement-seat",
+            "002",
+            "500000 分",
+            "3000 元以内",
+        ),
+        (
+            "入职开通",
+            "access-control",
+            "002",
+            "已登记员工可为本人",
+            "由直属上级在系统内提交",
+        ),
+    ],
+)
+def test_p1_current_policy_and_historical_citations_coexist(
+    store, query, doc_key, clause, new_text, old_text
+):
+    from core.rag.citations import verify_citation
+
+    policy_store, chunks = store
+    for as_of, version, text in (
+        (date(2026, 10, 26), "2026.1", old_text),
+        (date(2026, 10, 27), "2026.2", new_text),
+    ):
+        ranked = policy_store.search(query, top_k=10, as_of=as_of)
+        hit = next(h for h in ranked.hits if h.chunk_id == f"{doc_key}@{version}#{clause}")
+        assert text in hit.text
+        assert not any(
+            h.doc_key == doc_key and h.section_key == hit.section_key and h.version != version
+            for h in ranked.hits
+        )
+    old = next(c for c in chunks if c.chunk_id == f"{doc_key}@2026.1#{clause}")
+    # Loading the new version preserves the old source and offsets for frozen approvals.
+    saved = policy_store._load([old.chunk_id], {old.chunk_id: 1.0})[0]
+    assert saved.text == old.text
+    assert verify_citation(saved, old.text).ok
+
+
+@pytest.mark.parametrize(
+    "query,clause,current_text,historical_text",
+    [
+        ("入职开通", "002", "不需再次点击开工", "按冻结计划显式开工"),
+        ("权限分级", "005", "独立安全关口", "多关口尚未开放时"),
+    ],
+)
+def test_p5_current_policy_and_historical_citations_coexist(
+    store, query, clause, current_text, historical_text
+):
+    from core.rag.citations import verify_citation
+
+    policy_store, chunks = store
+    old = next(c for c in chunks if c.chunk_id == f"access-control@2026.2#{clause}")
+    _, docs = load_corpus(POLICIES)
+    documents = {doc.doc_id: doc for doc in docs}
+    for as_of, version, text in (
+        (date(2026, 10, 28), "2026.2", historical_text),
+        (date(2026, 10, 30), "2026.3", current_text),
+    ):
+        ranked = policy_store.search(query, top_k=10, as_of=as_of)
+        hit = next(h for h in ranked.hits if h.chunk_id == f"access-control@{version}#{clause}")
+        assert text in hit.text
+        assert hit.source == f"access-control@{version}.md"
+        assert (
+            documents[f"access-control@{version}"].body[hit.char_start : hit.char_end] == hit.text
+        )
+        assert verify_citation(hit, hit.text).ok
+        assert not any(
+            h.doc_key == "access-control"
+            and h.section_key == hit.section_key
+            and h.version != version
+            for h in ranked.hits
+        )
+        if version == "2026.2":
+            assert not any(
+                h.doc_key == "access-control" and h.version == "2026.3"
+                for h in [*ranked.hits, *ranked.superseded]
+            )
+        else:
+            assert old.chunk_id in {h.chunk_id for h in ranked.superseded}
+    saved = policy_store._load([old.chunk_id], {old.chunk_id: 1.0})[0]
+    assert saved.text == old.text
+    assert documents["access-control@2026.2"].body[saved.char_start : saved.char_end] == old.text
+    assert verify_citation(saved, old.text).ok
+
+
 def test_text_route_works_without_embeddings():
     """**独立建表、只写文本**，确保向量路真的没有候选。
 

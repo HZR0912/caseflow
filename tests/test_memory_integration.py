@@ -328,7 +328,7 @@ async def test_organization_recursive_inheritance_update_and_isolation(memory_en
     for member in inactive["members"]:
         member["active"] = False
     await service.put(subject, OrganizationWrite.model_validate(inactive))
-    with pytest.raises(ApprovalError, match="missing_or_inactive"):
+    with pytest.raises(ApprovalError, match="subject_inactive"):
         await service.context(subject, "frontend")
 
 
@@ -399,7 +399,12 @@ async def test_memory_recall_reaches_plan_and_freezes_in_approval(memory_env):
     assert invite["arguments"]["permission"] == "read"
     assert invite["arguments"]["repo_id"] == "r_frontend"
     assert (await memory.history(subject))[0]["decision"] == "approve"
-    assert await memory.history(subject.model_copy(update={"id": "other"})) == []
+    from tests.test_authorization_closure import RegoPolicy
+
+    memory.approvals.policy = RegoPolicy()
+    assert (
+        await memory.history(subject.model_copy(update={"id": "other", "role": "employee"})) == []
+    )
     assert (await memory.history(subject, "frontend"))[0]["request_id"] == row["id"]
     recalled = RecallInterpreter(RuleInterpreter(), memory, subject)
     await recalled.understand(request)

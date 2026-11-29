@@ -1,7 +1,7 @@
 """W5 演示：一句话 → 12 步 DAG → 授权 → 不落地的预演。
 
-默认离线（OPA 为显式演示替身）；--live 使用真实 OPA/Postgres，临时租户结束即清理。
-MockCorp 的 /v1/preview 通过 ASGI HTTP transport 调用，执行与服务部署相同的入口。
+默认离线（OPA 为显式演示替身，直接纯模拟）；--live 使用真实 OPA/Postgres。
+Live 通过受只读授权约束的供应方 HTTP 入口，临时租户结束即清理。
 """
 
 from __future__ import annotations
@@ -22,11 +22,17 @@ from apps.api.settings import Settings, get_settings
 from apps.mockcorp.domain import apply, initial_state
 from apps.mockcorp.main import create_app
 from apps.mockcorp.models import MockSettings
+from apps.mockcorp.preview import preview_plan
 from apps.mockcorp.service import MockCorp
 from apps.mockcorp.store import PostgresStore
+from core.graph.approval_service import ApprovalService
 from core.graph.onboarding import PlanningRequest
 from core.graph.workflow import HttpPreviewClient, build_planning_graph
+from core.memory.models import OrganizationWrite
+from core.memory.organization import OrganizationService
+from core.memory.service import MemoryService
 from core.policy.opa_client import PolicyClient, PolicySubject
+from core.tools.preview_auth import PreviewAuthority
 
 DEMO_TEXT = (
     "下周一来 3 个实习生，做前端的，权限给到 12 月底。"
@@ -50,6 +56,16 @@ class PreviewSandbox:
         if outcome.persist or key is not None:
             raise RuntimeError("demo_sandbox_must_not_commit")
         return outcome.reply
+
+
+class OfflinePreview:
+    """Explicit local simulator, not an HTTP authorization bypass."""
+
+    def __init__(self, store, tenant):
+        self.store, self.tenant = store, tenant
+
+    async def preview(self, plan):
+        return preview_plan(self.store, self.tenant, "offline-demo", plan).body
 
 
 def render_report(result: dict, output: Path, mode: str):
@@ -113,8 +129,15 @@ svg{{width:100%;height:auto}}.status{{background:#e0eaff;padding:16px;border-rad
 async def run_scenario(scenario: str, *, live=False, text=None):
     tenant = "w5-demo-" + uuid4().hex
     role = "intern" if scenario == "denied" else "admin"
-    subject = PolicySubject(id="w5-demo", role=role, tenant=tenant)
-    config = MockSettings(_env_file=None)
+    subject = PolicySubject(id="w5-demo", role=role, tenant=tenant, department_id="front")
+    settings = get_settings()
+    if live and "/caseflow_verify_" not in settings.database_url:
+        raise RuntimeError("live_demo_requires_isolated_caseflow_verify_database")
+    config = MockSettings(
+        _env_file=None,
+        provider_grant_secret=settings.provider_grant_secret,
+        allowed_email_domains=["mockcorp.test"] if scenario == "conflict" else ["example.com"],
+    )
     store = (
         PostgresStore(get_settings().database_url, config)
         if live
@@ -135,22 +158,20 @@ async def run_scenario(scenario: str, *, live=False, text=None):
     try:
         repo = seed("code.create_repo", {"name": "frontend"})
         project = seed("ticket.create_project", {"key": "ONBOARD", "name": "入职准备"})
-        if scenario == "conflict":
-            old = seed(
-                "identity.create_user", {"username": "olduser", "display_name": "演示旧用户"}
-            )
-            seed("identity.create_mailbox", {"user_id": old["id"], "email": "zhangsan@example.com"})
         before = store.snapshot(tenant)
         token = uuid4().hex
         mock_app = create_app(store=store, settings=config)
         auth = Settings(
             _env_file=None,
+            database_url=settings.database_url,
+            opa_url=settings.opa_url,
             auth_credentials=[
                 {
                     "token_sha256": hashlib.sha256(token.encode()).hexdigest(),
                     "user_id": subject.id,
                     "role": role,
                     "tenant": tenant,
+                    "department_id": "front",
                 }
             ],
         )
@@ -182,11 +203,39 @@ async def run_scenario(scenario: str, *, live=False, text=None):
                 )
                 policy = PolicyClient("http://opa-demo", client=policy_http)
             try:
+                authority = None
+                if live:
+                    approvals = ApprovalService(settings.database_url, policy)
+                    await OrganizationService(MemoryService(approvals)).put(
+                        subject.model_copy(update={"role": "admin"}),
+                        OrganizationWrite(
+                            expected_version=0,
+                            departments=[{"id": "front", "name": "Front"}],
+                            members=[{"id": subject.id, "department_id": "front"}],
+                            systems=[
+                                {
+                                    "department_id": "front",
+                                    "kind": kind,
+                                    "resource_id": resource["id"],
+                                    "owner_id": subject.id,
+                                }
+                                for kind, resource in (("repo_id", repo), ("project_id", project))
+                            ],
+                        ),
+                    )
+                    authority = PreviewAuthority(
+                        approvals, settings.provider_grant_secret.get_secret_value()
+                    )
                 graph = build_planning_graph(
                     PlanningRequest(text=chosen, today=TODAY),
                     subject,
                     policy,
-                    HttpPreviewClient("http://mockcorp", f"Bearer {token}", mock_http),
+                    HttpPreviewClient("http://mockcorp", f"Bearer {token}", mock_http)
+                    if live
+                    else OfflinePreview(store, tenant),
+                    preview_authorizer=(lambda plan, facts: authority.issue(subject, plan, facts))
+                    if authority
+                    else None,
                 )
                 result = await graph.ainvoke({"trace": []})
             finally:
@@ -206,7 +255,15 @@ async def run_scenario(scenario: str, *, live=False, text=None):
     finally:
         if live:
             with psycopg.connect(store.url) as conn:
-                for table in ("mockcorp_receipts", "mockcorp_oplog", "mockcorp_state"):
+                for table in (
+                    "org_systems",
+                    "org_members",
+                    "org_departments",
+                    "org_versions",
+                    "mockcorp_receipts",
+                    "mockcorp_oplog",
+                    "mockcorp_state",
+                ):
                     conn.execute(f"DELETE FROM {table} WHERE tenant=%s", (tenant,))
 
 

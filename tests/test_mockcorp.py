@@ -6,7 +6,13 @@ from uuid import uuid4
 
 import pytest
 
-from tests.conftest import OTHER_TOKEN, write
+from tests.conftest import (
+    AUDITOR_HEADERS,
+    AUDITOR_TOKEN,
+    SERVICE_TOKEN,
+    grant_headers,
+    write,
+)
 
 
 def cases(seed):
@@ -98,20 +104,21 @@ def test_key_conflicts_and_tenant_isolation(context):
         client, "/v1/identity/users", {**body, "display_name": "changed"}, key="same", expected=409
     )
     write(client, "/v1/code/repos", {"name": "repo"}, key="same", expected=409)
-    other = client.post(
+    # 跨租户：写入口只认服务身份，租户来自服务端凭证而不是请求头。
+    other_headers = grant_headers(
+        client,
         "/v1/identity/users",
-        json=body,
-        headers={
-            "Authorization": f"Bearer {OTHER_TOKEN}",
-            "Idempotency-Key": "same",
-            "X-Tenant": "acme",
-        },
+        {"username": "alice", "display_name": "Alice"},
+        tenant="other",
+        service_token=SERVICE_TOKEN + "-other",
     )
+    other_headers["Idempotency-Key"] = "same"
+    other = client.post("/v1/identity/users", json=body, headers=other_headers)
     assert other.status_code == 201
     assert other.json()["result"]["id"] != first.json()["result"]["id"]
     assert len(store.snapshot("acme")["users"]) == len(store.snapshot("other")["users"]) == 1
     assert client.get(
-        "/v1/state", headers={"Authorization": f"Bearer {OTHER_TOKEN}"}
+        "/v1/state", headers={"Authorization": f"Bearer {AUDITOR_TOKEN}-other"}
     ).json() == store.snapshot("other")
 
 
@@ -281,7 +288,17 @@ def test_auth_validation_and_reads(context):
     client, store, _ = context
     assert client.get("/healthz").status_code == 200
     assert client.get("/v1/state", headers={"Authorization": "Bearer invalid"}).status_code == 401
-    assert client.post("/v1/code/repos", json={"name": "repo"}).status_code == 400
+    # 个人凭证不能写供应方：即使有合法调用授权也必须由受限服务身份发起。
+    assert client.post("/v1/code/repos", json={"name": "repo"}).status_code == 403
+    # 服务身份但缺少调用授权：同样拒绝，杜绝“服务身份 = 万能写权限”。
+    assert (
+        client.post(
+            "/v1/code/repos",
+            json={"name": "repo"},
+            headers={"Authorization": f"Bearer {SERVICE_TOKEN}", "Idempotency-Key": "k"},
+        ).status_code
+        == 403
+    )
     write(client, "/v1/code/repos", {"name": "repo", "tenant": "other"}, expected=422)
     write(
         client,
@@ -297,7 +314,7 @@ def test_auth_validation_and_reads(context):
     )
     assert store.states == {}
     result = write(client, "/v1/code/repos", {"name": "repo"}).json()["result"]
-    assert client.get("/v1/code/repos").json()["items"] == [result]
-    assert client.get(f"/v1/code/repos/{result['id']}").json() == result
-    assert client.get("/v1/identity/repos").status_code == 404
-    assert client.get("/v1/code/repos/missing").status_code == 404
+    assert client.get("/v1/code/repos", headers=AUDITOR_HEADERS).json()["items"] == [result]
+    assert client.get(f"/v1/code/repos/{result['id']}", headers=AUDITOR_HEADERS).json() == result
+    assert client.get("/v1/identity/repos", headers=AUDITOR_HEADERS).status_code == 404
+    assert client.get("/v1/code/repos/missing", headers=AUDITOR_HEADERS).status_code == 404

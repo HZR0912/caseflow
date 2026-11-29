@@ -108,6 +108,55 @@ async def approved(env, faults=None):
     return executor, gateway
 
 
+async def test_conversation_clarify_preview_approve_execute_and_replay(execution_env):
+    service, owner, reviewer, _, store, supplier = execution_env
+    before = store.snapshot(owner.tenant)
+    request = PlanningRequest(
+        text="下周一来 3 个实习生，做前端的，权限给到年底。准备入职账号和邮箱。",
+        today=TODAY,
+    )
+    preview = LocalPreview(store, owner.tenant)
+    first = await build_planning_graph(request, owner, service.policy, preview).ainvoke(
+        {"trace": []}
+    )
+    assert first["status"] == "clarify" and not preview.calls
+    repo, project = next(iter(before["repos"])), next(iter(before["projects"]))
+    request = request.model_copy(
+        update={
+            "followups": [
+                "张三(zhangsan)、李四(lisi)、王五(wangwu)。"
+                f"邮箱域 example.com，仓库 {repo}，项目 {project}，权限 write。",
+                "权限改成只读。",
+            ]
+        }
+    )
+    captured = []
+
+    async def prepare():
+        snapshot = await build_planning_graph(
+            request, owner, service.policy, preview, execution_sink=captured.append
+        ).ainvoke({"trace": []})
+        assert snapshot["status"] == "awaiting_approval"
+        assert snapshot["facts"]["permission"] == "read"
+        return PreparedApproval(snapshot, captured[-1])
+
+    key = str(uuid4())
+    row = await service.create(request, owner, key, prepare)
+    assert (await service.create(request, owner, key, prepare))["id"] == row["id"]
+    assert store.snapshot(owner.tenant) == before
+    assert preview.calls == 1
+    gateway = SupplierGateway(supplier, owner.tenant)
+    executor = ExecutionService(service, gateway)
+    with pytest.raises(ApprovalError, match="execution_requires_approval"):
+        await executor.execute(row["id"], owner)
+    await service.decide(row["id"], choice(row), reviewer)
+    result = await executor.execute(row["id"], owner)
+    assert result["status"] == "succeeded" and len(result["steps"]) == 12
+    assert len(store.snapshot(owner.tenant)["users"]) == 3
+    assert await executor.execute(row["id"], owner) == result
+    assert len(gateway.calls) == 12
+
+
 async def test_429_retry_loss_after_commit_replay_and_no_pii(execution_env):
     service, owner, _, row, store, _ = execution_env
     executor, gateway = await approved(execution_env, ["429", "timeout_after_commit"])

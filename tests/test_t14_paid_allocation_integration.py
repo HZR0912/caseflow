@@ -178,9 +178,7 @@ async def test_review_without_order_cannot_fall_back_to_legacy_revision(
     legacy = batch_body(order, ["emp"])
     del legacy["allocation_order_id"]
     before = await facts(c, root)
-    response = await post(
-        c, f"{path}/{action}", {**legacy, "allocation_review": review}, who="hr"
-    )
+    response = await post(c, f"{path}/{action}", {**legacy, "allocation_review": review}, who="hr")
     assert response.status_code == 422, response.text
     assert await facts(c, root) == before
     first = await post(c, path + "/revise", legacy, who="hr", key="legacy-replay")
@@ -332,8 +330,10 @@ async def test_order_currency_is_proven_and_current(procurement, source):
         assert changed.rowcount == 1
     view = await detail(c, root, "hr")
     before = await facts(c, root)
-    results = [await post(c, f"{path}/{action}", body, who="hr")
-               for action in ("allocation-preview", "revise")]
+    results = [
+        await post(c, f"{path}/{action}", body, who="hr")
+        for action in ("allocation-preview", "revise")
+    ]
     assert [r.status_code for r in results] == [409, 409]
     assert all(r.json()["detail"] == reason for r in results)
     assert view["allocation_scope"] == {"available": False, "reason": reason}
@@ -346,7 +346,8 @@ async def change_peer_links(c, *, replace):
         if replace:
             old = await conn.execute(
                 "DELETE FROM asset_account_links WHERE tenant=%s AND system='money' "
-                "AND person_id='peer' AND status='confirmed'", (c["tenant"],),
+                "AND person_id='peer' AND status='confirmed'",
+                (c["tenant"],),
             )
             assert old.rowcount == 1
         new = await conn.execute(
@@ -470,11 +471,13 @@ async def test_recovery_waits_for_proof_of_non_commit(procurement):
         async with asyncio.timeout(5):
             pending = await c["client"].get(path, headers=auth("hr"))
         assert (pending.status_code, pending.json().get("detail")) == (
-            409, "procurement_attempt_in_progress",
+            409,
+            "procurement_attempt_in_progress",
         )
     missing = await c["client"].get(path, headers=auth("hr"))
     assert (missing.status_code, missing.json().get("detail")) == (
-        404, "procurement_attempt_not_committed",
+        404,
+        "procurement_attempt_not_committed",
     )
 
 
@@ -514,12 +517,14 @@ async def test_recovery_during_parent_row_lock_preserves_attempt_and_recovers_un
     [op] = (await facts(c, root))["operations"]
     assert op["result_request_id"] == recovered.json()["id"] == committed.json()["id"]
     assert (pending.status_code, pending.json().get("detail")) == (
-        409, "procurement_attempt_in_progress",
+        409,
+        "procurement_attempt_in_progress",
     )
 
 
 async def test_post_commit_drive_409_preserves_committed_batch_for_recovery(
-    procurement, monkeypatch,
+    procurement,
+    monkeypatch,
 ):
     c = procurement
     root, order = await paid_stock(c)
@@ -532,7 +537,8 @@ async def test_post_commit_drive_409_preserves_committed_batch_for_recovery(
     assert await facts(c, root) == before
     missing = await c["client"].get(lookup, headers=auth("hr"))
     assert (missing.status_code, missing.json().get("detail")) == (
-        404, "procurement_attempt_not_committed",
+        404,
+        "procurement_attempt_not_committed",
     )
 
     async def unavailable(*args):
@@ -546,12 +552,14 @@ async def test_post_commit_drive_409_preserves_committed_batch_for_recovery(
     expected_id = operation_id(c["subjects"]["hr"], key)
     assert op["result_request_id"] == recovered.json()["id"] == expected_id
     assert (result.status_code, result.json().get("detail")) == (
-        503, "procurement_operation_committed_result_unavailable",
+        503,
+        "procurement_operation_committed_result_unavailable",
     )
 
 
 async def test_recovery_during_initial_submission_returns_committed_request(
-    procurement, monkeypatch,
+    procurement,
+    monkeypatch,
 ):
     c = procurement
     key = str(uuid4())
@@ -577,7 +585,8 @@ async def test_recovery_during_initial_submission_returns_committed_request(
         release.set()
         committed = await writer
     assert (pending.status_code, pending.json().get("detail")) == (
-        409, "procurement_attempt_in_progress",
+        409,
+        "procurement_attempt_in_progress",
     )
     assert committed.is_success, committed.text
     recovered = await c["client"].get(path, headers=auth("hr"))
@@ -902,11 +911,14 @@ async def test_license_drift_after_review_closes_original_allocation(procurement
         elif change == "department":
             await conn.execute(
                 "UPDATE mockcorp_asset_metadata SET department_id='other' WHERE tenant=%s "
-                "AND system='money' AND resource_id=%s", (c["tenant"], order),
+                "AND system='money' AND resource_id=%s",
+                (c["tenant"], order),
             )
         else:
             invalid = {
-                "cost_department_id": "other", "currency": "USD", "subscription_status": "inactive",
+                "cost_department_id": "other",
+                "currency": "USD",
+                "subscription_status": "inactive",
             }
             await conn.execute(
                 "UPDATE mockcorp_asset_metadata SET data=jsonb_set(data,ARRAY[%s]::text[],%s) "

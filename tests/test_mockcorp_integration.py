@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import hashlib
+import asyncio
 import json
 import os
 import socket
@@ -20,6 +20,8 @@ import pytest
 from apps.mockcorp.models import MockSettings
 from apps.mockcorp.service import MockCorp
 from apps.mockcorp.store import PostgresStore
+
+from tests.test_p0_p1_http_closure import closed, opa_server  # noqa: F401 -- shared real-service fixtures
 
 pytestmark = pytest.mark.integration
 
@@ -218,47 +220,205 @@ def live_server(environment):
             process.wait(timeout=10)
 
 
-def test_http_timeout_then_process_restart_replays_original_result(postgres_context):
-    tenant, store, _ = postgres_context
-    token = uuid4().hex + uuid4().hex
+async def test_http_timeout_then_process_restart_replays_original_result(closed):  # noqa: F811
+    from core.jobs.service import BackgroundJobs
+    from core.tools.execution import RetryPolicy
+
+    from tests.test_p0_p1_http_closure import auth, decision, submit
+
+    c = closed
+    row = await submit(c, amount=100, count=1)
+    response = await c["client"].post(
+        f"/v1/approval-requests/{row['id']}/decision", json=decision(row), headers=auth("lead")
+    )
+    assert response.status_code == 200
+    config = c["holder"][0]
     environment = {
         **os.environ,
-        "DATABASE_URL": store.url,
+        "DATABASE_URL": c["service"].url,
         "AUTH_CREDENTIALS": json.dumps(
-            [
-                {
-                    "token_sha256": hashlib.sha256(token.encode()).hexdigest(),
-                    "user_id": "test",
-                    "role": "employee",
-                    "tenant": tenant,
-                }
-            ]
+            [item.model_dump(mode="json") for item in config.auth_credentials]
         ),
+        "EXECUTION_ENCRYPTION_KEY": config.execution_encryption_key.get_secret_value(),
+        "PROVIDER_SERVICE_IDENTITY": config.provider_service_identity.get_secret_value(),
+        "MOCKCORP_PROVIDER_GRANT_SECRET": config.provider_grant_secret.get_secret_value(),
+        "OPA_URL": config.opa_url,
         "MOCKCORP_FAULTS_ENABLED": "true",
         "MOCKCORP_FAULT_DELAY_S": "2",
+        "ENV": "test",
     }
-    headers = {"Authorization": "Bearer " + token, "Idempotency-Key": "lost-response"}
-    body = {"item": "editor", "quantity": 1, "unit_price_cents": 100}
-    with (
-        live_server(environment) as base,
-        httpx.Client(base_url=base, headers=headers, trust_env=False) as client,
-    ):
-        with pytest.raises(httpx.ReadTimeout):
-            client.post("/v1/money/orders?fault=timeout_after_commit", json=body, timeout=0.15)
-        # 等待可观测的已提交状态，随后由 context manager 强杀尚未返回响应的服务进程。
-        deadline = time.monotonic() + 5
-        while not store.snapshot(tenant)["orders"] and time.monotonic() < deadline:
-            time.sleep(0.05)
-        state = store.snapshot(tenant)
-        assert len(state["orders"]) == 1
-        original_id = next(iter(state["orders"]))
-    with (
-        live_server(environment) as base,
-        httpx.Client(base_url=base, headers=headers, trust_env=False) as client,
-    ):
-        response = client.post("/v1/money/orders", json=body)
-        assert response.status_code == 201
-        assert response.headers["idempotency-replayed"] == "true"
-        assert response.json()["result"]["id"] == original_id
-        assert len(client.get("/v1/money/orders").json()["items"]) == 1
-        assert client.get("/v1/state").json()["balance_cents"] == 99_900
+    with live_server(environment) as base:
+        c["holder"][0] = config.model_copy(update={"mockcorp_url": base})
+        async with httpx.AsyncClient(base_url=base, trust_env=False) as provider_client:
+            original = provider_client.post
+
+            async def lose_order_response(url, **kwargs):
+                if str(url).endswith("/v1/money/orders"):
+                    kwargs.update(params={"fault": "timeout_after_commit"}, timeout=0.15)
+                return await original(url, **kwargs)
+
+            provider_client.post = lose_order_response
+            c["jobs"].provider_client = provider_client
+            c["jobs"].retry = RetryPolicy(base_delay=0.05, max_delay=0.05, max_inline_delay=0)
+            first = await c["client"].post(
+                f"/v1/approval-requests/{row['id']}/execute", headers=auth("lead")
+            )
+            assert first.status_code == 200 and first.json()["status"] == "retry_waiting", (
+                first.text
+            )
+            deadline = time.monotonic() + 5
+            while not c["store"].snapshot(c["tenant"])["orders"] and time.monotonic() < deadline:  # noqa: ASYNC110 -- bounded external commit polling
+                await asyncio.sleep(0.05)
+            state = c["store"].snapshot(c["tenant"])
+            assert len(state["orders"]) == 1
+            original_id = next(iter(state["orders"]))
+    # live_server kills the provider process while its response is still delayed.
+    with live_server(environment) as base:
+        c["holder"][0] = config.model_copy(update={"mockcorp_url": base})
+        async with httpx.AsyncClient(base_url=base, trust_env=False) as provider_client:
+            restarted = BackgroundJobs(
+                c["service"],
+                lambda: c["holder"][0],
+                provider_client=provider_client,
+                retry=RetryPolicy(base_delay=0, max_delay=0),
+            )
+            await restarted.run(row["id"])
+            await restarted.run(row["id"])
+            result = await c["client"].get(
+                f"/v1/approval-requests/{row['id']}", headers=auth("emp")
+            )
+            journal = result.json()["execution"]
+            assert journal["status"] == "succeeded", json.dumps(journal)
+            order = next(
+                item for item in journal["steps"] if item["operation"] == "money.create_order"
+            )
+            assert order["result"]["id"] == original_id
+            assert any(event.get("replayed") for event in order["events"])
+            state = c["store"].snapshot(c["tenant"])
+            assert len(state["orders"]) == 1 and state["balance_cents"] == 9999900
+            inspection = await provider_client.get("/v1/state", headers=auth("security"))
+            assert inspection.status_code == 200 and inspection.json() == state
+
+
+async def test_actual_worker_process_kill_and_restart_keeps_original_grant(closed, monkeypatch):  # noqa: F811
+    from core.tools.execution import ExecutionService
+
+    from tests.test_p0_p1_http_closure import auth, decision, submit
+
+    c = closed
+    row = await submit(c, count=1)
+    approved = await c["client"].post(
+        f"/v1/approval-requests/{row['id']}/decision", json=decision(row), headers=auth("lead")
+    )
+    assert approved.status_code == 200
+
+    async def crash_before_first_call(*args):
+        raise RuntimeError("after consent commit")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ExecutionService, "run_prepared", crash_before_first_call)
+        with pytest.raises(RuntimeError, match="after consent commit"):
+            await c["client"].post(
+                f"/v1/approval-requests/{row['id']}/execute", headers=auth("lead")
+            )
+    async with c["service"].connection() as conn:
+        original_grant = await (
+            await conn.execute(
+                "SELECT * FROM execution_authorizations WHERE request_id=%s", (row["id"],)
+            )
+        ).fetchone()
+    config = c["holder"][0]
+    environment = {
+        **os.environ,
+        "ENV": "test",
+        "DATABASE_URL": c["service"].url,
+        "AUTH_CREDENTIALS": json.dumps(
+            [item.model_dump(mode="json") for item in config.auth_credentials]
+        ),
+        "EXECUTION_ENCRYPTION_KEY": config.execution_encryption_key.get_secret_value(),
+        "PROVIDER_SERVICE_IDENTITY": config.provider_service_identity.get_secret_value(),
+        "PROVIDER_GRANT_SECRET": config.provider_grant_secret.get_secret_value(),
+        "MOCKCORP_PROVIDER_GRANT_SECRET": config.provider_grant_secret.get_secret_value(),
+        "OPA_URL": config.opa_url,
+        "MOCKCORP_FAULTS_ENABLED": "true",
+        "MOCKCORP_FAULT_DELAY_S": "10",
+        "OBSERVATION_ENABLED": "false",
+    }
+    bootstrap = """
+import asyncio,contextlib,os,sys
+import httpx
+from core.jobs.worker import startup,shutdown,resume_execution
+async def run():
+    ctx={}
+    await startup(ctx)
+    # Queue delivery is independently covered by real Redis tests. Exercise the
+    # production startup and delivery handler here, including real HTTP writes.
+    ctx["refill"].cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await ctx["refill"]
+    if os.environ.get("LOSE_RESPONSE") == "1":
+        original=httpx.AsyncClient.post
+        async def fault(client,url,**kwargs):
+            if str(url).endswith("/v1/identity/users"):
+                kwargs["params"]={"fault":"timeout_after_commit"}
+            return await original(client,url,**kwargs)
+        httpx.AsyncClient.post=fault
+    try:
+        for _ in range(80):
+            if sys.argv[1] in await ctx["jobs"].due():
+                await resume_execution(ctx,sys.argv[1])
+                break
+            await asyncio.sleep(0.5)
+        else:
+            raise RuntimeError("durable retry deadline did not become due")
+    finally:
+        await shutdown(ctx)
+factory=asyncio.SelectorEventLoop if sys.platform=="win32" else asyncio.new_event_loop
+with asyncio.Runner(loop_factory=factory) as runner:
+    runner.run(run())
+"""
+    with live_server(environment) as base, tempfile.TemporaryFile() as log:
+        environment["MOCKCORP_URL"] = base
+        first = await asyncio.to_thread(
+            subprocess.Popen,
+            [sys.executable, "-c", bootstrap, row["id"]],
+            env={**environment, "LOSE_RESPONSE": "1"},
+            stdout=log,
+            stderr=log,
+        )
+        try:
+            for _ in range(200):
+                if c["store"].snapshot(c["tenant"])["users"]:
+                    break
+                assert first.poll() is None, "worker exited before real provider commit"
+                await asyncio.sleep(0.05)
+            else:
+                pytest.fail("worker did not commit its first approved step")
+        finally:
+            if first.poll() is None:
+                first.kill()
+            first.wait(timeout=10)
+        resumed = await asyncio.to_thread(
+            subprocess.run,
+            [sys.executable, "-c", bootstrap, row["id"]],
+            env={**environment, "LOSE_RESPONSE": "0"},
+            stdout=log,
+            stderr=log,
+            timeout=45,
+        )
+        log.seek(0)
+        assert resumed.returncode == 0, log.read().decode(errors="replace")[-2000:]
+    async with c["service"].connection() as conn:
+        final_grant = await (
+            await conn.execute(
+                "SELECT * FROM execution_authorizations WHERE request_id=%s", (row["id"],)
+            )
+        ).fetchone()
+    assert final_grant == original_grant
+    detail = await c["client"].get(f"/v1/approval-requests/{row['id']}", headers=auth("emp"))
+    journal = detail.json()["execution"]
+    assert journal["status"] == "succeeded", journal
+    assert journal["steps"][0]["attempts"] == 2
+    assert any(event.get("replayed") for event in journal["steps"][0]["events"])
+    state = c["store"].snapshot(c["tenant"])
+    assert len(state["users"]) == len(state["mailboxes"]) == 1

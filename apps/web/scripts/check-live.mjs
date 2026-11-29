@@ -13,12 +13,16 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(process.env.W6_BROWSER_URL + "/approvals");
   await page.locator("#credential").fill(process.env.W6_BROWSER_TOKEN);
-  await page.getByRole("button", { name: "连接 / 切换身份" }).click();
+  await page.getByRole("button", { name: "进入工作台" }).click();
+  await page
+    .getByRole("textbox", { name: "搜索申请" })
+    .fill(process.env.W6_BROWSER_REQUEST.slice(0, 8));
   await page
     .locator(".request-item")
     .filter({ hasText: process.env.W6_BROWSER_REQUEST.slice(0, 8) })
     .click();
   await page.getByRole("button", { name: "批准计划", exact: true }).waitFor();
+  await page.getByText("查看操作明细、预演与制度依据", { exact: true }).click();
   if ((await page.locator("tbody tr").count()) !== 12)
     throw new Error("Expected twelve planned operations");
   if (

@@ -6,6 +6,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import psycopg
 import pytest
 from apps.api.settings import Settings
 from arq import Worker
@@ -171,6 +172,45 @@ async def test_crash_before_first_journal_survives_as_durable_consent(execution_
     await jobs.run(row["id"])
     assert (await job_row(jobs, row["id"]))["status"] == "completed"
     assert len(store.snapshot(owner.tenant)["users"]) == 3
+
+
+async def test_audit_failure_leaves_no_runnable_job(execution_env, monkeypatch):
+    """注入：开工审计写失败时，不得留下可被 worker 领取的任务。"""
+    from core.audit.chain import AuditChain
+
+    _, owner, _, row, store, _ = execution_env
+    jobs, _, _ = await setup_jobs(execution_env)
+
+    async def boom(*args, **kwargs):
+        raise psycopg.OperationalError("simulated_audit_outage")
+
+    monkeypatch.setattr(AuditChain, "append", boom)
+    with pytest.raises(ApprovalError, match="approval_storage_unavailable"):
+        await jobs.execute(row["id"], owner, AUTHORIZATION)
+    assert await job_row(jobs, row["id"]) is None, "审计失败后不得留下任务行"
+    async with jobs.approvals.connection() as conn:
+        grant = await (
+            await conn.execute(
+                "SELECT 1 FROM execution_authorizations WHERE request_id=%s", (row["id"],)
+            )
+        ).fetchone()
+        assert grant is None, "开工审计失败后不得留下已签发授权"
+    assert not store.snapshot(owner.tenant)["users"], "审计失败后不得产生任何供应方副作用"
+
+    # 恢复审计后重新授权：可以正常开工，且只写一条开工审计
+    monkeypatch.undo()
+    await jobs.execute(row["id"], owner, AUTHORIZATION)
+    assert (await job_row(jobs, row["id"]))["status"] == "completed"
+    assert len(store.snapshot(owner.tenant)["users"]) == 3
+    async with jobs.approvals.connection() as conn:
+        row_count = await (
+            await conn.execute(
+                "SELECT count(*) AS total FROM audit_events WHERE tenant=%s "
+                "AND action='execution.start' AND request_id=%s",
+                (owner.tenant, row["id"]),
+            )
+        ).fetchone()
+    assert row_count["total"] == 1
 
 
 async def test_cancel_after_remote_commit_fresh_service_replays_same_key(execution_env):
@@ -383,6 +423,30 @@ async def test_infrastructure_errors_have_bounded_retries(execution_env, monkeyp
 
 
 async def test_real_redis_lost_queue_rebuilt_from_postgres(execution_env, monkeypatch):
+    import os
+    import subprocess
+    import sys
+
+    if os.environ.get("CASEFLOW_REDIS_SINGLE_JOB_CHILD") != "1":
+        # The assertions below intentionally require exactly one globally due job.
+        # Other tests retain durable jobs; own a fresh DB instead of deleting them.
+        child = await asyncio.to_thread(
+            subprocess.run,
+            [
+                sys.executable,
+                "-m",
+                "scripts.verify_integration",
+                "tests/test_background_integration.py::"
+                "test_real_redis_lost_queue_rebuilt_from_postgres",
+                "-q",
+                "--tb=short",
+            ],
+            env={**os.environ, "CASEFLOW_REDIS_SINGLE_JOB_CHILD": "1"},
+            check=False,
+        )
+        assert child.returncode == 0
+        return
+
     _, owner, _, row, store, _ = execution_env
     jobs, gateway, _ = await setup_jobs(execution_env)
     wait_once(gateway)

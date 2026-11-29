@@ -12,6 +12,8 @@ from apps.api.main import app
 from apps.api.settings import Settings, get_settings
 from fastapi.testclient import TestClient
 
+pytestmark = pytest.mark.usefixtures("unit_identity_directory")
+
 OPA = "http://opa.test"
 PATH = "/v1/data/caseflow/authz/decision"
 ENDPOINTS = ["/v1/actions/execute", "/v1/policy/check"]

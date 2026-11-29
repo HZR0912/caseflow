@@ -1,0 +1,24 @@
+[
+  {"case":"rule_procurement","actor":"emp","business":"procurement","route_mode":"rules","turns":[
+    {"id":"S01","text":"采购一席 ci-seat 持续集成工具，用于研发构建。","end":"sheet","quantity":1,"purpose":"研发构建","pick_self":true}
+  ]},
+  {"case":"model_route","actor":"emp","business":"procurement","route_mode":"model","turns":[
+    {"id":"S02","text":"持续集成工具","end":"ask","ask":"quantity"}
+  ]},
+  {"case":"two_turns","actor":"emp","business":"procurement","route_mode":"rules","turns":[
+    {"id":"S03","text":"采购一席 ci-seat 持续集成工具。","end":"ask","ask":"text","question":"这批席位用来做什么？"},
+    {"id":"S04","text":"用于研发构建。","end":"sheet","quantity":1,"quantity_span":"一席","quantity_from":"S03","purpose":"研发构建","pick_self":true}
+  ]},
+  {"case":"catalog_empty","actor":"emp","business":"procurement","route_mode":"rules","turns":[
+    {"id":"S05","text":"采购一席 c8-nebula-compiler-404，用于研发构建。","end":"ask","ask":"item","kind":"catalog_empty"}
+  ]},
+  {"case":"ambiguous_quantity","actor":"emp","business":"procurement","route_mode":"rules","turns":[
+    {"id":"S06","text":"采购两三个 ci-seat 持续集成席位，用于研发构建。","end":"ask","ask":"quantity"}
+  ]},
+  {"case":"self_reference","actor":"emp","business":"procurement","route_mode":"rules","turns":[
+    {"id":"S07","text":"为我采购一席 ci-seat 持续集成工具，用于研发构建。","end":"sheet","quantity":1,"purpose":"研发构建","self_notice":true}
+  ]},
+  {"case":"relative_offboarding_date","actor":"hr","business":"offboarding","route_mode":"rules","turns":[
+    {"id":"S08","text":"peer 下周五离职，帮忙回收权限。","end":"ask","ask":"date"}
+  ]}
+]

@@ -95,6 +95,7 @@ class ProcurementApplication(LiveApplication):
         }
         runtime = self.output / "browser-runtime"
         runtime.mkdir(exist_ok=True)
+
         def invoke():
             return subprocess.run(
                 [shutil.which("node"), str(ROOT / "scripts/p7_browser_acceptance.mjs")],

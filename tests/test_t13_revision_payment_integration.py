@@ -20,12 +20,22 @@ async def test_assistant_turn_round_trips_revision_payment_proof(procurement):
     draft = (await employee_turn(c, sid, "改成 4 席"))["revision_draft"]
     path = f"/v1/assistant/conversations/{sid}"
     view = (await c["client"].get(path, headers=auth("emp"))).json()
-    saved = {"revision_of": parent, "purpose": draft["purpose"],
-             "payment_proof": draft["payment_proof"], "lines": [
-                 {"item_id": "ci-seat", "quantity": 4, "assignee_ids": [], "reuse": False}]}
-    response = await send(c, f"/{sid}/turns", {"turn_key": str(uuid4()),
-        "expected_version": view["version"], "content": "已明确采购使用人、商品与数量，准备新方案",
-        "facts": {"procurement_draft": json.dumps(saved, ensure_ascii=False)}})
+    saved = {
+        "revision_of": parent,
+        "purpose": draft["purpose"],
+        "payment_proof": draft["payment_proof"],
+        "lines": [{"item_id": "ci-seat", "quantity": 4, "assignee_ids": [], "reuse": False}],
+    }
+    response = await send(
+        c,
+        f"/{sid}/turns",
+        {
+            "turn_key": str(uuid4()),
+            "expected_version": view["version"],
+            "content": "已明确采购使用人、商品与数量，准备新方案",
+            "facts": {"procurement_draft": json.dumps(saved, ensure_ascii=False)},
+        },
+    )
     assert response.is_success, response.text
     current = (await c["client"].get(path, headers=auth("emp"))).json()
     assert current["requirement_state"]["draft"]["payment_proof"] == draft["payment_proof"]
@@ -81,12 +91,19 @@ async def test_split_lines_cannot_exceed_paid_capacity(procurement):
     parent = original["id"]
     before = await facts(c, parent)
     line = {"item_id": "ci-seat", "quantity": 2, "reuse_order_id": order}
-    response = await post(c, f"/v1/procurement/requests/{parent}/revise", {
-        "text": "修订", "purpose": "复用已付许可", "expected_total_cents": 0,
-        "lines": [line, line],
-    })
+    response = await post(
+        c,
+        f"/v1/procurement/requests/{parent}/revise",
+        {
+            "text": "修订",
+            "purpose": "复用已付许可",
+            "expected_total_cents": 0,
+            "lines": [line, line],
+        },
+    )
     assert (response.status_code, response.json()["detail"]) == (
-        409, "procurement_revision_target_exceeds_paid_license"
+        409,
+        "procurement_revision_target_exceeds_paid_license",
     )
     assert await facts(c, parent) == before
 
@@ -96,16 +113,26 @@ async def test_assistant_cannot_confirm_pre_payment_revision(procurement):
     _, parent = await submitted_workspace(c)
     original = await detail(c, parent)
     q = (await quote(c, "ci-seat", 4)).json()
-    sid, plan = await proposal(c, [{"item_id": "ci-seat", "quantity": 4, "quote": q["quote"]}],
-                               q["total_cents"], revision_of=parent,
-                               payment_proof=original["revision_scope"]["payment_proof"])
+    sid, plan = await proposal(
+        c,
+        [{"item_id": "ci-seat", "quantity": 4, "quote": q["quote"]}],
+        q["total_cents"],
+        revision_of=parent,
+        payment_proof=original["revision_scope"]["payment_proof"],
+    )
     assert (await decide(c, parent, original["plan_hash"], "procurement", "lead")).is_success
     assert await drive(c, parent) == "blocked"
     before = await facts(c, parent)
-    rejected = await send(c, f"/{sid}/confirmations", {
-        "confirmation_key": str(uuid4()), "expected_version": plan["version"],
-        "revision": plan["revision"], "proposal_digest": plan["proposal_digest"],
-    })
+    rejected = await send(
+        c,
+        f"/{sid}/confirmations",
+        {
+            "confirmation_key": str(uuid4()),
+            "expected_version": plan["version"],
+            "revision": plan["revision"],
+            "proposal_digest": plan["proposal_digest"],
+        },
+    )
     assert rejected.status_code == 409
     assert rejected.json()["detail"] == "procurement_revision_target_exceeds_paid_license"
     assert await facts(c, parent) == before
@@ -115,30 +142,60 @@ async def test_legacy_review_counts_each_reused_order_for_same_item(procurement)
     c = procurement
     _, first = await purchased_unassigned(c)
     q = (await quote(c, "ci-seat", 2)).json()
-    second_request = await post(c, "/v1/procurement/requests", {
-        "text": "采购", "purpose": "另行采购测试库存", "expected_total_cents": q["total_cents"],
-        "exception_reason": "为不同项目保留两份独立许可库存",
-        "lines": [{"item_id": "ci-seat", "quantity": 2, "quote": q["quote"]}],
-    })
+    second_request = await post(
+        c,
+        "/v1/procurement/requests",
+        {
+            "text": "采购",
+            "purpose": "另行采购测试库存",
+            "expected_total_cents": q["total_cents"],
+            "exception_reason": "为不同项目保留两份独立许可库存",
+            "lines": [{"item_id": "ci-seat", "quantity": 2, "quote": q["quote"]}],
+        },
+    )
     assert second_request.is_success, second_request.text
     row = second_request.json()
     assert (await decide(c, row["id"], row["plan_hash"], "procurement", "lead")).is_success
     await drive(c, row["id"])
     second = (await detail(c, row["id"]))["procurement_result"]["orders"][0]
-    sid, plan = await proposal(c, [{"item_id": "ci-seat", "quantity": 2,
-        "assignee_ids": ["emp", "peer"], "reuse_allocations": [
-            {"order_id": first, "assignee_ids": ["emp"]},
-            {"order_id": second, "assignee_ids": ["peer"]}]}], 0, "hr")
+    sid, plan = await proposal(
+        c,
+        [
+            {
+                "item_id": "ci-seat",
+                "quantity": 2,
+                "assignee_ids": ["emp", "peer"],
+                "reuse_allocations": [
+                    {"order_id": first, "assignee_ids": ["emp"]},
+                    {"order_id": second, "assignee_ids": ["peer"]},
+                ],
+            }
+        ],
+        0,
+        "hr",
+    )
     original = await commit(c, sid, plan, "hr")
     reused = original["snapshot"]["procurement"]["reused_licenses"]
     assert {r["order_id"] for r in reused} == {first, second}
     parent = original["id"]
     before = await facts(c, parent)
-    response = await c["client"].post(f"/v1/procurement/requests/{parent}/revise",
-        headers={**auth("hr"), "Idempotency-Key": str(uuid4())}, json={
-            "text": "修订", "purpose": "复用原许可", "expected_total_cents": 0,
-            "lines": [{"item_id": "ci-seat", "quantity": 1, "assignee_ids": ["emp"],
-                       "reuse_order_id": reused[-1]["order_id"]}]})
+    response = await c["client"].post(
+        f"/v1/procurement/requests/{parent}/revise",
+        headers={**auth("hr"), "Idempotency-Key": str(uuid4())},
+        json={
+            "text": "修订",
+            "purpose": "复用原许可",
+            "expected_total_cents": 0,
+            "lines": [
+                {
+                    "item_id": "ci-seat",
+                    "quantity": 1,
+                    "assignee_ids": ["emp"],
+                    "reuse_order_id": reused[-1]["order_id"],
+                }
+            ],
+        },
+    )
     assert response.status_code == 409, response.text
     assert response.json()["detail"] == "procurement_payment_changed"
     assert await facts(c, parent) == before
@@ -257,25 +314,38 @@ async def test_inherited_and_current_product_require_clarification(procurement):
 async def test_missing_reused_order_blocks_both_entries_even_for_other_item(procurement):
     c = procurement
     _, order = await purchased_unassigned(c)
-    sid, plan = await proposal(c, [{"item_id": "ci-seat", "quantity": 1,
-                                    "reuse_order_id": order, "assignee_ids": ["emp"]}], 0)
+    sid, plan = await proposal(
+        c,
+        [{"item_id": "ci-seat", "quantity": 1, "reuse_order_id": order, "assignee_ids": ["emp"]}],
+        0,
+    )
     parent = (await commit(c, sid, plan))["id"]
     proof = (await detail(c, parent))["revision_scope"]["payment_proof"]
     q = (await quote(c, "sandbox-seat", 1)).json()
     async with c["service"].connection() as conn:
-        await conn.execute("UPDATE mockcorp_state SET state=state #- ARRAY['orders', %s] "
-                           "WHERE tenant=%s", (order, c["tenant"]))
+        await conn.execute(
+            "UPDATE mockcorp_state SET state=state #- ARRAY['orders', %s] WHERE tenant=%s",
+            (order, c["tenant"]),
+        )
     before = await facts(c, parent)
     turn = await employee_turn(c, sid, "改成 2 席")
     assert "已付款效果发生变化" in turn.get("revision_blocked", "")
     assert await facts(c, parent) == before
-    response = await post(c, f"/v1/procurement/requests/{parent}/revise", {
-        "text": "修订", "purpose": "另一个商品", "payment_proof": proof,
-        "expected_total_cents": q["total_cents"], "lines": [
-            {"item_id": "sandbox-seat", "quantity": 1, "quote": q["quote"]}],
-    })
+    response = await post(
+        c,
+        f"/v1/procurement/requests/{parent}/revise",
+        {
+            "text": "修订",
+            "purpose": "另一个商品",
+            "payment_proof": proof,
+            "expected_total_cents": q["total_cents"],
+            "lines": [{"item_id": "sandbox-seat", "quantity": 1, "quote": q["quote"]}],
+        },
+    )
     assert (response.status_code, response.json().get("detail")) == (
-        409, "procurement_retained_effect_changed")
+        409,
+        "procurement_retained_effect_changed",
+    )
     assert await facts(c, parent) == before
 
 

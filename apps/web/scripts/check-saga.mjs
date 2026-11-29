@@ -13,8 +13,13 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(process.env.W8_BROWSER_URL + "/approvals");
   await page.locator("#credential").fill(process.env.W8_BROWSER_TOKEN);
-  await page.getByRole("button", { name: "连接 / 切换身份" }).click();
+  await page.getByRole("button", { name: "进入工作台" }).click();
   const select = async (id) => {
+    await page
+      .getByRole("navigation", { name: "主导航" })
+      .getByRole("button", { name: "首页", exact: true })
+      .click();
+    await page.getByRole("textbox", { name: "搜索申请" }).fill(id.slice(0, 8));
     await page
       .locator(".request-item")
       .filter({ hasText: id.slice(0, 8) })
@@ -31,6 +36,7 @@ try {
       .includes("已补偿：p1_invite")
   )
     throw new Error("Precise membership compensation missing");
+  await page.getByText("查看操作明细、预演与制度依据", { exact: true }).click();
   if (!(await page.locator("article").innerText()).includes("p1_identity"))
     throw new Error("Approved compensation groups missing");
   await page.screenshot({
@@ -72,11 +78,7 @@ try {
       .includes("补偿结果未知：p1_invite")
   )
     throw new Error("Unknown undo outcome not visible");
-  if (
-    await page
-      .getByRole("button", { name: /执行已批准计划|恢复执行 \/ 重试/ })
-      .count()
-  )
+  if (await page.getByRole("button", { name: /开始办理|继续办理/ }).count())
     throw new Error("Terminal manual state must not offer automatic replay");
   await page.screenshot({
     path: path.resolve("tmp/w8-manual-mobile.png"),
@@ -84,7 +86,7 @@ try {
   });
   await page.reload();
   await page.locator("#credential").fill(process.env.W8_BROWSER_TOKEN);
-  await page.getByRole("button", { name: "连接 / 切换身份" }).click();
+  await page.getByRole("button", { name: "进入工作台" }).click();
   await select(process.env.W8_BROWSER_MANUAL);
   if (
     !(await page.locator("article").innerText())

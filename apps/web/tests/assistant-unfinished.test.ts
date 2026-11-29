@@ -268,8 +268,8 @@ it("clicking 接着办剩余部分 selects onboarding correction, expands form, 
   await button(w, "接着办剩余部分")!.trigger("click");
   await flushPromises();
 
-  const onb = w.get('[aria-label="入职方案编辑"]');
-  expect(onb.get("details.form-fallback").attributes("open")).toBeDefined();
+  const onb = w.get('.assistant-pane [aria-label="入职方案编辑"]');
+  expect(onb.isVisible()).toBe(true);
   expect((onb.get('select').element as HTMLSelectElement)).toBeDefined();
   const selects = onb.findAll("select");
   const corrSelect = selects.find((s) =>
@@ -304,8 +304,8 @@ it("clicking 接着办剩余部分 selects procurement revisionOf, expands form,
   await button(w, "接着办剩余部分")!.trigger("click");
   await flushPromises();
 
-  const proc = w.get('[aria-label="采购方案编辑"]');
-  expect(proc.get("details.form-fallback").attributes("open")).toBeDefined();
+  const proc = w.get('.assistant-pane [aria-label="采购方案编辑"]');
+  expect(proc.isVisible()).toBe(true);
   expect((proc.get('select[aria-label="原申请后继"]').element as HTMLSelectElement).value).toBe(
     "req-proc-1",
   );
@@ -342,7 +342,7 @@ it("clicking 接着办剩余部分 sends correction_id in /proposals for offboar
   await button(fallback.w, "接着办剩余部分")!.trigger("click");
   await flushPromises();
   expect(fallback.w.text()).toContain("保留已办成的 2 项，本次只办剩余部分");
-  const inputs = fallback.w.findAll(".turn.step details.form-fallback input");
+  const inputs = fallback.w.findAll(".assistant-pane .draft-fields input");
   await inputs[0].setValue("emp");
   await inputs[1].setValue("2026-11-20T10:00");
   await button(fallback.w, "生成新方案版本")!.trigger("click");
@@ -478,7 +478,7 @@ it("does not leak initialCorrectionId or retainedCount when switching procuremen
   await button(w, "接着办剩余部分")!.trigger("click");
   await flushPromises();
 
-  const proc = w.get('[aria-label="采购方案编辑"]');
+  const proc = w.get('.assistant-pane [aria-label="采购方案编辑"]');
   expect(proc.text()).toContain("保留已办成的 5 项，本次只办剩余部分");
 
   await proc.get('select[aria-label="原申请后继"]').setValue("req-proc-2");
@@ -506,7 +506,7 @@ it("keeps conversation UI intact when /unfinished returns an error", async () =>
   await flushPromises();
   expect(w.find("textarea#assistant-input").exists()).toBe(true);
   expect(w.find('[aria-label="未办完申请"]').exists()).toBe(false);
-  expect(w.find('[aria-label="入职方案编辑"]').exists()).toBe(true);
+  expect(w.find('[aria-label="入职办理建议"]').exists()).toBe(true);
 });
 
 it("preserves manual onboarding correction selection across confirmHr reload and updates on resumeSeq", async () => {
@@ -647,7 +647,7 @@ it("allows clearing selectedUnfinished back to a fresh submission for offboardin
   await flushPromises();
 
   expect(w.text()).not.toContain("保留已办成的");
-  const inputs = w.findAll(".turn.step details.form-fallback input");
+  const inputs = w.findAll(".assistant-pane .draft-fields input");
   await inputs[0].setValue("emp");
   await inputs[1].setValue("2026-11-20T10:00");
   await button(w, "生成新方案版本")!.trigger("click");

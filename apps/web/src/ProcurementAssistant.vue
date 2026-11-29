@@ -21,9 +21,12 @@ const props = defineProps<{
   resumeSeq?: number;
   busy?: boolean;
   runWrite?: (action: () => Promise<void>) => Promise<void>;
+  sidepane?: boolean;
+  draftTarget?: HTMLElement | null;
 }>();
 const emit = defineEmits<{
   changed: [];
+  "draft-available": [available: boolean];
   conflict: [blocked?: {target: string; reason: string}];
   "version-synced": [
     payload: { conversationId: string; version: number; revision?: number | null },
@@ -129,11 +132,22 @@ const itemChoiceLine = computed(() =>
   // An explicit item prompt may correct a prefilled single-item suggestion.
   (lines.value.length === 1 ? lines.value[0] : undefined),
 );
+function sidepaneSelfNeedsChoice() {
+  return props.sidepane && !!(requirement.value?.self_reference || props.explanation?.self_reference) &&
+    !!options.value?.self_id;
+}
 const localAsk = computed(() => {
   if (generated.value || batchMode.value) return null;
   if (ordinary.value && unresolved.value) return null; // Ordinary turn choices live in the conversation.
   const ask = props.explanation?.ask;
   if (ask?.type === "item" && !itemChoiceLine.value) return null;
+  const explicitSelf = sidepaneSelfNeedsChoice() &&
+    lines.value.length === 1 && lines.value[0].quantity === 1 && !lines.value[0].assignee_ids.length &&
+    options.value?.people.some((p: any) => p.id === options.value.self_id);
+  if (explicitSelf && (!ask || ask.type === "person")) {
+    const self = options.value.people.find((p: any) => p.id === options.value.self_id);
+    return { question: "这一席给谁用？", type: "person", options: [{ value: self.id, label: `${self.id} (${self.department_id})` }] };
+  }
   const canPickAssignee = askAssignee.value || (selfSelected.value && options.value?.people.length <= 6);
   if (ask && !(ordinary.value && ask.type === "quantity") &&
       !(ask.type === "person" && !ask.options.length && canPickAssignee))
@@ -230,10 +244,16 @@ function restore() {
       if (state.quantity_pending) line.quantity = null;
       else if (state.quantity != null) line.quantity = state.quantity;
       if (state.item_id) line.item_id = state.item_id;
-      if (state.self_reference && line.quantity === 1 && !line.assignee_ids.length &&
+      if (!props.sidepane && state.self_reference && line.quantity === 1 && !line.assignee_ids.length &&
           options.value.people.some((p: any) => p.id === options.value.self_id)) {
         line.assignee_ids = [options.value.self_id];
         selfSelected.value = true;
+      }
+    }
+    if (sidepaneSelfNeedsChoice() && !state.draft) {
+      const line = lines.value[0];
+      if (lines.value.length === 1 && line.quantity === 1) {
+        line.assignee_ids = line.assignee_ids.filter((id: string) => id !== options.value.self_id);
       }
     }
     return;
@@ -367,8 +387,12 @@ async function load() {
   if (!alive) return;
   options.value = value;
   restore();
+  if (!ordinary.value && source.value === 'model' && sidepaneSelfNeedsChoice() &&
+      lines.value.length === 1 && lines.value[0].quantity === 1) {
+    lines.value[0].assignee_ids = lines.value[0].assignee_ids.filter((id: string) => id !== value.self_id);
+  }
   if (ordinary.value && value.stock_plan) prepared.value = value.stock_plan;
-  if (!ordinary.value && props.explanation?.self_reference && lines.value.length === 1 &&
+  if (!props.sidepane && !ordinary.value && props.explanation?.self_reference && lines.value.length === 1 &&
       lines.value[0].quantity === 1 && !lines.value[0].assignee_ids.length &&
       value.people.some((p: any) => p.id === value.self_id)) {
     lines.value[0].assignee_ids = [value.self_id];
@@ -667,6 +691,14 @@ async function prepare(saveOnly = false) {
     }
   }
 }
+watch(
+  () => !!options.value && (!!formOpen.value || batchMode.value || choiceEdited.value ||
+    (ordinary.value && !unresolved.value && !!lines.value[0]?.item_id) ||
+    (hasSuggestion.value && !!lines.value[0]?.item_id)),
+  (available) => { if (props.sidepane) emit("draft-available", available); },
+  { immediate: true },
+);
+
 onMounted(() =>
   load().catch((e) => {
     if (alive) error.value = String(e);
@@ -680,7 +712,7 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <section aria-label="采购方案编辑">
+  <section :aria-label="sidepane ? '采购办理建议' : '采购方案编辑'">
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-else-if="blockedTarget === targetKey && blockedReason" role="alert">{{ blockedReason }}</p>
     <template v-if="options">
@@ -754,12 +786,15 @@ onBeforeUnmount(() => {
       <p v-if="runFailed" class="suggest-note">
         这一轮没有得到可用建议。可以换个说法再发一次，或者直接用下面的表单填写。
       </p>
-      <details
-        class="form-fallback"
-        :open="formOpen"
+      <Teleport v-if="!sidepane || draftTarget" :to="draftTarget || undefined" :disabled="!sidepane">
+      <component
+        :is="sidepane ? 'section' : 'details'"
+        :class="sidepane ? 'draft-fields' : 'form-fallback'"
+        :aria-label="sidepane ? '采购方案编辑' : undefined"
+        :open="sidepane ? undefined : formOpen"
         @toggle="formOpen = ($event.target as HTMLDetailsElement).open"
       >
-        <summary>
+        <summary v-if="!sidepane">
           {{
             generated
               ? "修改并重新生成"
@@ -877,7 +912,8 @@ onBeforeUnmount(() => {
         <button class="step-cta" :disabled="busy || exceedsReviewedCapacity || (!conversation.turns.length && !revisionOf) || (ordinary && (!draftReady || !!seatsPending || !!requirement.deferred_assignment))" @click="prepare()">
           取得报价并预演新方案
         </button>
-      </details>
+      </component>
+      </Teleport>
     </template>
   </section>
 </template>

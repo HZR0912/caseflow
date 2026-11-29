@@ -49,7 +49,6 @@ const selectedUnfinished = ref<{
   retainedCount: number;
   seq: number;
 } | null>(null);
-const personnelFormOpen = ref(false);
 const shortBusinessLabels: Record<BusinessType, string> = {
   onboarding: "入职",
   procurement: "采购",
@@ -72,9 +71,7 @@ function resumeUnfinished(item: any) {
     retainedCount: item.retained_count ?? 0,
     seq: (selectedUnfinished.value?.seq ?? 0) + 1,
   };
-  if (["offboarding", "role_change"].includes(item.business_type)) {
-    personnelFormOpen.value = true;
-  }
+  openPane('draft');
 }
 function updateOnboardingCorrection(id: string) {
   if (!selectedUnfinished.value) return;
@@ -414,9 +411,73 @@ function latest(index: number) {
     : undefined;
 }
 const pane = ref<HTMLElement | null>(null);
-// 窄屏下办理单排在对话下方，这个入口把它滚到视口里。
-function showSheet() {
-  pane.value?.scrollIntoView?.({ block: "start" });
+const draftTarget = ref<HTMLElement | null>(null);
+const paneView = ref<'draft' | 'proposal'>('draft');
+const paneOpen = ref(false);
+const paneVisible = computed(() => !!current.value && paneOpen.value);
+const isPersonnel = computed(() => ['offboarding', 'role_change'].includes(current.value?.business_type));
+const showingProposal = computed(() => paneView.value === 'proposal' && !!proposal.value);
+let returnFocus: HTMLElement | null = null;
+let chatScroll = 0;
+function openPane(view: 'draft' | 'proposal', event?: MouseEvent) {
+  if (!paneOpen.value) {
+    returnFocus = event?.currentTarget as HTMLElement ||
+      (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    chatScroll = scroller.value?.scrollTop ?? 0;
+  }
+  paneView.value = view;
+  paneOpen.value = true;
+  if (event || window.matchMedia?.('(max-width: 1000px)').matches) {
+    void nextTick(() => pane.value?.querySelector<HTMLElement>('.pane-heading')?.focus({ preventScroll: true }));
+  }
+}
+function closePane() {
+  paneOpen.value = false;
+  pinned = false;
+  void nextTick(() => {
+    if (scroller.value) scroller.value.scrollTop = chatScroll;
+    const fallback = scroller.value?.querySelector<HTMLElement>('[data-testid="assistant-open-draft"]');
+    (returnFocus?.isConnected && returnFocus !== document.body ? returnFocus : fallback)?.focus({ preventScroll: true });
+  });
+}
+function showSheet(event: MouseEvent) {
+  openPane('proposal', event);
+}
+const childDraftSignal = ref(false);
+function onDraftAvailable(available: boolean) {
+  childDraftSignal.value = available;
+  if (available && !proposal.value) openPane('draft');
+}
+watch(() => proposal.value && `${proposal.value.revision}:${proposal.value.proposal_digest}`, (identity) => {
+  if (identity) openPane('proposal');
+});
+const personnelRunDraft = computed(() => assistantRun.value?.result?.decision?.personnel_draft?.request);
+const runReason = computed(() => assistantRun.value?.result?.reason || assistantRun.value?.reason);
+watch([
+  () => assistantRun.value?.turn_key,
+  () => assistantRun.value?.status,
+  runReason,
+  personnelRunDraft,
+  reloadEpoch,
+], () => {
+  const run = assistantRun.value;
+  if (!isPersonnel.value || !run || run.status === 'stale') return;
+  const draft = personnelRunDraft.value;
+  if (draft) {
+    target.value = draft.target_person_id || '';
+    const date = new Date(draft.proposed_effective_at);
+    effective.value = Number.isNaN(date.valueOf()) ? '' : new Date(date.valueOf() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    department.value = draft.target_department_id || '';
+    jobRole.value = draft.target_job_role || '';
+  }
+  if (draft || run.status === 'waiting' || runReason.value) openPane('draft');
+});
+function resetPane() {
+  paneOpen.value = false;
+  childDraftSignal.value = false;
+  returnFocus = null;
+  chatScroll = 0;
+  target.value = effective.value = department.value = jobRole.value = '';
 }
 function sessionTitle(item: any) {
   return item.id === current.value?.id && current.value?.turns.length
@@ -438,6 +499,12 @@ const title = computed(() => {
 const lastTurn = computed(() => current.value?.turns.at(-1));
 const revisionDraft = computed(() => {
   return lastTurn.value?.revision_draft || null;
+});
+watch(() => revisionDraft.value && [lastTurn.value?.turn_key, revisionDraft.value.parent_id, revisionDraft.value.target_quantity].join(':'), (revision) => {
+  if (revision) openPane('draft');
+});
+watch([procurementRunFailed, () => assistantRun.value?.turn_key, reloadEpoch], ([failed]) => {
+  if (current.value?.business_type === 'procurement' && failed) openPane('draft');
 });
 // 与原“查证本轮需求”的可用条件一致：最新一轮就是当前会话版本。
 const canInvestigate = computed(
@@ -539,7 +606,7 @@ function clearPrivateView() {
   events.value = [];
   unfinishedItems.value = [];
   selectedUnfinished.value = null;
-  personnelFormOpen.value = false;
+  resetPane();
   items.value = [];
   modelState.value = null;
 }
@@ -1093,7 +1160,7 @@ watch(
     events.value = [];
     unfinishedItems.value = [];
     selectedUnfinished.value = null;
-    personnelFormOpen.value = false;
+    resetPane();
     void runLoad(true);
   },
 );
@@ -1115,7 +1182,7 @@ onBeforeUnmount(() => {
   events.value = [];
   unfinishedItems.value = [];
   selectedUnfinished.value = null;
-  personnelFormOpen.value = false;
+  resetPane();
   items.value = [];
   content.value = "";
   entryText.value = "";
@@ -1123,7 +1190,7 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <div class="assistant-shell">
+  <div class="assistant-shell" :class="{ 'has-pane': paneVisible }">
     <Teleport :to="sideTarget || undefined" :disabled="!sideTarget">
       <section class="assistant-side" aria-label="会话区">
         <button
@@ -1218,6 +1285,14 @@ onBeforeUnmount(() => {
         <div class="col">
           <button type="button" class="quiet-btn" @click="showSheet">
             {{ sheetState?.text }}，看办理单
+          </button>
+        </div>
+      </div>
+
+      <div v-if="!proposal && current?.proposals.length" class="sheet-jump">
+        <div class="col">
+          <button v-for="p in current.proposals" :key="p.revision" type="button" class="quiet-btn" :disabled="busy" @click="history(p.revision)">
+            查看版本 {{ p.revision }}
           </button>
         </div>
       </div>
@@ -1484,16 +1559,8 @@ onBeforeUnmount(() => {
                     :retained-count="selectedUnfinished?.retainedCount"
                     @changed="handleChildChanged"
                   />
-                  <details
-                    class="form-fallback"
-                    :open="personnelFormOpen"
-                    @toggle="
-                      personnelFormOpen = (
-                        $event.target as HTMLDetailsElement
-                      ).open
-                    "
-                  >
-                    <summary>改用表单填写</summary>
+                  <Teleport v-if="draftTarget" :to="draftTarget">
+                  <section class="draft-fields" aria-label="人员方案编辑">
                     <p class="suggest-note">
                       服务端核验当前人员范围。本次仅发起流程，HR 及后续职责仍需确认。
                     </p>
@@ -1524,7 +1591,8 @@ onBeforeUnmount(() => {
                     <button type="button" class="step-cta" :disabled="busy || !target || !effective" @click="prepare">
                       生成新方案版本
                     </button>
-                  </details>
+                  </section>
+                  </Teleport>
                 </template>
                 <ProcurementAssistant
                   v-else-if="current.business_type === 'procurement' && (!loading || requiresReload)"
@@ -1545,6 +1613,9 @@ onBeforeUnmount(() => {
                   :resume-seq="selectedUnfinished?.seq"
                   :run-failed="procurementRunFailed"
                   :busy="writeBlocked"
+                  sidepane
+                  :draft-target="draftTarget"
+                  @draft-available="onDraftAvailable"
                   :run-write="runChildWrite"
                   @conflict="previewConflict"
                   @version-synced="onChildVersionSynced"
@@ -1556,6 +1627,9 @@ onBeforeUnmount(() => {
                   :api="api"
                   :conversation="businessConversation"
                   :model-run="assistantRun"
+                  sidepane
+                  :draft-target="draftTarget"
+                  @draft-available="onDraftAvailable"
                   :initial-correction-id="selectedUnfinished?.correctionId"
                   :retained-count="selectedUnfinished?.retainedCount"
                   :resume-seq="selectedUnfinished?.seq"
@@ -1570,6 +1644,15 @@ onBeforeUnmount(() => {
                   此业务的助手字段编辑将在后续业务阶段接通；可恢复已通过 API
                   保存的方案，或进入原办理流程。
                 </p>
+                <button
+                  type="button"
+                  class="quiet-btn"
+                  data-testid="assistant-open-draft"
+                  :aria-expanded="paneVisible && !showingProposal"
+                  @click="openPane('draft', $event)"
+                >
+                  {{ childDraftSignal || proposal ? '编辑草稿' : '改用表单填写' }}
+                </button>
                 <button v-if="modelAvailable !== false" type="button" class="link-btn" :disabled="busy" @click="emit('open', current.business_type)">
                   进入原办理流程
                 </button>
@@ -1742,29 +1825,30 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <aside ref="pane" class="assistant-pane">
-      <section class="sheet" :class="{ blank: !proposal }" aria-label="方案区">
-        <template v-if="!proposal">
-          <h2>办理单</h2>
-          <p v-if="current">尚无当前可确认方案；保存新需求会使旧方案失效。</p>
-          <p v-else>生成方案后，这里列出办理内容、金额和后续审批。</p>
-          <div v-if="current?.proposals.length" class="hist-buttons">
-            <button
-              v-for="p in current.proposals"
-              :key="p.revision"
-              type="button"
-              class="quiet-btn"
-              :disabled="busy"
-              @click="history(p.revision)"
-            >
-              查看版本 {{ p.revision }}
-            </button>
+    <aside v-if="paneVisible" ref="pane" class="assistant-pane" @keydown.esc.stop="closePane">
+      <section v-if="!showingProposal" class="sheet" aria-label="草稿区">
+        <div class="sheet-head">
+          <h2 class="pane-heading" tabindex="-1">{{ shortBusinessLabels[current.business_type as BusinessType] }}草稿 · 未提交</h2>
+          <div class="pane-actions">
+            <button v-if="proposal" type="button" class="quiet-btn" @click="showSheet">返回当前方案</button>
+            <button type="button" class="quiet-btn" @click="closePane">收起</button>
           </div>
-        </template>
-        <template v-else>
+        </div>
+        <div class="sheet-body draft-body">
+          <div ref="draftTarget"></div>
+        </div>
+      </section>
+      <section v-else class="sheet" aria-label="方案区">
+        <template v-if="proposal">
           <div class="sheet-head">
-            <h2>{{ sheetTitles[current.business_type as BusinessType] }}</h2>
-            <span class="rev">方案版本 {{ proposal.revision }}</span>
+            <div>
+              <h2 class="pane-heading" tabindex="-1">办理单（方案版本 {{ proposal.revision }}）</h2>
+              <span class="rev">{{ sheetTitles[current.business_type as BusinessType] }}</span>
+            </div>
+            <div class="pane-actions">
+              <button type="button" class="quiet-btn" @click="openPane('draft', $event)">修改草稿</button>
+              <button type="button" class="quiet-btn" @click="closePane">收起</button>
+            </div>
           </div>
           <div class="sheet-body">
             <p v-if="sheetState" class="state" :class="sheetState.tone">

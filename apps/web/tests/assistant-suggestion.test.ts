@@ -14,7 +14,7 @@ function button(w: any, label: string) {
   return w.findAll("button").find((b: any) => b.text() === label);
 }
 function formOpen(w: any) {
-  return w.get("details.form-fallback").attributes("open") !== undefined;
+  return w.find(".assistant-pane .draft-fields").exists() || w.find("details.form-fallback[open]").exists();
 }
 
 function procurement(modelSelection: any, extra: any = {}) {
@@ -260,8 +260,9 @@ it("未配置模型：提示可以使用工作台，表单收起，按钮进入�
   expect(w.text()).toContain("未配置模型");
   expect(w.text()).toContain("可以使用工作台办理");
   expect(formOpen(w)).toBe(false);
-  // 表单仍在页面里，展开后可用；默认不占对话。
-  expect(w.find("details.form-fallback input").exists()).toBe(true);
+  expect(w.find(".assistant-conv .turn.step input").exists()).toBe(false);
+  await w.get('[data-testid="assistant-open-draft"]').trigger("click");
+  expect(w.find(".assistant-pane input").exists()).toBe(true);
   await button(w, "去工作台办理")!.trigger("click");
   expect(w.emitted("open")).toEqual([["offboarding"]]);
 });

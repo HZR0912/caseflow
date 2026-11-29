@@ -31,7 +31,7 @@
 .app-shell .assistant-shell {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(384px, 32vw, 600px);
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   gap: 0;
   align-items: stretch;
@@ -39,6 +39,9 @@
   color: var(--ink);
   font-size: 15px;
   line-height: 1.65;
+}
+.app-shell .assistant-shell.has-pane {
+  grid-template-columns: minmax(0, 1fr) clamp(384px, 32vw, 600px);
 }
 .assistant-side .num,
 .assistant-conv .num,
@@ -278,7 +281,7 @@
   overflow-wrap: anywhere;
 }
 .assistant-conv .sheet-jump {
-  display: none;
+  display: block;
   flex: none;
   border-bottom: 1px solid var(--col-line);
   background: var(--band);
@@ -601,6 +604,28 @@
   color: var(--ink);
   font-size: 15px;
 }
+.assistant-pane .pane-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.assistant-pane .sheet-body.draft-body {
+  padding-bottom: max(32px, env(safe-area-inset-bottom));
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.assistant-pane .draft-fields label {
+  display: block;
+  margin-block: 8px;
+}
+.assistant-pane .draft-fields :is(input:not([type=checkbox]), select) {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+}
+.assistant-pane .draft-fields :is(button, a) {
+  margin-block: 4px;
+}
 .assistant-pane .sheet-head {
   flex: none;
   display: flex;
@@ -821,7 +846,7 @@
   margin-top: 10px;
 }
 
-/* ---------- 窄于 1000px：对话和办理单上下排，整页滚动 ---------- */
+/* ---------- 窄屏：办理单与草稿使用覆盖式抽屉 ---------- */
 @media (max-width: 1000px) {
   .app-shell.view-assistant {
     height: auto;
@@ -843,15 +868,13 @@
   .assistant-conv .conv-turns {
     overflow: visible;
   }
-  .assistant-conv .sheet-jump {
-    display: block;
-  }
   .app-shell .assistant-pane {
-    padding: 16px;
-    border-top: 1px solid var(--col-line);
-  }
-  .assistant-pane .sheet-body {
-    overflow: visible;
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(100%, 560px);
+    z-index: 100;
+    padding: 12px;
+    box-shadow: 0 0 0 100vmax rgb(0 0 0 / 28%);
   }
   .assistant-conv .col {
     padding: 0 16px;

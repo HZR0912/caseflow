@@ -2,7 +2,6 @@ import { mount, flushPromises } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../src/App.vue";
 import AssistantConversation from "../src/AssistantConversation.vue";
-import ProcurementAssistant from "../src/ProcurementAssistant.vue";
 import { ApiError, capabilities, token } from "../src/session";
 import { capabilityFixture, employeeBusinesses } from "./capability-fixture";
 
@@ -328,7 +327,8 @@ describe("P0 采购对话状态恢复、版本单调与单写互斥", () => {
     wrappers.push(w);
     await flushPromises();
 
-    const proc = w.getComponent(ProcurementAssistant);
+    await w.get('[data-testid="assistant-open-draft"]').trigger("click");
+    const proc = w.get(".assistant-pane");
     await proc.get('select[aria-label="选择商品"]').setValue("ci-seat");
     await proc.get('select[aria-label="确认使用人"]').setValue(["emp"]);
     await button(proc, "取得报价并预演新方案")!.trigger("click");
@@ -339,7 +339,7 @@ describe("P0 采购对话状态恢复、版本单调与单写互斥", () => {
     expect(w.text()).toContain("会话版本 2");
     // 2. Screen is NOT cleared, user form and chat textarea remain present
     expect(w.find("textarea#assistant-input").exists()).toBe(true);
-    expect(proc.get('[role="alert"]').text()).toContain("采购预演服务暂不可用");
+    expect(w.get('.assistant-conv .turn.step [role="alert"]').text()).toContain("采购预演服务暂不可用");
     expect(w.text()).not.toContain("已提交结果按原确认恢复");
 
     // 3. Subsequent chat turn uses expected_version: 2 (NO 409!)
@@ -378,7 +378,8 @@ describe("P0 采购对话状态恢复、版本单调与单写互斥", () => {
     expect(state.items[0].current_revision).toBe(1);
 
     await w.get("textarea#assistant-input").setValue("保留这条输入");
-    const proc = w.getComponent(ProcurementAssistant);
+    await w.get('[data-testid="assistant-open-draft"]').trigger("click");
+    const proc = w.get(".assistant-pane");
     await proc.get('select[aria-label="选择商品"]').setValue("ci-seat");
     await proc.get('select[aria-label="确认使用人"]').setValue(["emp"]);
     await button(proc, "取得报价并预演新方案")!.trigger("click");
@@ -392,7 +393,7 @@ describe("P0 采购对话状态恢复、版本单调与单写互斥", () => {
     expect(
       (w.get("textarea#assistant-input").element as HTMLTextAreaElement).value,
     ).toBe("保留这条输入");
-    expect(proc.get('[role="alert"]').text()).toContain("采购预演服务暂不可用");
+    expect(w.get('.assistant-conv .turn.step [role="alert"]').text()).toContain("采购预演服务暂不可用");
     expect(w.find(".assistant-pane").text()).not.toContain("old-proposal");
   });
 
@@ -458,7 +459,8 @@ describe("P0 采购对话状态恢复、版本单调与单写互斥", () => {
     wrappers.push(w);
     await flushPromises();
 
-    const proc = w.getComponent(ProcurementAssistant);
+    await w.get('[data-testid="assistant-open-draft"]').trigger("click");
+    const proc = w.get(".assistant-pane");
     await proc.get('select[aria-label="选择商品"]').setValue("ci-seat");
     await proc.get('select[aria-label="确认使用人"]').setValue(["emp"]);
 

@@ -7,8 +7,15 @@ const props = defineProps<{
   initialCorrectionId?: string;
   retainedCount?: number;
   resumeSeq?: number;
+  sidepane?: boolean;
+  draftTarget?: HTMLElement | null;
 }>();
-const emit = defineEmits<{ changed: []; select: [id: string]; selectCorrection: [id: string] }>();
+const emit = defineEmits<{
+  changed: [];
+  select: [id: string];
+  selectCorrection: [id: string];
+  "draft-available": [available: boolean];
+}>();
 const options = ref<any>(null),
   batch = ref<any>(null),
   catalog = ref<any[]>([]);
@@ -100,6 +107,14 @@ function refold() {
     (!!correction.value ||
       (!complete.value && !askPerson.value && options.value.people.length > 0));
 }
+watch(
+  () => !!options.value && !rootOfBatch.value && (!!correction.value || !!people.value.length ||
+    !!items.value.length || !!modelSource.value || formOpen.value ||
+    props.conversation.turns.some((turn: any) => !!turn.facts?.onboarding_draft)),
+  (available) => { if (props.sidepane) emit("draft-available", available); },
+  { immediate: true },
+);
+
 function onCorrectionChange() {
   correctionTouched = true;
   emit("selectCorrection", correction.value);
@@ -481,7 +496,7 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <section aria-label="入职方案编辑">
+  <section :aria-label="sidepane ? '入职办理建议' : '入职方案编辑'">
     <p v-if="error" role="alert">{{ error }}</p>
     <template v-if="options">
       <p v-if="modelSource" aria-label="模型建议关联" class="suggest-note">
@@ -582,12 +597,15 @@ onBeforeUnmount(() => {
       <p v-else-if="settled && needsHr" class="suggest-note need">
         所选人员的日期、岗位或资源还需 HR 确认，请在下面的表单里核对。
       </p>
-      <details
-        class="form-fallback"
-        :open="formOpen"
+      <Teleport v-if="!sidepane || draftTarget" :to="draftTarget || undefined" :disabled="!sidepane">
+      <component
+        :is="sidepane ? 'section' : 'details'"
+        :class="sidepane ? 'draft-fields' : 'form-fallback'"
+        :aria-label="sidepane ? '入职方案编辑' : undefined"
+        :open="sidepane ? undefined : formOpen"
         @toggle="formOpen = ($event.target as HTMLDetailsElement).open"
       >
-        <summary>
+        <summary v-if="!sidepane">
           {{
             generated
               ? "修改并重新生成"
@@ -735,7 +753,8 @@ onBeforeUnmount(() => {
         <button class="step-cta" :disabled="busy || !options.people.length" @click="perform">
           {{ people.length > 1 ? "建立逐人关联批次" : "核对依据并预演入职方案" }}
         </button>
-      </details>
+      </component>
+      </Teleport>
     </template>
     <p v-else-if="!error">正在读取当前授权 HR 与岗位依据</p>
   </section>

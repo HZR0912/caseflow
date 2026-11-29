@@ -56,7 +56,8 @@ it.each(['assistant_candidate_evidence_mismatch', 'assistant_fact_reference_inva
   await flushPromises();
   expect(w.text()).toContain('等待原因');
   expect(w.text()).toContain(reason==='assistant_candidate_evidence_mismatch'?'报价依据不一致':'事实引用字段与来源不匹配');
-  expect(w.text()).toContain('尚无当前可确认方案');
+  expect(w.find('[aria-label="方案区"]').exists()).toBe(false);
+  expect(w.text()).not.toContain('确认并提交');
   expect(api.mock.calls.every(([path])=>!path.endsWith('/submissions'))).toBe(true);
   w.unmount();
 });

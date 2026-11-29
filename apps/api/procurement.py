@@ -174,6 +174,13 @@ async def manual_close(
     return await close(service, subject, request_id, body.reason, key)
 
 
+@router.post("/requests/{request_id}/late-receipts")
+async def late_receipt(request_id: str, subject: SubjectDep, service: ApprovalDep):
+    from core.procurement import late_receipts
+
+    return await late_receipts.record(service, subject, request_id)
+
+
 @router.post("/quote")
 async def quote(body: intake.ProcurementLine, access: SupplierDep, subject: SubjectDep):
     started = perf_counter()

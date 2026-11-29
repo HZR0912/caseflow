@@ -139,6 +139,22 @@ async def project(conn, subject, saved, *, visible_batches: set[str] | None = No
     if people:
         _, rows = await directory_people(conn, subject, person_ids=people)
         display = {row["id"]: row["display_name"] for row in rows}
+    receipts = await (
+        await conn.execute(
+            "SELECT batch_request_id,step_id,order_id,item_id,person_id,seat_id,"
+            "delivered_at,received_at,recorded_by FROM procurement_late_receipts "
+            "WHERE tenant=%s AND request_id=%s ORDER BY id",
+            (saved["tenant"], saved["request_id"]),
+        )
+    ).fetchall()
+    for index, receipt in enumerate(receipts):
+        batch_id = receipt["batch_request_id"]
+        if batch_id != saved["request_id"] and batch_id not in visible_batches:
+            receipt = dict(
+                receipt, batch_request_id=None, person_id=None, step_id=None, seat_id=None
+            )
+        person = receipt["person_id"]
+        receipts[index] = dict(receipt, display_name=display.get(person) or person)
     return {
         "actor": saved["actor"],
         "reason": saved["reason"],
@@ -148,6 +164,9 @@ async def project(conn, subject, saved, *, visible_batches: set[str] | None = No
             dict(seat, display_name=display.get(seat["person_id"]) or seat["person_id"])
             for seat in seats
         ],
+        "current_delivered_seats": snapshot["delivered_seats"] + len(receipts),
+        "current_unverified_seats": snapshot["unverified_seats"] - len(receipts),
+        "late_receipts": receipts,
     }
 
 

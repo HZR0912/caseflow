@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { fmt, manualClosureLabel, type ManualClosure } from './workflow';
+import { fmt, manualClosureCounts, manualClosureLabel, type ManualClosure } from './workflow';
 
 defineProps<{ result?: any; manualClosure?: ManualClosure; closed?: boolean }>();
 const labels: Record<string, string> = {
@@ -15,13 +15,21 @@ const labels: Record<string, string> = {
     <h3>{{ manualClosureLabel }}</h3>
     <p>结案原因：{{ manualClosure.reason }}</p>
     <p>结案人 {{ manualClosure.actor }} · {{ fmt(manualClosure.closed_at) }}</p>
-    <p>已交付 {{ manualClosure.delivered_seats }} / {{ manualClosure.expected_seats }} 席 · 结案时未核实 {{ manualClosure.unverified_seats }} 席</p>
+    <p>{{ manualClosureCounts(manualClosure) }}</p>
     <p>原订单：{{ manualClosure.orders.join('、') || '尚无已证实订单' }}</p>
     <ul aria-label="结案席位">
       <li v-for="(seat, index) in manualClosure.seats" :key="index">
         {{ seat.display_name || seat.person_id || '未确认使用人' }} · {{ seat.status === 'delivered' ? '已交付' : '结案时未核实' }}
         · 商品 {{ seat.item_id }}<template v-if="seat.order_id"> · 订单 {{ seat.order_id }}</template>
         <template v-if="seat.batch_request_id"> · 批次 {{ seat.batch_request_id }}</template>
+      </li>
+    </ul>
+    <ul v-if="manualClosure.late_receipts?.length" aria-label="结案后补记回执">
+      <li v-for="(item, index) in manualClosure.late_receipts" :key="item.seat_id == null ? index : `${item.order_id}:${item.seat_id}`">
+        {{ item.display_name || item.person_id || '已脱敏接收人' }} · 席位 {{ item.seat_id ?? '已脱敏' }}
+        · 商品 {{ item.item_id }} · 订单 {{ item.order_id }}<template v-if="item.batch_request_id"> · 批次 {{ item.batch_request_id }}</template>
+        <div>交付时间：{{ item.delivered_at ? fmt(item.delivered_at) : '未知（未以回执接收时间替代）' }}</div>
+        <div>回执接收时间：{{ fmt(item.received_at) }}</div>
       </li>
     </ul>
   </section>

@@ -1,6 +1,18 @@
 import { computed, onScopeDispose, ref, watch } from 'vue';
 import { ApiError } from './session';
 
+export type LateReceiptRecord = {
+  seat_id: string | null;
+  order_id: string;
+  item_id: string;
+  batch_request_id: string | null;
+  step_id: string | null;
+  person_id: string | null;
+  display_name: string | null;
+  delivered_at: string | null;
+  received_at: string;
+};
+
 export type ManualClosure = {
   reason: string;
   actor: string;
@@ -17,12 +29,26 @@ export type ManualClosure = {
     item_id: string;
     batch_request_id: string | null;
   }[];
+  current_delivered_seats?: number;
+  current_unverified_seats?: number;
+  late_receipts?: LateReceiptRecord[];
 };
+
+export function manualClosureCounts(closure: ManualClosure, context: 'detail' | 'history' = 'detail'): string {
+  const { delivered_seats, expected_seats, unverified_seats, current_delivered_seats, late_receipts } = closure;
+  const history = context === 'history';
+  const atClosure = `${delivered_seats}/${expected_seats}`;
+  const counts = late_receipts?.length
+    ? `结案时 ${atClosure}${history ? '' : ' 席'} · 目前已确认 ${current_delivered_seats ?? delivered_seats}/${expected_seats} 席`
+    : `已交付 ${history ? atClosure : `${delivered_seats} / ${expected_seats}`} 席`;
+  return history ? counts : `${counts} · 结案时未核实 ${unverified_seats} 席`;
+}
 
 type ManualClosureFields = {
   manually_closed?: boolean;
   manual_closure?: ManualClosure;
   can_manual_close?: boolean;
+  can_check_late_receipts?: boolean;
   allocation_scope?: { available: boolean; reason?: string };
 };
 

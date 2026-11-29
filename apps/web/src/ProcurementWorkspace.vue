@@ -20,6 +20,7 @@ import {
   operationName,
   nextAction,
   isProcurementClosed,
+  manualClosureCounts,
   manualClosureLabel,
   useManualClosure,
   stageName,
@@ -68,6 +69,7 @@ const items = ref<any[]>([]),
 const activeRequests = computed(() => requests.value.filter(row => !isProcurementClosed(row)));
 const closedRequests = computed(() => requests.value.filter(row => row.manual_closure));
 const selectedClosed = computed(() => isProcurementClosed(selected.value));
+const canCheckLateReceipts = computed(() => selectedClosed.value && Boolean(selected.value?.can_check_late_receipts));
 const {
   eligible: canManualClose, reason: closureReason, error: closureError, submit: closeManually,
 } = useManualClosure(() => selected.value, () => JSON.stringify(props.identity), props.api);
@@ -707,6 +709,30 @@ async function checkAllocation() {
     }
   } finally {
     if (allocationCheckGeneration.value === ticket) allocationCheckGeneration.value = undefined;
+  }
+}
+async function checkLateReceipts() {
+  const root = selected.value?.id;
+  if (!root || !canCheckLateReceipts.value) return;
+  const ticket = generation;
+  let detailTicket = detailGeneration;
+  const isCurrent = () => ticket === generation && detailTicket === detailGeneration && selected.value?.id === root;
+  try {
+    const { late_receipt_result, ...detail } = await props.api(
+      `/v1/procurement/requests/${encodeURIComponent(root)}/late-receipts`, { method: 'POST' },
+    );
+    if (!isCurrent()) return;
+    // Do not let a detail or list read started before the check overwrite the result.
+    detailTicket = ++detailGeneration;
+    selected.value = detail;
+    notice.value = late_receipt_result?.recorded
+      ? '已核对并补记匹配回执。'
+      : late_receipt_result?.duplicate
+        ? '已确认此前补记结果，未重复计数。'
+        : '暂未发现匹配的可补记回执，结案快照未改变。';
+    await refresh(false, true);
+  } catch (e) {
+    if (isCurrent()) throw e;
   }
 }
 async function submitManualClosure() {
@@ -1572,7 +1598,7 @@ onUnmounted(() => {
       <ul>
         <li v-for="row in closedRequests" :key="row.id">
           <button type="button" :disabled="busy" @click="act(() => open(row.id), true)">{{ row.id }}</button>
-          · {{ row.summary?.purpose || '采购申请' }} · 已交付 {{ row.manual_closure.delivered_seats }}/{{ row.manual_closure.expected_seats }} 席
+          · {{ row.summary?.purpose || '采购申请' }} · {{ manualClosureCounts(row.manual_closure, 'history') }}
           <p>结案原因：{{ row.manual_closure.reason }}</p>
         </li>
       </ul>
@@ -1784,6 +1810,7 @@ onUnmounted(() => {
       </p>
       <BusinessSummary v-if="selected.business" :business="selected.business" :manual-closure="selected.manual_closure" />
       <ProcurementOutcome v-else :result="selected.procurement_result" :manual-closure="selected.manual_closure" />
+      <button v-if="canCheckLateReceipts" type="button" :disabled="busy" @click="act(checkLateReceipts)">核对迟到回执</button>
       <p v-if="selected.procurement_result && !selectedClosed">
         {{ selected.snapshot?.procurement?.refund ? "退款" : "交付" }}：{{
           selected.snapshot?.procurement?.refund &&

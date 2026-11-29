@@ -922,6 +922,7 @@ class ApprovalService:
         from core.procurement.manual_closure import visible_batch_ids
 
         can_resolve = await self.permitted(subject, "approval.resolve")
+        can_resolve_request = await self.permitted(subject, "approval.resolve", request_id)
         visible_batches = await visible_batch_ids(self, subject, request_id)
         async with self.session() as (conn, graph):
             row = await self.row(conn, request_id, subject)
@@ -935,6 +936,7 @@ class ApprovalService:
                     row,
                     subject,
                     can_resolve=can_resolve,
+                    can_resolve_request=can_resolve_request,
                     visible_batches=visible_batches,
                 )
             state = await graph.aget_state(self.config(request_id))

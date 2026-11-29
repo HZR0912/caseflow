@@ -585,6 +585,23 @@ async def waiting(service, conn, row, gate, *, park_job=False):
     row.update(status=status, current_gate=gate["gate_id"])
 
 
+def _without_execution_credentials(value):
+    """Closed workflows need the business evidence, not the keys used to execute it."""
+    if isinstance(value, dict):
+        return {
+            k: _without_execution_credentials(v)
+            for k, v in value.items()
+            if not (
+                k in {"key", "receipt_key", "payment_receipt_key", "idempotency_key"}
+                and isinstance(v, str)
+                and v.startswith("cf7:")
+            )
+        }
+    if isinstance(value, list):
+        return [_without_execution_credentials(v) for v in value]
+    return value
+
+
 async def view(
     service,
     conn,
@@ -593,6 +610,7 @@ async def view(
     state=None,
     *,
     can_resolve: bool = False,
+    can_resolve_request: bool = False,
     visible_batches: set[str] | None = None,
 ):
     entries = await gates(conn, row["id"])
@@ -601,6 +619,7 @@ async def view(
     if current and not current["decision"] and row["status"] not in TERMINAL:
         available = await candidates(service, conn, row, current)
     result = service.view(row)
+    result["can_check_late_receipts"] = False
     from core.graph.corrections import project
 
     result["corrections"] = await project(conn, row["tenant"], "approval", row["id"])
@@ -853,6 +872,10 @@ async def view(
                 result["manual_closure"] = await manual_closure.project(
                     conn, subject, closure, visible_batches=visible_batches
                 )
+                result["can_check_late_receipts"] = bool(
+                    can_resolve_request and result["manual_closure"]["current_unverified_seats"] > 0
+                )
+                # Supplementary receipts affect only the current counts in manual_closure.
                 delivery = result["procurement_result"]
                 snapshot = closure["closure_snapshot"]
                 delivery.update(
@@ -896,6 +919,8 @@ async def view(
     payments = await payment_evidence(conn, row, result)
     result["business"] = business_projection(result, payments=payments)
     result["business"]["payments"] = payments
+    if result.get("manually_closed"):
+        return _without_execution_credentials(result)
     return result
 
 

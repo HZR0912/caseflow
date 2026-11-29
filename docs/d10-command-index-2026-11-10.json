@@ -1,0 +1,99 @@
+{
+  "generated_at": "2026-11-10T12:20:00+08:00",
+  "working_directory": "D:/AI item/caseflow",
+  "model_calls": 0,
+  "planning_providers": [],
+  "migration_head": "0035_followup_explanations",
+  "environment": {
+    "postgres": "caseflow-p8-verify-pg-20261103:15432",
+    "redis": "caseflow-p8-verify-redis-20261103:16379",
+    "opa": "per-test isolated real OPA binary",
+    "api_worker_supplier": "per-test isolated processes",
+    "mockcorp": "synthetic local provider; HTTP/MCP stdio depending on test"
+  },
+  "commands": [
+    {
+      "name": "live_start",
+      "command": "uv run python -m scripts.p9_demo_session start",
+      "exit_code": 0,
+      "evidence": "tmp/p9-live-demo-20261110-115752/ready.json"
+    },
+    {
+      "name": "live_ready",
+      "command": "uv run python -m scripts.p9_demo_session status",
+      "exit_code": 0,
+      "evidence": "tmp/p9-live-demo-20261110-115752/ready.json"
+    },
+    {
+      "name": "procurement_revision",
+      "command": "uv run python -m scripts.verify_integration tests/p7_browser_acceptance.py::test_real_page_revision_creates_fresh_approval_and_executes_once -q --tb=short --junitxml=tmp/d10-demo-procurement-revision-2/results.xml",
+      "exit_code": 0,
+      "evidence": "tmp/d10-demo-procurement-revision-2/run.log"
+    },
+    {
+      "name": "procurement_high",
+      "command": "uv run python -m scripts.verify_integration tests/p7_browser_acceptance.py::test_real_p7_pages_low_high_and_unassigned_refund -q --tb=short --junitxml=tmp/d10-demo-procurement-high/results.xml",
+      "exit_code": 0,
+      "evidence": "tmp/d10-demo-procurement-high/run.log"
+    },
+    {
+      "name": "personnel_blocked",
+      "command": "uv run python -m scripts.verify_integration tests/p6_browser_acceptance.py::test_real_pages_preserve_handover_effects_when_receiver_leaves -q --tb=short --junitxml=tmp/d10-demo-personnel-blocked/results.xml",
+      "exit_code": 0,
+      "evidence": "tmp/d10-demo-personnel-blocked/run.log"
+    },
+    {
+      "name": "live_stop",
+      "command": "uv run python -m scripts.p9_demo_session stop",
+      "exit_code": 0,
+      "evidence": "tmp/p9-live-demo-20261110-115752/ready.json"
+    },
+    {
+      "name": "live_status_stopped",
+      "command": "uv run python -m scripts.p9_demo_session status",
+      "exit_code": 0,
+      "evidence": "tmp/p9-live-demo-20261110-115752/ready.json"
+    },
+    {
+      "name": "migration_head",
+      "command": "uv run alembic heads",
+      "exit_code": 0,
+      "evidence": "console: 0035_followup_explanations (head)"
+    },
+    {
+      "name": "sensitive_scan",
+      "command": "Select-String D10 docs, README, AGENTS, .env.example",
+      "exit_code": 0,
+      "evidence": "console: sensitive_scan=clean"
+    },
+    {
+      "name": "git_diff_check",
+      "command": "git -c core.whitespace=cr-at-eol diff --check",
+      "exit_code": 0,
+      "evidence": "console: no output"
+    },
+    {
+      "name": "frontend_test",
+      "command": "npm test -- --run",
+      "exit_code": 0,
+      "evidence": "176 passed"
+    },
+    {
+      "name": "frontend_build",
+      "command": "npm run build",
+      "exit_code": 0,
+      "evidence": "vue-tsc and vite build passed"
+    },
+    {
+      "name": "d10_doc_check",
+      "command": "uv run python -m scripts.d10_doc_check",
+      "exit_code": 0,
+      "evidence": "console: checked_files=9, errors=0"
+    }
+  ],
+  "cleanup": {
+    "method": "scripts.verify_integration finally drops only random caseflow_verify_* databases; p9_demo_session stop closes only its own API/worker/supplier",
+    "business_database_downgrade": "not run",
+    "other_processes_or_evidence_deleted": false
+  }
+}

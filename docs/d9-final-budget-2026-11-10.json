@@ -1,0 +1,50 @@
+{
+  "budget_id": "d9-cumulative-fee-capped-20261109",
+  "ledger": "tmp/d9-20261109/model-call-budget.json",
+  "ledger_sha256": "1d7526aea33cbf21b5147abef77bae7159fce985e532c741b1550ebafad8c8fb",
+  "cap_usd": "1.00",
+  "calls": 267,
+  "cumulative_reserved_usd": "0.96776220",
+  "available_reservation_usd": "0.03223780",
+  "usage_estimated_usd": "0.1730565",
+  "provider_invoice_usd": null,
+  "input_tokens": 518395,
+  "output_tokens": 14615,
+  "unknown_usage_calls": [],
+  "increment_calls": 73,
+  "increment_reserved_usd": "0.22538910",
+  "increment_usage_estimate_usd": "0.0368334",
+  "cap_changes": [
+    {
+      "time": "2026-11-09T14:20:48.844942+00:00",
+      "authorization": "user-20261109-d9-add-usd-0.15-total-usd-0.75",
+      "from_usd": "0.60",
+      "to_usd": "0.75",
+      "previous_sha256": "ca88f1be1ca3c39b61d6837ebb3fc6392a8db848a162e8863c8ebbc691e43b64",
+      "calls": 146,
+      "reserved_usd": "0.59617350"
+    },
+    {
+      "time": "2026-11-09T16:00:59.241320+00:00",
+      "authorization": "user-20261109-d9-add-usd-0.25-total-usd-1.00",
+      "from_usd": "0.75",
+      "to_usd": "1.00",
+      "previous_sha256": "84fd0f0d455784d48f7390eaa4d45094c2e354d40aa53c83f0315a047f82d420",
+      "calls": 194,
+      "reserved_usd": "0.74237310"
+    }
+  ],
+  "round_usd": 0.06,
+  "limits": {
+    "model_calls": 3,
+    "tool_calls": 6,
+    "output_tokens": 900,
+    "input_bytes": 24000,
+    "run_seconds": 45
+  },
+  "no_historical_reservations_released": true,
+  "paid_calls_stopped": true,
+  "price_basis": "Existing approved DeepSeek configuration, input .3 / output 1.2 USD per million; no new public-price or invoice verification.",
+  "reservations_are_not_actual_expenditure": true,
+  "usage_estimates_are_not_supplier_invoice": true
+}

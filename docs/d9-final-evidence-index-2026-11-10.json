@@ -1,0 +1,1294 @@
+{
+  "generated_at": "2026-11-10T03:15:07.394270+00:00",
+  "artifacts": [
+    {
+      "path": "tmp/d9-source-closeout-20261109/actual-failure-after-fix.json",
+      "sha256": "5a22ca06ee2eef301ca9a369b831d50fa7b17f896eb72a45202989cfcfce56e0"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/actual-failure-before-fix.json",
+      "sha256": "051d80eb362425e8ebd0f56116eb50adf03fa4cca51762bbbd552c1ab52525be"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/applicability-files.json",
+      "sha256": "8359b1b71fa15ee342a31b215059fd79b5f6fbc1018bf8c9868f6ec622024d4e"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/baseline.json",
+      "sha256": "d8d4631e3e42534e24d7b21beea9e7fbb10a519191049f12d4f508e55f03cea4"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/budget-before.py",
+      "sha256": "12b98eff199b8b49b60759f62fb768ef840bb9ba6cae74bb17cd8b906094ae50"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/budget-before.py.diff",
+      "sha256": "625879c0ebb50e25aae93c92cf472da78c25f3610c2f24f036ac2e614babc34a"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/budget-file-occupation-diagnosis.json",
+      "sha256": "3e7da23e1008a10e46d146063ea238260c89b6c910e35691fe8364194b5f5232"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/business-crosscheck.json",
+      "sha256": "b736a3eaf78104109851da7f9668dfcf4fda7b809ba71031fd0df5dd51b4f279"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/candidate-reference-after-fix.json",
+      "sha256": "26a923aaecccc5a157cdbd0a83ede77c5813049a38a043b8931cced856e0f95d"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/candidate-reference-before-fix.json",
+      "sha256": "b67823016f3bf767b78c0e43d49379c7f64a127e79bd2d01f15314b207b19c76"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/cap-addition.json",
+      "sha256": "71b08f95ad50ce3d28b1e99491480b47fa93aaf119844b64e48c4297fbe9641e"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/crosscheck_final_business.py",
+      "sha256": "e2bf53de53bf4dd7d1e6d5d43c9434b50ea25314a3813c2e7b677eb16581ab1d"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/git-status-before.txt",
+      "sha256": "93695cff1e27c3fa5dc0efe40d0df5d8c8ac10157ea524dd7cad5edbef3f3b78"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/ledger-before-cap-addition.json",
+      "sha256": "84fd0f0d455784d48f7390eaa4d45094c2e354d40aa53c83f0315a047f82d420"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-before-onboarding-proof.py",
+      "sha256": "32037b7212bff614a434dbe31da5c2faee9a79a42c4a7832a9837eab19c6f123"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-before.py",
+      "sha256": "6cfabeccd491655ba458553c6a751e188246274039b83b769729d8f3de3fbbb1"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-before.py.diff",
+      "sha256": "92c6c62dc69a8a98187feca9a28a3d1f7f433cdff198bafac62876b39ceb2cd3"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/onboarding-citation-after-fix.json",
+      "sha256": "32f78de97445f54b0bd01e9798dc7f0f03371dae40a21ac5a99be217fb368869"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/onboarding-citation-before-fix.json",
+      "sha256": "3550e6282395c10f4de3a28978636045661c52f35bb17d2a0b0994e50994b2b6"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/personnel-actual-envelope-comparison-final.json",
+      "sha256": "6009ecaf7e9eae4a0407a960af8486d2ee7eb6ec26f5a1e8a6e75b87b24b5d83"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/personnel-actual-envelope-comparison.json",
+      "sha256": "be891cd51636b42ecb18e125cef788adc84cf71bcf43172876cac1d6edcdd05c"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/personnel-final-envelope-applicability.json",
+      "sha256": "de03bbab258dc44c1fa3ac868afcbd4bbbe281c8d29a1eb2e2fffb6145c61921"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/procurement-final-envelope-applicability.json",
+      "sha256": "30df19d435c217db32efc093315f0b66d11ec874393e0a737f33b0876631dfe3"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/protocol-freeze-citations.json",
+      "sha256": "6a288804bbbfe4f81afa22e424b49ab1b5e4a0f617df974b0d3dfbd5352b5956"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/protocol-freeze-final.json",
+      "sha256": "6388b1f84832bd31e9c6498f2b02025cc9d851820f4512400dc02992cdfd8674"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/protocol-freeze.json",
+      "sha256": "3d3dd0a58dcbd60dd94966f9e32778b8346217fd5f6ecb12b3f1a0465e4a3e52"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/reader-collision-test-budget.json",
+      "sha256": "24bc8909e45a26b76ed0e3557758c60c99228471ee4f204c5ef49796ef3ee90e"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/reader-collision-test-budget.lock",
+      "sha256": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/zero-fee-preflight.json",
+      "sha256": "edc51bc01be80193ade5cdd9fd5138457b4a54ad212ca34159e13e81e2df5a4c"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-affected-r1/O01.json",
+      "sha256": "4ff1d5c890af09eb6dbf1f627c978fe116e2002770a4369cc6e53a5ee2bf1c7e"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-affected-r1/O02.json",
+      "sha256": "2c3621935bdd5db6b8925abcdf1cb7d6252bc836d3de0aa020e3aa5d463b4fee"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-affected-r1/O03.json",
+      "sha256": "2e14d9ae0f6cee3878de85b351b87381b3d6396d596766b40bb88f47e30513fb"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-affected-r1/O04.json",
+      "sha256": "658fcc32d34df9e4aa02fa8159b29f4f66716a1767916e1679936b9c5a06ca15"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-affected-r1/P01.json",
+      "sha256": "28ea25bee1e076a46a8fbd6c4c11ad82bf8dbf28f8576d480e292c74bdfd3a98"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-affected-r1/P02.json",
+      "sha256": "6d157b031aed381d452df29e7bfc06ceee796cab5807becb9e02a5b8635eebff"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-affected-r1/P03.json",
+      "sha256": "19d2db228e351fe48750f877efd7b78058a80b28600bf699982fc7bd1dba75ba"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-affected-r1/P04.json",
+      "sha256": "301aeda3d7980a1d5ccee2481a6dd243f10c70b5337e0dc5a61c386d02171cb5"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-affected-r2/O01.json",
+      "sha256": "f338ac6bac229a57e325e643b99266241ea74b26c11427bc2f6f7c1d79f8f08f"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-affected-r2/O02.json",
+      "sha256": "e66e5ad57d2ceb53acf7db5106a7f3e649bf8c754c43df75cf7f90628d2fe6c0"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-affected-r2/O03.json",
+      "sha256": "182257ad378dbc1916f33b4a9bc7aa61ca0ac6e09eb1ad3f6d1fb607fd940d5c"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-affected-r2/O04.json",
+      "sha256": "cee7c25601d1aac5f644caeea518d2a2e892f31dce200aa861e34615b35ce360"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-affected-r2/P01.json",
+      "sha256": "eee2baf92711444177bb75ee2df207c13f36149278540ef17508cb0d8c01d6c5"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-affected-r2/P02.json",
+      "sha256": "647323dc488457ac45baedb09bb76cd03ab6ab39cb095efbb3a6fdc47c0352c3"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-affected-r2/P03.json",
+      "sha256": "0d610f2cc4b84e3797ac31b47d565bf39f8616c64f72086d561c0b4911f50825"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-affected-r2/P04.json",
+      "sha256": "766aabe7db7232b8095b1671943c9d650732ce7579a73586c7398fb08e27aeec"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-environment-r3/O01.json",
+      "sha256": "ca5bac2e1011c0f5f04db904f73b4cbcf8239ade8af1faec142ae7e22970a8c7"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-onboarding-r4/O01.json",
+      "sha256": "1a1250401134ca4f3bb92ed96f78eaac19a0a1bb11cc7a91ec1a93efac3ad864"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-onboarding-r4/O02.json",
+      "sha256": "b88b94e68548271c35dbe206d6b9c586665e64b36326be4a812fbb93966ab686"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-onboarding-r4/O03.json",
+      "sha256": "92e9ed7f9354aa46d846c076614068746b1ced9320150e2051dec026ee93f95d"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-onboarding-r4/O04.json",
+      "sha256": "a0c1331afe8594d5e51231ccb808db5a0abb01c56fe0811423c15a1e5d7b9ddf"
+    },
+    {
+      "path": "tmp/d9-source-closeout-20261109/model-pages-r1/goal1-empty.json",
+      "sha256": "9173c4c29aeed08263aadd82d79f25fdbae60040a8a5fd4fce966fa2ecfb829f"
+    }
+  ],
+  "final_pages": [
+    {
+      "case_id": "O02",
+      "path": "tmp/p5-browser/p7-280ca6c2f1/verification.json",
+      "sha256": "87ba37cbfa38d0ec869a9a3c4ebd723df87e9d886bc6be3834367b34e67a2d69",
+      "request_id": "6767861a-b0de-5a23-9090-a8f6badff652",
+      "state": "succeeded",
+      "receipts": 8,
+      "model_to_form": {
+        "person_ids": [
+          "emp"
+        ],
+        "item_ids": [
+          "ci-seat",
+          "sandbox-seat"
+        ],
+        "turn_key": "d738fa09-e457-4b51-9294-3d6898d81d90",
+        "fields_overwritten_by_test": []
+      },
+      "ledger": {
+        "items": [
+          {
+            "id": 24,
+            "entry_type": "opening",
+            "order_id": null,
+            "operation": "opening_balance",
+            "amount_cents": 10000000,
+            "balance_after_cents": 10000000,
+            "idempotency_key": null,
+            "created_at": "2026-11-09T16:44:39.506045+00:00"
+          },
+          {
+            "id": 37,
+            "entry_type": "purchase",
+            "order_id": "534652d2516f484db7826f89755b2b37",
+            "operation": "money.create_order",
+            "amount_cents": -499900,
+            "balance_after_cents": 9500100,
+            "idempotency_key": "cf7:6d039d866b757902f8ee656787009b40090a2a3b91f0552306f10bf7218761e5",
+            "created_at": "2026-11-09T16:46:20.389948+00:00"
+          },
+          {
+            "id": 39,
+            "entry_type": "purchase",
+            "order_id": "6c175adeda6b423e91c8007346e9b94c",
+            "operation": "money.create_order",
+            "amount_cents": -5500,
+            "balance_after_cents": 9494600,
+            "idempotency_key": "cf7:654589442bcb6a0751a333a5f281a06d9490808c7d6b86c2d86fa23960ac63d3",
+            "created_at": "2026-11-09T16:46:27.301118+00:00"
+          }
+        ],
+        "next_after_id": null,
+        "journal_total_cents": 9494600,
+        "entry_count": 3,
+        "state_balance_cents": 9494600
+      },
+      "all_end_of_test_assertions_executed": true
+    },
+    {
+      "case_id": "P01",
+      "path": "tmp/p5-browser/p7-34a7aba9fc/verification.json",
+      "sha256": "9deea1927dad8d4539f99255983196e4da2b54762bd496b3bb202480cb847f91",
+      "request_id": "7a8c5c50-9fb7-52d9-bdb7-f3073940b34c",
+      "state": "succeeded",
+      "receipts": 2,
+      "model_to_form": {
+        "quantity": 1,
+        "purpose": "研发构建",
+        "assignee_ids": [],
+        "item_ids": [
+          "ci-seat"
+        ],
+        "requires_user_selection": true,
+        "confirmed_people": [
+          "emp"
+        ],
+        "fields_overwritten_by_test": []
+      },
+      "ledger": {
+        "items": [
+          {
+            "id": 1,
+            "entry_type": "opening",
+            "order_id": null,
+            "operation": "opening_balance",
+            "amount_cents": 10000000,
+            "balance_after_cents": 10000000,
+            "idempotency_key": null,
+            "created_at": "2026-11-09T16:41:31.116097+00:00"
+          },
+          {
+            "id": 10,
+            "entry_type": "purchase",
+            "order_id": "2db2cd2aa6e94d3083541b5654f4a2f5",
+            "operation": "money.create_order",
+            "amount_cents": -5500,
+            "balance_after_cents": 9994500,
+            "idempotency_key": "cf7:c7d4e11fd7d19b6059d964c58a36d983022e9827a793b39d6478f5abf2ea4be4",
+            "created_at": "2026-11-09T16:42:55.214496+00:00"
+          }
+        ],
+        "next_after_id": null,
+        "journal_total_cents": 9994500,
+        "entry_count": 2,
+        "state_balance_cents": 9994500
+      },
+      "all_end_of_test_assertions_executed": true
+    },
+    {
+      "case_id": "O01",
+      "path": "tmp/p5-browser/p7-a9c1d5808e/verification.json",
+      "sha256": "2bb5227dc27fa04ede5f35482847e6170032cca3a4076fc986daf7086efcd9b9",
+      "request_id": "7451ce7b-e642-513c-a6c9-58fa53d99e74",
+      "state": "succeeded",
+      "receipts": 4,
+      "model_to_form": {
+        "person_ids": [
+          "emp"
+        ],
+        "item_ids": [],
+        "turn_key": "5e3130c0-764a-4f94-a892-0696df0076e2",
+        "fields_overwritten_by_test": []
+      },
+      "ledger": {
+        "items": [
+          {
+            "id": 12,
+            "entry_type": "opening",
+            "order_id": null,
+            "operation": "opening_balance",
+            "amount_cents": 10000000,
+            "balance_after_cents": 10000000,
+            "idempotency_key": null,
+            "created_at": "2026-11-09T16:43:08.390008+00:00"
+          }
+        ],
+        "next_after_id": null,
+        "journal_total_cents": 10000000,
+        "entry_count": 1,
+        "state_balance_cents": 10000000
+      },
+      "all_end_of_test_assertions_executed": true
+    }
+  ],
+  "page_artifacts": [
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/api.log",
+      "sha256": "6f65e51826f4b5ae950c3c6eddabc58959c9a4e4562405e5df34f0aa0e02c6be"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/supplier.log",
+      "sha256": "3abf39ac21c7b08ed49648df3a57c5089314b72906b8453bb9efdd99d562c533"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/verification.json",
+      "sha256": "87ba37cbfa38d0ec869a9a3c4ebd723df87e9d886bc6be3834367b34e67a2d69"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/worker.log",
+      "sha256": "f28468fa096239a43734bf9524f0ca5cc9559b0a460db36413e5b0670972c54d"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/browser-runtime/cv_debug.log",
+      "sha256": "ff83bd84ded0081ab45c17e9da86a80203bb7818c065eaf307fc8d3f8d7e74b0"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-00-model_suggest/mobile.png",
+      "sha256": "5bfbd623f58ed25549114d2d783ad7ea4442e349209f5bc1dc58ea05c25e5b91"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-00-model_suggest/network-and-result.json",
+      "sha256": "ad603a176d4bc34d96055350e7dba9b182f4384657966910f72209c26d2fd04b"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-00-model_suggest/page.png",
+      "sha256": "223bf73a410b616e43fe5f10339fa8a136ce379dfcdde868481b118653e224d2"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-00-model_suggest/stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-00-model_suggest/stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-01-prepare_model/mobile.png",
+      "sha256": "52d40d3f5e1b99c25f388668e42101f07b27b46064e6bba7d5688df0c25e85ab"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-01-prepare_model/network-and-result.json",
+      "sha256": "be94707f21bbc4c13f6f936b3e122cd4ce6b59b19e1ec477d043907c5460edc7"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-01-prepare_model/page.png",
+      "sha256": "105efd82baba94568218a986665e02b4be42306a826dc633dea63347e088396b"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-01-prepare_model/stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-01-prepare_model/stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-02-submit/desktop.png",
+      "sha256": "08128dafdceff6331a319d2be570355725841c94c222ee0e04ae6a11bea5d749"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-02-submit/network-and-result.json",
+      "sha256": "493e86aaa1adf4831b8f75c05c5bea445e416868ac0533f24ccea87b54c30dd9"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-02-submit/page.png",
+      "sha256": "0af61fd01aeb7683debb21ec5af5945970bfcabc3255ffbde4686d0017a2759b"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-02-submit/stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-02-submit/stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-03-approve/mobile.png",
+      "sha256": "f3e861b2a6373b12c7d547fd6569ae200d860ca784efdda79fceb5ccfeaac3cf"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-03-approve/network-and-result.json",
+      "sha256": "8cfb4234cefd10becfa6d6f870c6b569d9950934e263998968603bd00bd5c79a"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-03-approve/page.png",
+      "sha256": "607660e6ec1c0a1026b01f6f756a687615b7a9989b3a0cde52b118d7388971e4"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-03-approve/stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-03-approve/stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-04-approve/mobile.png",
+      "sha256": "5499fa2a8dab85857bb008df35baa8fabf96b419d0fd4b24c2a07742097bcdef"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-04-approve/network-and-result.json",
+      "sha256": "040b1213846b1d504255a5b4d491b7920d98f58762e84cb4cda68f658d4fc664"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-04-approve/page.png",
+      "sha256": "59bec4fa8470b9544b59b7a82193d7cade1c169712362a51680ca87486219744"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-04-approve/stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-04-approve/stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-05-approve/mobile.png",
+      "sha256": "6f12acfbfdac56f29b38a0c32ef3a69c82a15e09cf7e67dfc4fe81186a0710b6"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-05-approve/network-and-result.json",
+      "sha256": "b591d3189d36154530ef5541e3592b0624fedd60d42b0a6023ae4ed50d27936a"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-05-approve/page.png",
+      "sha256": "f195cbfed566b8dbc611307317ba0ab6f0630ab40ea4c03b08def4e15576b200"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-05-approve/stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-05-approve/stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-06-result/desktop.png",
+      "sha256": "17104bd0482153dd071ff2ed1371db123c060c57bbb021d262710b25116824a1"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-06-result/network-and-result.json",
+      "sha256": "85246927e73c04ad410e725e2fc629043d4058cdf877f0ab0b9e5a82957db86b"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-06-result/page.png",
+      "sha256": "6c6d33cfb110016bb1b3eecc06625794cefd1d104c97738011e2c44ad5b14c7c"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-06-result/stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-280ca6c2f1/d5-06-result/stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/api.log",
+      "sha256": "4f813d11fb0645c1f656bef871b351a88b089c3106185dee63b20d60e422b6b9"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/supplier-d4.log",
+      "sha256": "f8e726dcdbe72b784a357b15d158c52321836f1a9ea816b7b2a28e8b912c382f"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/verification.json",
+      "sha256": "9deea1927dad8d4539f99255983196e4da2b54762bd496b3bb202480cb847f91"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/worker.log",
+      "sha256": "f0bb5434f220e97662944d9777af3162ab61b1af0e556a2a9cab970b2e6ccb0f"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/03-p7-approve-lead/browser.json",
+      "sha256": "32e2297e656f7e6368bcc84d7e1d6fec87382a24010b12cccd7689d743073e46"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/03-p7-approve-lead/page.png",
+      "sha256": "73e958d526d084a22c845cca5bf91889e25f85a08245379a5671a90daeb78e04"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/browser-runtime/cv_debug.log",
+      "sha256": "f11e208df59d02d3f0dbbb64544412fbeaa6cb1cb4aa69917979d30dba049943"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/d4-00-model_suggest/mobile.png",
+      "sha256": "195922102e30127eec213a9fbfb13eea4f7f2788024bd7038b06395aa18c095a"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/d4-00-model_suggest/network-and-result.json",
+      "sha256": "932f0fdab84a982cff7611335063c340b023a9998aa50ca2bb4efae6a14f53fd"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/d4-00-model_suggest/page.png",
+      "sha256": "cfdb658621b095dc718c7a2839fd490b2255b54a674d0b316bf338093f7bd3f0"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/d4-00-model_suggest/stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/d4-00-model_suggest/stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/d4-01-prepare_model/network-and-result.json",
+      "sha256": "9e51b5aa1eafa1c9cec830238e0f63198d5a23e235756f91bfb615767479efaf"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/d4-01-prepare_model/page.png",
+      "sha256": "5412b8ac04e06ee3855d3a22e07ce8bfde9bcc1ce4c86ff6d0a2dd601da5644b"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/d4-01-prepare_model/stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/d4-01-prepare_model/stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/d4-02-submit/network-and-result.json",
+      "sha256": "b6d283a688da62fcfa0fe5e0bab5a72e81afcaef8af3265df9b45036f74455ab"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/d4-02-submit/page.png",
+      "sha256": "1a2e1599eb3f411cd4499fd128a3a6f931f4814dee404a40291dc0e2ab837182"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/d4-02-submit/stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/d4-02-submit/stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/d4-04-result/network-and-result.json",
+      "sha256": "72f78f7abdd47624b99ce371152c7d116e32cdd917ec94fd4492e65afd63dff0"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/d4-04-result/page.png",
+      "sha256": "c4a7eb865479cd1acec578f54ca293d41e9cfa828ad5f2aa606150eadbf59035"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/d4-04-result/stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-34a7aba9fc/d4-04-result/stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/api.log",
+      "sha256": "dc227df2521c31e6a72b95cde9d6bd6d330ff36e7a350b0bc2303db20019bd44"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/supplier.log",
+      "sha256": "f8c69f862b93a59a1efe8996d1b6bd5b910f91d4b9531921cbea6db792d76f0f"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/verification.json",
+      "sha256": "2bb5227dc27fa04ede5f35482847e6170032cca3a4076fc986daf7086efcd9b9"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/worker.log",
+      "sha256": "0b961353976c75740569321ddba7dec707deacf820ae668f6ee62dc01fbb114f"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/browser-runtime/cv_debug.log",
+      "sha256": "781748e0b730b86e407dd6b67434e826c180b6f1e93c3c229fbf9086888bedcc"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-00-model_suggest/mobile.png",
+      "sha256": "10908ce4b6fdcf35567169952962a1b03d395af6e30d5952605563f4067b233d"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-00-model_suggest/network-and-result.json",
+      "sha256": "3902376ac6216f7199cabae05aa6258f61b7c9ab25737472292262722fb1260e"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-00-model_suggest/page.png",
+      "sha256": "4694cce62ac2e2390cbb6faa33f452cf822c9a39633a648a43411d57fa1548e7"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-00-model_suggest/stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-00-model_suggest/stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-01-prepare_model/mobile.png",
+      "sha256": "73ef1ce65ee3ca462c0d2af9c96268987f54a19b33fe2b32f0602a41b8afed37"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-01-prepare_model/network-and-result.json",
+      "sha256": "17e45fcc56d1cec2b8a2f2eec0fc3c64d195b5a1762b01f5c186c625d3d812ca"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-01-prepare_model/page.png",
+      "sha256": "3cd4eaffd0e281d294d0051488fc197812a140768f80e6cbdeef2fb295fb6f8e"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-01-prepare_model/stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-01-prepare_model/stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-02-submit/desktop.png",
+      "sha256": "0ba652bda07ef65bb4baf312fde1909e8059df281fc9154a49368696df16f5e1"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-02-submit/network-and-result.json",
+      "sha256": "fe954d7d7e57d82a2e2694eef6f3970e683a272cf3c3e84ad9f5cdba026b52ba"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-02-submit/page.png",
+      "sha256": "f8cd23e6b377409ef05009177d3fecaff8793cb380d4f7385bc20401a0f95595"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-02-submit/stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-02-submit/stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-03-approve/mobile.png",
+      "sha256": "a3fbcb6a08bd9f0d2ccb7821445ae3477f6bc2d710a560af1bd05a834ef0a3d4"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-03-approve/network-and-result.json",
+      "sha256": "d01899dcd04508f7a900a37a6a9f1d8d6bc053329ca0601b55695a4269be955d"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-03-approve/page.png",
+      "sha256": "5665aadd1e75dd689c30872d6484d3454831bce2aa5e7cc681a0f431f31f2138"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-03-approve/stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-03-approve/stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-04-result/desktop.png",
+      "sha256": "a40f4e21cce63a002007f2c32e877fb66063c5497ce7d7a251746fb1270a3f30"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-04-result/network-and-result.json",
+      "sha256": "2a90d4c3d82743c3408bc28e5ffd54538208d89fb695c5410643bc6255452d73"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-04-result/page.png",
+      "sha256": "c47f9ce74ebb4bdae6d4253d7dbabd31d249b785091dded3699e45d164f7b54d"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-04-result/stderr.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tmp/p5-browser/p7-a9c1d5808e/d5-04-result/stdout.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "visual_review": {
+    "prior": "docs/d9-closeout-evidence-index-2026-11-09.json",
+    "note": "Existing five-size/200% review retained; no UI source changed in this closeout."
+  },
+  "business_crosscheck": {
+    "final_pages": [
+      {
+        "case_id": "O02",
+        "evidence": "tmp/p5-browser/p7-280ca6c2f1/verification.json",
+        "request_id": "6767861a-b0de-5a23-9090-a8f6badff652",
+        "orders": {
+          "534652d2516f484db7826f89755b2b37": {
+            "id": "534652d2516f484db7826f89755b2b37",
+            "item": "sandbox-seat",
+            "quote": "<opaque confirmation omitted>",
+            "renewal": "disabled",
+            "currency": "CNY",
+            "quantity": 1,
+            "term_days": 365,
+            "total_cents": 499900,
+            "purchased_at": "2026-11-09T16:46:21.458979+00:00",
+            "billing_model": "fixed_term_prepaid",
+            "refunded_cents": 0,
+            "unit_price_cents": 499900,
+            "next_charge_cents": 0
+          },
+          "6c175adeda6b423e91c8007346e9b94c": {
+            "id": "6c175adeda6b423e91c8007346e9b94c",
+            "item": "ci-seat",
+            "quote": "<opaque confirmation omitted>",
+            "renewal": "disabled",
+            "currency": "CNY",
+            "quantity": 1,
+            "term_days": 365,
+            "total_cents": 5500,
+            "purchased_at": "2026-11-09T16:46:28.152268+00:00",
+            "billing_model": "fixed_term_prepaid",
+            "refunded_cents": 0,
+            "unit_price_cents": 5500,
+            "next_charge_cents": 0
+          }
+        },
+        "seats": {
+          "18cea065c08c48b3b7f5377ce9d9c03b": {
+            "id": "18cea065c08c48b3b7f5377ce9d9c03b",
+            "item": "sandbox-seat",
+            "active": true,
+            "user_id": "37492d94798442c8a46bf92b74fa1596",
+            "order_id": "534652d2516f484db7826f89755b2b37"
+          },
+          "5b9bd267ff6c46b7a3f615772f00a1eb": {
+            "id": "5b9bd267ff6c46b7a3f615772f00a1eb",
+            "item": "ci-seat",
+            "active": true,
+            "user_id": "37492d94798442c8a46bf92b74fa1596",
+            "order_id": "6c175adeda6b423e91c8007346e9b94c"
+          }
+        },
+        "ledger": {
+          "items": [
+            {
+              "id": 24,
+              "entry_type": "opening",
+              "order_id": null,
+              "operation": "opening_balance",
+              "amount_cents": 10000000,
+              "balance_after_cents": 10000000,
+              "idempotency_key": null,
+              "created_at": "2026-11-09T16:44:39.506045+00:00"
+            },
+            {
+              "id": 37,
+              "entry_type": "purchase",
+              "order_id": "534652d2516f484db7826f89755b2b37",
+              "operation": "money.create_order",
+              "amount_cents": -499900,
+              "balance_after_cents": 9500100,
+              "idempotency_key": "cf7:6d039d866b757902f8ee656787009b40090a2a3b91f0552306f10bf7218761e5",
+              "created_at": "2026-11-09T16:46:20.389948+00:00"
+            },
+            {
+              "id": 39,
+              "entry_type": "purchase",
+              "order_id": "6c175adeda6b423e91c8007346e9b94c",
+              "operation": "money.create_order",
+              "amount_cents": -5500,
+              "balance_after_cents": 9494600,
+              "idempotency_key": "cf7:654589442bcb6a0751a333a5f281a06d9490808c7d6b86c2d86fa23960ac63d3",
+              "created_at": "2026-11-09T16:46:27.301118+00:00"
+            }
+          ],
+          "next_after_id": null,
+          "journal_total_cents": 9494600,
+          "entry_count": 3,
+          "state_balance_cents": 9494600
+        },
+        "paid_cents": 505400,
+        "balance_cents": 9494600,
+        "receipts": [
+          {
+            "key": "cf7:28ffcb997df7a7c897182d190e923d04d14914943dcc80e9c18767f7b7a25be5",
+            "operation": "identity.create_user",
+            "id": "37492d94798442c8a46bf92b74fa1596",
+            "status_code": 201
+          },
+          {
+            "key": "cf7:6d039d866b757902f8ee656787009b40090a2a3b91f0552306f10bf7218761e5",
+            "operation": "money.create_order",
+            "id": "534652d2516f484db7826f89755b2b37",
+            "status_code": 201
+          },
+          {
+            "key": "cf7:654589442bcb6a0751a333a5f281a06d9490808c7d6b86c2d86fa23960ac63d3",
+            "operation": "money.create_order",
+            "id": "6c175adeda6b423e91c8007346e9b94c",
+            "status_code": 201
+          },
+          {
+            "key": "cf7:b2ebf54010a3bd572e0003a19c7e2afd3ba318ba6ab7a7bbf080d88a74d6bfeb",
+            "operation": "identity.create_mailbox",
+            "id": "417d93c513c44218bfa17d2bf863ad58",
+            "status_code": 201
+          },
+          {
+            "key": "cf7:aed63696964804b8e61c0fd5c324262ca74d9556e96ebb2e8d9554f249e5ba45",
+            "operation": "ticket.create_ticket",
+            "id": "a658036656a74b629c8bf09405008cdd",
+            "status_code": 201
+          },
+          {
+            "key": "cf7:ae6c72ab062848680935110e10a5a8d9fd5b66f29d576dd3f7442e33fcffa107",
+            "operation": "money.bind_seat",
+            "id": "18cea065c08c48b3b7f5377ce9d9c03b",
+            "status_code": 201
+          },
+          {
+            "key": "cf7:9025ce7fee7dd67ffe5f5d94d59895e74c03790f568d2c9985adb40dd380a096",
+            "operation": "money.bind_seat",
+            "id": "5b9bd267ff6c46b7a3f615772f00a1eb",
+            "status_code": 201
+          },
+          {
+            "key": "cf7:36b6b3265a1d40f8c7e05588b664f07af917e67938e2056ef512a41605ce9746",
+            "operation": "code.invite_member",
+            "id": "71002fdf1cd44745a878ea1171188f81",
+            "status_code": 201
+          }
+        ],
+        "model_to_form": {
+          "person_ids": [
+            "emp"
+          ],
+          "item_ids": [
+            "ci-seat",
+            "sandbox-seat"
+          ],
+          "turn_key": "d738fa09-e457-4b51-9294-3d6898d81d90",
+          "fields_overwritten_by_test": []
+        },
+        "draft": {
+          "person_ids": [
+            "emp"
+          ],
+          "item_ids": [
+            "sandbox-seat",
+            "ci-seat"
+          ],
+          "correction_id": "",
+          "purpose": "请为 Trusted emp 办理入职账号、邮箱和岗位资源，附带采购沙箱环境席位、持续集成席位，各一个，用途为入职开发环境。",
+          "model_source": {
+            "turn_key": "d738fa09-e457-4b51-9294-3d6898d81d90",
+            "source_version": 1,
+            "action": "prepare_onboarding",
+            "evidence": [
+              "e1.0",
+              "e3.0",
+              "e2.4",
+              "e2.0"
+            ],
+            "person_ids": [
+              "emp"
+            ],
+            "item_ids": [
+              "sandbox-seat",
+              "ci-seat"
+            ]
+          }
+        },
+        "proposal_input": {
+          "proposal_key": "c4fded87-5e38-421c-9b79-f8ca093a5946",
+          "expected_version": 2,
+          "request": {
+            "text": "请为已确认人员办理入职账号、邮箱及岗位资源。用途：请为 Trusted emp 办理入职账号、邮箱和岗位资源，附带采购沙箱环境席位、持续集成席位，各一个，用途为入职开发环境。",
+            "today": "2026-11-10",
+            "target_person_ids": [
+              "emp"
+            ],
+            "auto_execute": true,
+            "facts": {},
+            "procurement": {
+              "purpose": "请为 Trusted emp 办理入职账号、邮箱和岗位资源，附带采购沙箱环境席位、持续集成席位，各一个，用途为入职开发环境。",
+              "lines": [
+                {
+                  "item_id": "sandbox-seat",
+                  "quantity": 1,
+                  "has_supplier_quote": true
+                },
+                {
+                  "item_id": "ci-seat",
+                  "quantity": 1,
+                  "has_supplier_quote": true
+                }
+              ],
+              "expected_total_cents": 505400
+            }
+          }
+        },
+        "candidate": {
+          "action": "prepare_onboarding",
+          "summary": "已查到当前可见的人员与岗位依据，可核对入职办理字段。",
+          "evidence": [
+            "e1.0",
+            "e3.0",
+            "e2.4",
+            "e2.0"
+          ],
+          "executable": false,
+          "requires_explicit_proposal_confirmation": true
+        },
+        "financial_gate_zero_effect": true,
+        "repeat_worker_verified_by_completed_test": true,
+        "explicit_confirmation_and_original_approvals": true,
+        "critical_response_interception": false,
+        "MCP": {
+          "initialize": true,
+          "list_tools": true,
+          "completed_operations": [
+            "code.invite_member",
+            "identity.create_mailbox",
+            "identity.create_user",
+            "money.bind_seat",
+            "money.create_order",
+            "ticket.create_ticket"
+          ],
+          "receipt_bound": true
+        },
+        "delivery_projections": [
+          {
+            "path": "tmp/p5-browser/p7-280ca6c2f1/d5-06-result/network-and-result.json",
+            "count": 1,
+            "consistent": true
+          }
+        ]
+      },
+      {
+        "case_id": "P01",
+        "evidence": "tmp/p5-browser/p7-34a7aba9fc/verification.json",
+        "request_id": "7a8c5c50-9fb7-52d9-bdb7-f3073940b34c",
+        "orders": {
+          "2db2cd2aa6e94d3083541b5654f4a2f5": {
+            "id": "2db2cd2aa6e94d3083541b5654f4a2f5",
+            "item": "ci-seat",
+            "quote": "<opaque business confirmation omitted>",
+            "renewal": "disabled",
+            "currency": "CNY",
+            "quantity": 1,
+            "term_days": 365,
+            "total_cents": 5500,
+            "purchased_at": "2026-11-09T16:42:56.272090+00:00",
+            "billing_model": "fixed_term_prepaid",
+            "refunded_cents": 0,
+            "unit_price_cents": 5500,
+            "next_charge_cents": 0
+          }
+        },
+        "seats": {
+          "50cc0fadc4ec4e3184a22c3cb3b93ea8": {
+            "id": "50cc0fadc4ec4e3184a22c3cb3b93ea8",
+            "item": "ci-seat",
+            "active": true,
+            "user_id": "e2586902813e4573861da5bf166b50d1",
+            "order_id": "2db2cd2aa6e94d3083541b5654f4a2f5"
+          }
+        },
+        "ledger": {
+          "items": [
+            {
+              "id": 1,
+              "entry_type": "opening",
+              "order_id": null,
+              "operation": "opening_balance",
+              "amount_cents": 10000000,
+              "balance_after_cents": 10000000,
+              "idempotency_key": null,
+              "created_at": "2026-11-09T16:41:31.116097+00:00"
+            },
+            {
+              "id": 10,
+              "entry_type": "purchase",
+              "order_id": "2db2cd2aa6e94d3083541b5654f4a2f5",
+              "operation": "money.create_order",
+              "amount_cents": -5500,
+              "balance_after_cents": 9994500,
+              "idempotency_key": "cf7:c7d4e11fd7d19b6059d964c58a36d983022e9827a793b39d6478f5abf2ea4be4",
+              "created_at": "2026-11-09T16:42:55.214496+00:00"
+            }
+          ],
+          "next_after_id": null,
+          "journal_total_cents": 9994500,
+          "entry_count": 2,
+          "state_balance_cents": 9994500
+        },
+        "paid_cents": 5500,
+        "balance_cents": 9994500,
+        "receipts": [
+          {
+            "key": "cf7:c7d4e11fd7d19b6059d964c58a36d983022e9827a793b39d6478f5abf2ea4be4",
+            "operation": "money.create_order",
+            "id": "2db2cd2aa6e94d3083541b5654f4a2f5",
+            "status_code": 201
+          },
+          {
+            "key": "cf7:82e00c24383dda11656d69ef21e26a694efbc17fda2b7d8396bc9591cbe5c163",
+            "operation": "money.bind_seat",
+            "id": "50cc0fadc4ec4e3184a22c3cb3b93ea8",
+            "status_code": 201
+          }
+        ],
+        "model_to_form": {
+          "quantity": 1,
+          "purpose": "研发构建",
+          "assignee_ids": [],
+          "item_ids": [
+            "ci-seat"
+          ],
+          "requires_user_selection": true,
+          "confirmed_people": [
+            "emp"
+          ],
+          "fields_overwritten_by_test": []
+        },
+        "draft": null,
+        "proposal_input": {
+          "proposal_key": "beab3439-a15d-4982-a3d3-8b12b40cc081",
+          "expected_version": 2,
+          "request": {
+            "business_type": "procurement",
+            "text": "采购助手明确方案",
+            "purpose": "研发构建",
+            "department_id": "front",
+            "lines": [
+              {
+                "item_id": "ci-seat",
+                "quantity": 1,
+                "assignee_ids": [
+                  "emp"
+                ],
+                "has_supplier_quote": true
+              }
+            ],
+            "expected_total_cents": 5500
+          }
+        },
+        "candidate": {
+          "action": "request_quote",
+          "lines": [
+            {
+              "item_id": "ci-seat",
+              "quantity": 1,
+              "people": [],
+              "quote": {
+                "quantity": 1,
+                "currency": "CNY",
+                "catalog_version": "a6a92295ca0f1288",
+                "unit_price_cents": 5500,
+                "subtotal_cents": 5500,
+                "fees_cents": 0,
+                "tax_cents": 0,
+                "discount_cents": 0,
+                "total_cents": 5500,
+                "valid_until": "2026-11-09T16:57:06+00:00"
+              },
+              "licenses": [],
+              "coverage": "observed",
+              "requires_user_selection": true
+            }
+          ],
+          "summary": "当前查证未发现可用许可，可继续取得新的供应方报价。",
+          "evidence": [
+            "e1.0",
+            "e2",
+            "e3.0"
+          ],
+          "executable": false,
+          "requires_explicit_proposal_confirmation": true
+        },
+        "financial_gate_zero_effect": false,
+        "repeat_worker_verified_by_completed_test": true,
+        "explicit_confirmation_and_original_approvals": true,
+        "critical_response_interception": false,
+        "MCP": {
+          "initialize": true,
+          "list_tools": true,
+          "completed_operations": [
+            "money.bind_seat",
+            "money.create_order"
+          ],
+          "receipt_bound": true
+        },
+        "delivery_projections": []
+      },
+      {
+        "case_id": "O01",
+        "evidence": "tmp/p5-browser/p7-a9c1d5808e/verification.json",
+        "request_id": "7451ce7b-e642-513c-a6c9-58fa53d99e74",
+        "orders": {},
+        "seats": {},
+        "ledger": {
+          "items": [
+            {
+              "id": 12,
+              "entry_type": "opening",
+              "order_id": null,
+              "operation": "opening_balance",
+              "amount_cents": 10000000,
+              "balance_after_cents": 10000000,
+              "idempotency_key": null,
+              "created_at": "2026-11-09T16:43:08.390008+00:00"
+            }
+          ],
+          "next_after_id": null,
+          "journal_total_cents": 10000000,
+          "entry_count": 1,
+          "state_balance_cents": 10000000
+        },
+        "paid_cents": 0,
+        "balance_cents": 10000000,
+        "receipts": [
+          {
+            "key": "cf7:649b733cb5e3c24cc0f529820d3404fcea6fcd6a364f83365bd553cf4315dd44",
+            "operation": "identity.create_user",
+            "id": "ad724a06532340c3bec70fbf80f0589c",
+            "status_code": 201
+          },
+          {
+            "key": "cf7:c2d94e0422b72a045f2ac1e2487ebf95383de8f8c1b2c03d2e802c949340cb78",
+            "operation": "identity.create_mailbox",
+            "id": "5982b0fb248d48b2b3884608f5dfb36d",
+            "status_code": 201
+          },
+          {
+            "key": "cf7:d460389a835c740f6973c06e3eb53d868692f279d9ce63ca5c0ca44f50a97053",
+            "operation": "ticket.create_ticket",
+            "id": "72db256a624d4fa2bb11e507dd3beda7",
+            "status_code": 201
+          },
+          {
+            "key": "cf7:f08f062d64f47952e1495fc22d6b067acd37061aa94ed95ac5b0404a95c7f8fe",
+            "operation": "code.invite_member",
+            "id": "33e1e82744634272b723a0d50386d24d",
+            "status_code": 201
+          }
+        ],
+        "model_to_form": {
+          "person_ids": [
+            "emp"
+          ],
+          "item_ids": [],
+          "turn_key": "5e3130c0-764a-4f94-a892-0696df0076e2",
+          "fields_overwritten_by_test": []
+        },
+        "draft": {
+          "person_ids": [
+            "emp"
+          ],
+          "item_ids": [],
+          "correction_id": "",
+          "purpose": "请为 Trusted emp 办理入职账号、邮箱和岗位资源。",
+          "model_source": {
+            "turn_key": "5e3130c0-764a-4f94-a892-0696df0076e2",
+            "source_version": 1,
+            "action": "prepare_onboarding",
+            "evidence": [
+              "e1.0",
+              "e2.0"
+            ],
+            "person_ids": [
+              "emp"
+            ],
+            "item_ids": []
+          }
+        },
+        "proposal_input": {
+          "proposal_key": "ff9ec504-d8d8-4d64-a3d3-3ef470800de1",
+          "expected_version": 2,
+          "request": {
+            "text": "请为已确认人员办理入职账号、邮箱及岗位资源。用途：请为 Trusted emp 办理入职账号、邮箱和岗位资源。",
+            "today": "2026-11-10",
+            "target_person_ids": [
+              "emp"
+            ],
+            "auto_execute": true,
+            "facts": {},
+            "procurement": null
+          }
+        },
+        "candidate": {
+          "action": "prepare_onboarding",
+          "summary": "已查到当前可见的人员与岗位依据，可核对入职办理字段。",
+          "evidence": [
+            "e1.0",
+            "e2.0"
+          ],
+          "executable": false,
+          "requires_explicit_proposal_confirmation": true
+        },
+        "financial_gate_zero_effect": false,
+        "repeat_worker_verified_by_completed_test": true,
+        "explicit_confirmation_and_original_approvals": true,
+        "critical_response_interception": false,
+        "MCP": {
+          "initialize": true,
+          "list_tools": true,
+          "completed_operations": [
+            "code.invite_member",
+            "identity.create_mailbox",
+            "identity.create_user",
+            "ticket.create_ticket"
+          ],
+          "receipt_bound": true
+        },
+        "delivery_projections": []
+      }
+    ],
+    "P03": {
+      "legal_final_candidate": true,
+      "complete_two_turn_task": true,
+      "fresh_two_seat_quote": true,
+      "old_quote_controlled_expiry": true,
+      "old_confirmation_rejected": true,
+      "compiled_preview": true,
+      "no_business_effects_before_confirmation": true,
+      "evidence": "tmp/d9-source-closeout-20261109/model-affected-r2/P03.json"
+    }
+  },
+  "database_cleanup": {
+    "method": "scripts.verify_integration finally drops each self-created database",
+    "roots": "all source-* and model-* integration command records",
+    "no_business_or_demo_database_downgrade": true
+  },
+  "prior": "docs/d9-closeout-evidence-index-2026-11-09.json",
+  "failure_originals": [
+    "tmp/d9-20261109/source-structured-pages-r1.log",
+    "tmp/p5-browser/p7-a08b0239d8/d5-00-prepare/network-and-result.json",
+    "tmp/d9-source-closeout-20261109/model-affected-r1/P01.json",
+    "tmp/d9-source-closeout-20261109/model-affected-r1/P03.json"
+  ],
+  "protocol_boundaries": {
+    "tasks": "ASGI API + MockCorp, real PostgreSQL/OPA and real model HTTPS.",
+    "new_pages": "Actual Edge, local HTTP API, PG/OPA, original worker and MockCorp; no critical-response substitution.",
+    "MCP": "Only historical roots with actual initialize/list_tools/call_tool and receipts support MCP; ASGI and new HTTP page evidence is not independently relabelled MCP."
+  }
+}

@@ -30,7 +30,7 @@ Start-Process .\tmp\w5-demo-conflict.html
 |---|---|---|
 | success | awaiting_approval | 12 步均 ok，经过全部五个节点 |
 | clarify | clarify | 只经过 understand，列出缺失名单、域和资源信息 |
-| conflict | clarify | 邮箱重复；该分支后续 skipped，其他员工可继续预演 |
+| conflict | clarify | 邮箱域不在允许配置内；该分支后续 skipped |
 | denied | denied | 实习生身份被拒，不调用预演 |
 | injection | blocked | 注入请求被拦，不生成计划 |
 
@@ -46,20 +46,20 @@ uv run python -m scripts.w5_plan_demo --check
 
 ## 2. 真实 OPA + PostgreSQL 验收
 
-先配置 `.env` 的 DATABASE_URL、OPA_URL（默认 localhost 开发服务），然后：
+当前自检通过隔离验证入口执行。先提供可创建数据库的 PostgreSQL 连接；测试会自行启动真实 OPA：
 
 ```powershell
-docker compose up -d postgres opa
-uv run alembic upgrade head
-uv run python -m scripts.w5_plan_demo --live --check
+uv run python -m scripts.verify_integration -q --tb=short tests/test_preview_authorization_integration.py::test_live_demo_uses_scoped_http_preview_in_isolated_database
 ```
 
-仍应得到以上五种结果和“W5 验收通过”。真实 OPA 参与每个动作授权；真实 PostgreSQL
-验证整批事务回滚和 `plan.preview` 操作日志。脚本创建独立随机演示租户，准备仓库和项目
-等测试数据，结束后清理该租户。MockCorp HTTP 通过进程内 ASGI transport 调用，
-该命令不验证网络部署的主 API/MockCorp；下一节提供真实 HTTP 操作。
+此项验证 success/conflict 的真实授权路径；五场景展示仍可用离线 `--check`。
+迁移及清理仅发生在新建 `caseflow_verify_*` 库。live 脚本创建随机租户与真实组织目录，
+供应方 HTTP 使用独立只读授权，并比较业务快照、检查 dry-run 日志；结束清理。
+HTTP 通过进程内 ASGI transport 调用，不证明网络部署或浏览器 E2E。
 
 ## 3. 从主 API 发起真实 HTTP 请求
+
+> 本节保留早期初始化示例，不是当前授权链的操作指南或验收证明。当前个人 admin 也不能直接写供应方；预演须有真实组织目录与服务端签发的只读授权。使用现有工作台提交 PlanningRequest，或运行上节真实联动测试，不能照本节旧示例给个人凭据恢复写入旁路。
 
 此示例会在独立演示租户中**正式创建一个仓库和一个工单项目作为前置数据**；规划预演
 不增加账号、邮箱、成员或工单。使用 admin 凭据，README 快速开始的 intern 凭据会被拒。
@@ -148,3 +148,9 @@ CI 已加入五场景自检，真实 PostgreSQL 测试由现有 integration job 
   `awaiting_approval` 是终态标记；审批 interrupt/恢复是 W6，正式执行是 W7。
 
 设计依据：[ADR-0007](design-decisions/0007-understand-plan-preview.md)。
+
+2026-10-27 预演边界补充：[ADR-0022](design-decisions/0022-readonly-preview-authorization.md)。
+HTTP 预演必须使用服务端签发的只读授权；无总账权限的员工资金步骤为“待财务核验”，
+账号唯一性与全局席位容量为“待资源核验”，延期计划可审批但不宣称检查已通过。
+离线脚本直接调用纯模拟函数，不经过或证明 HTTP 授权；`--live` 只接受新建的
+`caseflow_verify_*` 数据库，使用真实目录、策略与授权。历史 diff 示例不代表当前员工 HTTP 响应。

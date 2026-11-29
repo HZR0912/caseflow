@@ -1,0 +1,171 @@
+{
+  "stage": "D4 procurement agent acceptance",
+  "date": "2026-11-08",
+  "timezone": "Asia/Shanghai",
+  "acceptance": "passed",
+  "next_stage": "D5 入职助手验收",
+  "code": {
+    "git_head": "8c1339d1a0f7e08d51340d28680e9dde09d3411a",
+    "source_sha256": "54069afa5f15a5c422a52fe956e425f7bdad632db4a2f31c5e2fefdb4e657c14",
+    "workspace_diff_sha256": "d812ef720defdcb141721c1b69b64222783fc84eda388f3c61451690e48e13ad",
+    "env_file_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+    "migration_head": "0034_onboarding_batches"
+  },
+  "budget": {
+    "budget_id": "d4-fee-capped-20261107-group1",
+    "journal": "tmp/d4-20261107/model-call-budget.json",
+    "cap_usd": "0.24",
+    "round_usd": "0.06",
+    "max_calls": null,
+    "calls": 48,
+    "reserved_usd": "0.23747670",
+    "remaining_usd": "0.00252330",
+    "failed_requests_keep_reservation": true
+  },
+  "deterministic_browser": {
+    "command": ".venv/Scripts/python.exe -m scripts.verify_integration tests/d4_browser_acceptance.py -q --tb=short",
+    "exit": 0,
+    "result": "7 passed in 509.54s",
+    "evidence": "tmp/d4-20261108/d4-structured-final.log",
+    "scenarios": {
+      "low": "tmp/p5-browser/p7-8a13d63e96",
+      "high": "tmp/p5-browser/p7-5fd360ba61",
+      "two_lines": "tmp/p5-browser/p7-4f9527eb4c",
+      "reuse": "tmp/p5-browser/p7-95d4f1e632",
+      "expired": "tmp/p5-browser/p7-fbb3e2b268",
+      "partial": "tmp/p5-browser/p7-b6ba30dfaf",
+      "price": "tmp/p5-browser/p7-e701c51845"
+    }
+  },
+  "model_api": {
+    "result": "4/4 passed after diagnosed failures",
+    "evidence": [
+      "tmp/d4-model-rerun-20261108b/model-evidence",
+      "tmp/d4-model-rerun-20261108c/model-evidence"
+    ],
+    "provider": "deepseek",
+    "model": "deepseek-flash",
+    "mode": "model"
+  },
+  "model_browser": {
+    "commands": [
+      ".venv/Scripts/python.exe -m scripts.verify_integration tests/d4_model_browser.py -k goal1-empty -v -s --tb=short",
+      ".venv/Scripts/python.exe -m scripts.verify_integration tests/d4_model_browser.py -k 'not goal1-empty' -v -s --tb=short"
+    ],
+    "exit": 0,
+    "result": "1 + 3 passed",
+    "evidence": [
+      "tmp/d4-20261108/model-browser-first.log",
+      "tmp/d4-20261108/model-browser-remaining.log",
+      "tmp/d4-final-20261108-r1/model-evidence",
+      "tmp/d4-final-20261108-r2/model-evidence",
+      "tmp/p5-browser/p7-7237b2a77b",
+      "tmp/p5-browser/p7-25e0c4248b",
+      "tmp/p5-browser/p7-40d1c86416",
+      "tmp/p5-browser/p7-47aeebee98"
+    ],
+    "cases": [
+      {
+        "case": "goal1-empty",
+        "action": "request_quote",
+        "refs": [
+          "e1.0",
+          "e2"
+        ],
+        "file": "tmp/d4-final-20261108-r1/model-evidence/goal1-empty.json"
+      },
+      {
+        "case": "goal1-reuse",
+        "action": "reuse_license",
+        "refs": [
+          "e1.0",
+          "e2.0"
+        ],
+        "file": "tmp/d4-final-20261108-r2/model-evidence/goal1-reuse.json"
+      },
+      {
+        "case": "goal2-empty",
+        "action": "request_quote",
+        "refs": [
+          "e1.0",
+          "e2"
+        ],
+        "file": "tmp/d4-final-20261108-r2/model-evidence/goal2-empty.json"
+      },
+      {
+        "case": "goal2-reuse",
+        "action": "reuse_license",
+        "refs": [
+          "e1.0",
+          "e2.0"
+        ],
+        "file": "tmp/d4-final-20261108-r2/model-evidence/goal2-reuse.json"
+      }
+    ]
+  },
+  "regressions": {
+    "command": ".venv/Scripts/python.exe -m scripts.verify_integration [D2/D3/D4/P7/P8/D5 integration set] -q --tb=short",
+    "exit": 0,
+    "result": "220 passed, 1 warning",
+    "evidence": "tmp/d4-20261108/regression.log"
+  },
+  "frontend": {
+    "tests": {
+      "command": "npm test",
+      "exit": 0,
+      "result": "24 files / 149 tests passed",
+      "evidence": "tmp/d4-20261108/front-tests-r2.log"
+    },
+    "build": {
+      "command": "npm run build",
+      "exit": 0,
+      "result": "vue-tsc and vite build passed",
+      "evidence": "tmp/d4-20261108/front-build.log"
+    }
+  },
+  "static": {
+    "d4_scoped": {
+      "command": "ruff check/format <D4 files>",
+      "exit": 0,
+      "result": "passed",
+      "evidence": [
+        "tmp/d4-20261108/lint.log",
+        "tmp/d4-20261108/format.log"
+      ]
+    },
+    "full_repo": {
+      "command": "ruff check .",
+      "exit": 1,
+      "result": "12 pre-existing violations in docs/review_probes/test_d3_evidence_review_20261106.py",
+      "evidence": "tmp/d4-20261108/lint-final.log"
+    }
+  },
+  "failures": [
+    {
+      "case": "goal1-empty",
+      "evidence": "tmp/d4-model-rerun-20261108",
+      "diagnosis": "repeated initial catalog query exhausted 3-call cap",
+      "disposition": "fixed and final API/browser reruns passed"
+    },
+    {
+      "case": "goal2-reuse",
+      "evidence": "tmp/d4-model-rerun-20261108b/model-evidence/goal2-reuse.json",
+      "diagnosis": "unparseable user fact rejected by server safety validation",
+      "disposition": "failed record retained; c rerun passed; no business write"
+    }
+  ],
+  "evidence_policy": {
+    "deterministic_backend_and_structured_browser": true,
+    "real_model_api": true,
+    "real_model_browser_business_flow": true,
+    "no_mock_or_structured_fallback_for_model_pass": true,
+    "isolated_services": [
+      "PostgreSQL",
+      "Redis",
+      "OPA",
+      "API",
+      "worker",
+      "MockCorp"
+    ]
+  }
+}

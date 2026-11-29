@@ -1,0 +1,1382 @@
+{
+  "stage": "D8",
+  "date": "2026-11-09",
+  "result": "passed",
+  "d9_started": false,
+  "head": "8c1339d1a0f7e08d51340d28680e9dde09d3411a",
+  "source_sha256": "644f765ee6aa5687a13c118dddee12345ffba75d5a2609bfd4c0ba8795dc6da7",
+  "runtime_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+  "migration_head": "0035_followup_explanations",
+  "changed_source": "tmp/d8-20261109/changed-source.json",
+  "commands": "tmp/d8-20261109/command-index.json",
+  "selections": [
+    {
+      "name": "api-closeout",
+      "selected": true,
+      "purpose": "D8 replay, authorization, stale actions, natural expiry, model failure/races",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/test_d8_followup_integration.py",
+        "tests/test_d8_personnel_followup_integration.py",
+        "-q",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "started": "2026-11-09T10:31:52.246147+00:00",
+      "finished": "2026-11-09T10:33:59.201659+00:00",
+      "evidence": "tmp/d8-20261109/api-closeout.json",
+      "log": "tmp/d8-20261109/api-closeout.log",
+      "sha256": "e961aafba54e81b8abbac2540b9c5efe83f094eb6d8190dc5ae231df2a8cedcd",
+      "log_sha256": "a690f92fd8a61e0dabca23d2906b5f3d47b8c40b55203787895b113d44b4bd99",
+      "summary": [
+        "22 passed in 115.47s (0:01:55)"
+      ],
+      "configuration": {
+        "dotenv_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+        "timezone": "Asia/Shanghai",
+        "real_model_opt_in": false
+      },
+      "source_before": "6b556f0124cc389ae1bed5aa5d6b7604a29ee4c56a7707cf1ed299efdbc2c5fe",
+      "source_after": "6b556f0124cc389ae1bed5aa5d6b7604a29ee4c56a7707cf1ed299efdbc2c5fe",
+      "runtime_before_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_after_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_changed_during": [],
+      "runtime_difference_from_final": []
+    },
+    {
+      "name": "budget-diagnostic",
+      "selected": true,
+      "purpose": "Persistent reservation concurrency, restart, failure and atomicity",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_d8_budget.py",
+        "tests/test_d8_projection.py",
+        "-q"
+      ],
+      "exit_code": 0,
+      "started": "2026-11-09T10:15:23.049243+00:00",
+      "finished": "2026-11-09T10:16:02.694305+00:00",
+      "evidence": "tmp/d8-20261109/budget-diagnostic.json",
+      "log": "tmp/d8-20261109/budget-diagnostic.log",
+      "sha256": "7befec653105280eed7414254dcc8702dc1570749e46bf665452246266d4ffae",
+      "log_sha256": "481e4cac375f65a34bfa7005ce37b036410fea35b2a9e325b46fc24c525f2362",
+      "summary": [
+        "15 passed in 35.25s"
+      ],
+      "configuration": {
+        "dotenv_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+        "timezone": "Asia/Shanghai",
+        "real_model_opt_in": false
+      },
+      "source_before": "2fb10d2424005cf1e69f8f3fe7d5a7aa510a019856a6e2f6b9ad9060b30db85f",
+      "source_after": "2fb10d2424005cf1e69f8f3fe7d5a7aa510a019856a6e2f6b9ad9060b30db85f",
+      "runtime_before_sha256": "6d82dcd057e715dd5e71ad1ab4d94c1ad0fbfc91a22f4e4ea15185508ec2eca9",
+      "runtime_after_sha256": "6d82dcd057e715dd5e71ad1ab4d94c1ad0fbfc91a22f4e4ea15185508ec2eca9",
+      "runtime_changed_during": [],
+      "runtime_difference_from_final": [
+        "core/assistant/followup.py",
+        "core/assistant/followup_model.py"
+      ]
+    },
+    {
+      "name": "build-final",
+      "selected": true,
+      "purpose": "Unchanged frontend production build",
+      "command": [
+        "npm.cmd",
+        "--prefix",
+        "apps/web",
+        "run",
+        "build"
+      ],
+      "exit_code": 0,
+      "started": "2026-11-09T10:16:32.983467+00:00",
+      "finished": "2026-11-09T10:16:42.937359+00:00",
+      "evidence": "tmp/d8-20261109/build-final.json",
+      "log": "tmp/d8-20261109/build-final.log",
+      "sha256": "622a32dabcea7020e9959b512b7d6796f62f78c9c1f5ab32685287057d436ad1",
+      "log_sha256": "35078de6a57bdfb15b84f3fa36805c7522502b994db57aa41a35c6291a810555",
+      "summary": [
+        "✓ built in 2.21s"
+      ],
+      "configuration": {
+        "dotenv_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+        "timezone": "Asia/Shanghai",
+        "real_model_opt_in": false
+      },
+      "source_before": "2fb10d2424005cf1e69f8f3fe7d5a7aa510a019856a6e2f6b9ad9060b30db85f",
+      "source_after": "2fb10d2424005cf1e69f8f3fe7d5a7aa510a019856a6e2f6b9ad9060b30db85f",
+      "runtime_before_sha256": "6d82dcd057e715dd5e71ad1ab4d94c1ad0fbfc91a22f4e4ea15185508ec2eca9",
+      "runtime_after_sha256": "6d82dcd057e715dd5e71ad1ab4d94c1ad0fbfc91a22f4e4ea15185508ec2eca9",
+      "runtime_changed_during": [],
+      "runtime_difference_from_final": [
+        "core/assistant/followup.py",
+        "core/assistant/followup_model.py"
+      ]
+    },
+    {
+      "name": "expiry-business-final",
+      "selected": true,
+      "purpose": "Model disabled: original P6 grant expiry and actual retained receipts audit",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/test_d8_personnel_followup_integration.py",
+        "-k",
+        "model_disabled_expiry",
+        "-q",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "started": "2026-11-09T10:50:11.313680+00:00",
+      "finished": "2026-11-09T10:51:06.421188+00:00",
+      "evidence": "tmp/d8-20261109/expiry-business-final.json",
+      "log": "tmp/d8-20261109/expiry-business-final.log",
+      "sha256": "baef6e4512af08d02eade1c0d6ca2c2f49cdf36882dd58fa41aa4c1188fe58b0",
+      "log_sha256": "614b548afb45064c5553bc41e7d4b7e78d4538e9c456c0f1a426b27a99731f21",
+      "summary": [
+        "1 passed, 1 deselected in 43.74s"
+      ],
+      "configuration": {
+        "dotenv_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+        "timezone": "Asia/Shanghai",
+        "real_model_opt_in": false
+      },
+      "source_before": "644f765ee6aa5687a13c118dddee12345ffba75d5a2609bfd4c0ba8795dc6da7",
+      "source_after": "644f765ee6aa5687a13c118dddee12345ffba75d5a2609bfd4c0ba8795dc6da7",
+      "runtime_before_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_after_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_changed_during": [],
+      "runtime_difference_from_final": []
+    },
+    {
+      "name": "format-closeout",
+      "selected": true,
+      "purpose": "D8 affected Python format",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "ruff",
+        "format",
+        "--check",
+        "core/assistant/followup.py",
+        "core/assistant/followup_model.py",
+        "core/assistant/service.py",
+        "apps/api/assistant.py",
+        "core/access_lifecycle/personnel.py",
+        "migrations/versions/0035_assistant_followup_explanations.py",
+        "scripts/d8_budget.py",
+        "scripts/d8_verify.py",
+        "tests/d8_api_process.py",
+        "tests/d8_browser_acceptance.py",
+        "tests/test_d8_budget.py",
+        "tests/test_d8_followup_integration.py",
+        "tests/test_d8_personnel_followup_integration.py",
+        "tests/test_d8_projection.py"
+      ],
+      "exit_code": 0,
+      "started": "2026-11-09T10:33:06.861619+00:00",
+      "finished": "2026-11-09T10:33:07.269275+00:00",
+      "evidence": "tmp/d8-20261109/format-closeout.json",
+      "log": "tmp/d8-20261109/format-closeout.log",
+      "sha256": "580f7094bfec8946dcaebcf2fafdcf8d0934b389bc17d930a0e4dda6351112f5",
+      "log_sha256": "2afb1c293434bc55d84b35d54454a0bf9aa84e41cda426817a5c6693d432e37a",
+      "summary": [
+        "14 files already formatted"
+      ],
+      "configuration": {
+        "dotenv_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+        "timezone": "Asia/Shanghai",
+        "real_model_opt_in": false
+      },
+      "source_before": "6b556f0124cc389ae1bed5aa5d6b7604a29ee4c56a7707cf1ed299efdbc2c5fe",
+      "source_after": "6b556f0124cc389ae1bed5aa5d6b7604a29ee4c56a7707cf1ed299efdbc2c5fe",
+      "runtime_before_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_after_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_changed_during": [],
+      "runtime_difference_from_final": []
+    },
+    {
+      "name": "format-evidence-closeout",
+      "selected": true,
+      "purpose": "Final test-only diagnostic harness format",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "ruff",
+        "format",
+        "--check",
+        "tests/d8_api_process.py",
+        "tests/d8_browser_acceptance.py"
+      ],
+      "exit_code": 0,
+      "started": "2026-11-09T10:44:48.938128+00:00",
+      "finished": "2026-11-09T10:44:49.373038+00:00",
+      "evidence": "tmp/d8-20261109/format-evidence-closeout.json",
+      "log": "tmp/d8-20261109/format-evidence-closeout.log",
+      "sha256": "16abaec1c0fb9c5f76ef1c97873f2f96440265a72605e2dc88dfbded31c38c56",
+      "log_sha256": "3bc53bf3e981a98a34a852e175bf9b77af841edea74fca595d9aedcbaf9a4938",
+      "summary": [
+        "2 files already formatted"
+      ],
+      "configuration": {
+        "dotenv_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+        "timezone": "Asia/Shanghai",
+        "real_model_opt_in": false
+      },
+      "source_before": "bdc489ba63bcdc5709afcf7e30fbe41d3f5617de1bb8b1935d7955da7e459d07",
+      "source_after": "bdc489ba63bcdc5709afcf7e30fbe41d3f5617de1bb8b1935d7955da7e459d07",
+      "runtime_before_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_after_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_changed_during": [],
+      "runtime_difference_from_final": []
+    },
+    {
+      "name": "format-final-complete",
+      "selected": true,
+      "purpose": "Final all affected Python format",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "ruff",
+        "format",
+        "--check",
+        "core/assistant/followup.py",
+        "core/assistant/followup_model.py",
+        "core/assistant/service.py",
+        "apps/api/assistant.py",
+        "core/access_lifecycle/personnel.py",
+        "migrations/versions/0035_assistant_followup_explanations.py",
+        "scripts/d8_budget.py",
+        "scripts/d8_verify.py",
+        "tests/d8_api_process.py",
+        "tests/d8_browser_acceptance.py",
+        "tests/test_d8_budget.py",
+        "tests/test_d8_followup_integration.py",
+        "tests/test_d8_personnel_followup_integration.py",
+        "tests/test_d8_projection.py"
+      ],
+      "exit_code": 0,
+      "started": "2026-11-09T10:51:56.810268+00:00",
+      "finished": "2026-11-09T10:51:57.182001+00:00",
+      "evidence": "tmp/d8-20261109/format-final-complete.json",
+      "log": "tmp/d8-20261109/format-final-complete.log",
+      "sha256": "f4fa9342ec214b03b9bf92c521e8244cb56934af582dae3b72b6fb7d43643330",
+      "log_sha256": "2afb1c293434bc55d84b35d54454a0bf9aa84e41cda426817a5c6693d432e37a",
+      "summary": [
+        "14 files already formatted"
+      ],
+      "configuration": {
+        "dotenv_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+        "timezone": "Asia/Shanghai",
+        "real_model_opt_in": false
+      },
+      "source_before": "644f765ee6aa5687a13c118dddee12345ffba75d5a2609bfd4c0ba8795dc6da7",
+      "source_after": "644f765ee6aa5687a13c118dddee12345ffba75d5a2609bfd4c0ba8795dc6da7",
+      "runtime_before_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_after_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_changed_during": [],
+      "runtime_difference_from_final": []
+    },
+    {
+      "name": "frontend-final",
+      "selected": true,
+      "purpose": "Unchanged frontend 176 tests",
+      "command": [
+        "npm.cmd",
+        "--prefix",
+        "apps/web",
+        "test"
+      ],
+      "exit_code": 0,
+      "started": "2026-11-09T10:13:31.562914+00:00",
+      "finished": "2026-11-09T10:13:46.656298+00:00",
+      "evidence": "tmp/d8-20261109/frontend-final.json",
+      "log": "tmp/d8-20261109/frontend-final.log",
+      "sha256": "cd0a77a4dd422e06613f87c683fa1de189ada33999e7f836967fa200fffd794b",
+      "log_sha256": "2fe683f30a03c21886b69762417dc99501cefe5704dd8ae4f5c77823cb27c4ad",
+      "summary": [
+        " Test Files  27 passed (27)",
+        "      Tests  176 passed (176)"
+      ],
+      "configuration": {
+        "dotenv_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+        "timezone": "Asia/Shanghai",
+        "real_model_opt_in": false
+      },
+      "source_before": "c832f71f7bfd5714f30cf9cbe10986ec72e8c2497a1b2842ede1fe2e8b841420",
+      "source_after": "c832f71f7bfd5714f30cf9cbe10986ec72e8c2497a1b2842ede1fe2e8b841420",
+      "runtime_before_sha256": "a92549ec8bf01e8a52dc687793482b2f5bc704242b2e7411b92db384b62b9693",
+      "runtime_after_sha256": "a92549ec8bf01e8a52dc687793482b2f5bc704242b2e7411b92db384b62b9693",
+      "runtime_changed_during": [],
+      "runtime_difference_from_final": [
+        "core/assistant/followup.py",
+        "core/assistant/followup_model.py"
+      ]
+    },
+    {
+      "name": "lint-closeout",
+      "selected": true,
+      "purpose": "D8 affected Python lint",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "ruff",
+        "check",
+        "core/assistant/followup.py",
+        "core/assistant/followup_model.py",
+        "core/assistant/service.py",
+        "apps/api/assistant.py",
+        "core/access_lifecycle/personnel.py",
+        "migrations/versions/0035_assistant_followup_explanations.py",
+        "scripts/d8_budget.py",
+        "scripts/d8_verify.py",
+        "tests/d8_api_process.py",
+        "tests/d8_browser_acceptance.py",
+        "tests/test_d8_budget.py",
+        "tests/test_d8_followup_integration.py",
+        "tests/test_d8_personnel_followup_integration.py",
+        "tests/test_d8_projection.py"
+      ],
+      "exit_code": 0,
+      "started": "2026-11-09T10:32:42.528907+00:00",
+      "finished": "2026-11-09T10:32:42.927417+00:00",
+      "evidence": "tmp/d8-20261109/lint-closeout.json",
+      "log": "tmp/d8-20261109/lint-closeout.log",
+      "sha256": "90c442906f5fa90bc6c7107e5b581be8e386bfeceeb10d463191cdeecd622418",
+      "log_sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+      "summary": [
+        "All checks passed!"
+      ],
+      "configuration": {
+        "dotenv_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+        "timezone": "Asia/Shanghai",
+        "real_model_opt_in": false
+      },
+      "source_before": "6b556f0124cc389ae1bed5aa5d6b7604a29ee4c56a7707cf1ed299efdbc2c5fe",
+      "source_after": "6b556f0124cc389ae1bed5aa5d6b7604a29ee4c56a7707cf1ed299efdbc2c5fe",
+      "runtime_before_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_after_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_changed_during": [],
+      "runtime_difference_from_final": []
+    },
+    {
+      "name": "lint-evidence-closeout",
+      "selected": true,
+      "purpose": "Final test-only diagnostic harness lint",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "ruff",
+        "check",
+        "tests/d8_api_process.py",
+        "tests/d8_browser_acceptance.py"
+      ],
+      "exit_code": 0,
+      "started": "2026-11-09T10:44:48.938128+00:00",
+      "finished": "2026-11-09T10:44:49.379676+00:00",
+      "evidence": "tmp/d8-20261109/lint-evidence-closeout.json",
+      "log": "tmp/d8-20261109/lint-evidence-closeout.log",
+      "sha256": "5572e69fd7da775fb6612624e3d01120fa5ac8893b0145ffa18cdfa9ba82b2e1",
+      "log_sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+      "summary": [
+        "All checks passed!"
+      ],
+      "configuration": {
+        "dotenv_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+        "timezone": "Asia/Shanghai",
+        "real_model_opt_in": false
+      },
+      "source_before": "bdc489ba63bcdc5709afcf7e30fbe41d3f5617de1bb8b1935d7955da7e459d07",
+      "source_after": "bdc489ba63bcdc5709afcf7e30fbe41d3f5617de1bb8b1935d7955da7e459d07",
+      "runtime_before_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_after_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_changed_during": [],
+      "runtime_difference_from_final": []
+    },
+    {
+      "name": "lint-final-complete",
+      "selected": true,
+      "purpose": "Final all affected Python lint including final audit tests",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "ruff",
+        "check",
+        "core/assistant/followup.py",
+        "core/assistant/followup_model.py",
+        "core/assistant/service.py",
+        "apps/api/assistant.py",
+        "core/access_lifecycle/personnel.py",
+        "migrations/versions/0035_assistant_followup_explanations.py",
+        "scripts/d8_budget.py",
+        "scripts/d8_verify.py",
+        "tests/d8_api_process.py",
+        "tests/d8_browser_acceptance.py",
+        "tests/test_d8_budget.py",
+        "tests/test_d8_followup_integration.py",
+        "tests/test_d8_personnel_followup_integration.py",
+        "tests/test_d8_projection.py"
+      ],
+      "exit_code": 0,
+      "started": "2026-11-09T10:51:56.811268+00:00",
+      "finished": "2026-11-09T10:51:57.183000+00:00",
+      "evidence": "tmp/d8-20261109/lint-final-complete.json",
+      "log": "tmp/d8-20261109/lint-final-complete.log",
+      "sha256": "042cacc995452681323ad95ee73d3499917cf07893626ba7beda70f89f5d2dc8",
+      "log_sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+      "summary": [
+        "All checks passed!"
+      ],
+      "configuration": {
+        "dotenv_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+        "timezone": "Asia/Shanghai",
+        "real_model_opt_in": false
+      },
+      "source_before": "644f765ee6aa5687a13c118dddee12345ffba75d5a2609bfd4c0ba8795dc6da7",
+      "source_after": "644f765ee6aa5687a13c118dddee12345ffba75d5a2609bfd4c0ba8795dc6da7",
+      "runtime_before_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_after_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_changed_during": [],
+      "runtime_difference_from_final": []
+    },
+    {
+      "name": "migration-head",
+      "selected": true,
+      "purpose": "Actual Alembic head",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "alembic",
+        "heads"
+      ],
+      "exit_code": 0,
+      "started": "2026-11-09T10:45:42.511578+00:00",
+      "finished": "2026-11-09T10:45:43.766272+00:00",
+      "evidence": "tmp/d8-20261109/migration-head.json",
+      "log": "tmp/d8-20261109/migration-head.log",
+      "sha256": "b0d2107855e70b787c389f517890d6afe32998832418f15040944eab403380c5",
+      "log_sha256": "0225c36027a174a1027a2ed8d3e0f0738bfa9d908cf6669dfdb8e7b188d87d62",
+      "summary": [],
+      "configuration": {
+        "dotenv_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+        "timezone": "Asia/Shanghai",
+        "real_model_opt_in": false
+      },
+      "source_before": "bdc489ba63bcdc5709afcf7e30fbe41d3f5617de1bb8b1935d7955da7e459d07",
+      "source_after": "bdc489ba63bcdc5709afcf7e30fbe41d3f5617de1bb8b1935d7955da7e459d07",
+      "runtime_before_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_after_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_changed_during": [],
+      "runtime_difference_from_final": []
+    },
+    {
+      "name": "model-recovery-closeout",
+      "selected": true,
+      "purpose": "Post-diagnostic real-model unknown recovery, with final business-effect verification",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/d8_browser_acceptance.py",
+        "-k",
+        "unknown and real_model",
+        "-q",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "started": "2026-11-09T10:44:38.664006+00:00",
+      "finished": "2026-11-09T10:45:48.830962+00:00",
+      "evidence": "tmp/d8-20261109/model-recovery-closeout.json",
+      "log": "tmp/d8-20261109/model-recovery-closeout.log",
+      "sha256": "2c7f7dd27b24f2f8c07446e8dfd2955627674d27587e7df8c0d96a93a6098a3f",
+      "log_sha256": "b5d5219a9b0bcecb525d36e6bfbfca77969904bff32b4c8d4019d9e799100278",
+      "summary": [
+        "1 passed, 10 deselected in 58.95s"
+      ],
+      "configuration": {
+        "dotenv_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+        "timezone": "Asia/Shanghai",
+        "real_model_opt_in": true
+      },
+      "source_before": "bdc489ba63bcdc5709afcf7e30fbe41d3f5617de1bb8b1935d7955da7e459d07",
+      "source_after": "bdc489ba63bcdc5709afcf7e30fbe41d3f5617de1bb8b1935d7955da7e459d07",
+      "runtime_before_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_after_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_changed_during": [],
+      "runtime_difference_from_final": []
+    },
+    {
+      "name": "opa-final-r2",
+      "selected": true,
+      "purpose": "Unchanged real OPA policies 73/73",
+      "command": [
+        "C:/Users/PC/AppData/Local/Programs/opa/opa.exe",
+        "test",
+        "policies",
+        "tests/policies",
+        "-v"
+      ],
+      "exit_code": 0,
+      "started": "2026-11-09T10:17:55.004903+00:00",
+      "finished": "2026-11-09T10:17:56.024974+00:00",
+      "evidence": "tmp/d8-20261109/opa-final-r2.json",
+      "log": "tmp/d8-20261109/opa-final-r2.log",
+      "sha256": "5da1cdc31b054d3f46fc1ae8e8aa9f6fc2f3708a79b6e715a6da8badf3659234",
+      "log_sha256": "c82b52a87943ccadbfd41032affcb0c41ec09dd5967bcf997b80363aa28c67ac",
+      "summary": [
+        "PASS: 73/73"
+      ],
+      "configuration": {
+        "dotenv_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+        "timezone": "Asia/Shanghai",
+        "real_model_opt_in": false
+      },
+      "source_before": "2fb10d2424005cf1e69f8f3fe7d5a7aa510a019856a6e2f6b9ad9060b30db85f",
+      "source_after": "2fb10d2424005cf1e69f8f3fe7d5a7aa510a019856a6e2f6b9ad9060b30db85f",
+      "runtime_before_sha256": "6d82dcd057e715dd5e71ad1ab4d94c1ad0fbfc91a22f4e4ea15185508ec2eca9",
+      "runtime_after_sha256": "6d82dcd057e715dd5e71ad1ab4d94c1ad0fbfc91a22f4e4ea15185508ec2eca9",
+      "runtime_changed_during": [],
+      "runtime_difference_from_final": [
+        "core/assistant/followup.py",
+        "core/assistant/followup_model.py"
+      ]
+    },
+    {
+      "name": "pages-closeout",
+      "selected": true,
+      "purpose": "Final runtime group: 9 passed / 1 failed; only successful scenario evidence selected, failure retained",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/d8_browser_acceptance.py",
+        "-q",
+        "--tb=short"
+      ],
+      "exit_code": 1,
+      "started": "2026-11-09T10:32:56.685058+00:00",
+      "finished": "2026-11-09T10:41:31.770390+00:00",
+      "evidence": "tmp/d8-20261109/pages-closeout.json",
+      "log": "tmp/d8-20261109/pages-closeout.log",
+      "sha256": "1c469e9d2d1adf590887cf82c235a2fd7540baddb338e0ea7b856fe608b50220",
+      "log_sha256": "45c70adc37efe953879d20d825420fa70a28e1b949099bf1821b4e88d0c7ce7e",
+      "summary": [
+        "1 failed, 9 passed in 502.72s (0:08:22)"
+      ],
+      "configuration": {
+        "dotenv_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+        "timezone": "Asia/Shanghai",
+        "real_model_opt_in": true
+      },
+      "source_before": "6b556f0124cc389ae1bed5aa5d6b7604a29ee4c56a7707cf1ed299efdbc2c5fe",
+      "source_after": "6b556f0124cc389ae1bed5aa5d6b7604a29ee4c56a7707cf1ed299efdbc2c5fe",
+      "runtime_before_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_after_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_changed_during": [],
+      "runtime_difference_from_final": []
+    },
+    {
+      "name": "personnel-regression-final",
+      "selected": true,
+      "purpose": "Final personnel event implementation: D6/P8 relevant paths",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/test_d6_personnel_integration.py",
+        "tests/test_d6_business_integration.py",
+        "tests/test_p8_handover_values_integration.py",
+        "tests/test_p8_followup_integration.py",
+        "tests/test_p8_onboarding_continuation_integration.py",
+        "tests/test_p8_procurement_continuation_integration.py",
+        "-q",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "started": "2026-11-09T10:17:34.076112+00:00",
+      "finished": "2026-11-09T10:28:25.677107+00:00",
+      "evidence": "tmp/d8-20261109/personnel-regression-final.json",
+      "log": "tmp/d8-20261109/personnel-regression-final.log",
+      "sha256": "e7910f4743f97d58f2052c13434bf0eba666c5681dcb8ed927cb0b528a7492c9",
+      "log_sha256": "eaccaa558cb5f6dd3d062635ffeb8f3cbf5674e1bdd702cce2bc772d12e5df4d",
+      "summary": [
+        "23 passed in 638.01s (0:10:38)"
+      ],
+      "configuration": {
+        "dotenv_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+        "timezone": "Asia/Shanghai",
+        "real_model_opt_in": false
+      },
+      "source_before": "2fb10d2424005cf1e69f8f3fe7d5a7aa510a019856a6e2f6b9ad9060b30db85f",
+      "source_after": "0f7f05d6a59064ca56a9ad98a35648e89651adf9abce9b78ab823f77854bd3fc",
+      "runtime_before_sha256": "6d82dcd057e715dd5e71ad1ab4d94c1ad0fbfc91a22f4e4ea15185508ec2eca9",
+      "runtime_after_sha256": "02e30e331f8b25c2c07d8a0b89a03a4ac039e9e8baabe1305da49519a51067b1",
+      "runtime_changed_during": [
+        "core/assistant/followup_model.py"
+      ],
+      "runtime_difference_from_final": [
+        "core/assistant/followup.py"
+      ]
+    },
+    {
+      "name": "recovery-diagnostic-closeout",
+      "selected": true,
+      "purpose": "Post-diagnostic deterministic unknown recovery and natural-expiry real pages",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/d8_browser_acceptance.py",
+        "-k",
+        "natural_expiry or (unknown and deterministic)",
+        "-q",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "started": "2026-11-09T10:42:28.350244+00:00",
+      "finished": "2026-11-09T10:43:58.299593+00:00",
+      "evidence": "tmp/d8-20261109/recovery-diagnostic-closeout.json",
+      "log": "tmp/d8-20261109/recovery-diagnostic-closeout.log",
+      "sha256": "c29717bf35348080bfed2bc504fc0d93ecaf11bfe81bd84bc2c58a4af6366f63",
+      "log_sha256": "227834b866601dc94cc4addf6623bb3ff6a501b6358fac408937d6c1605ad3e5",
+      "summary": [
+        "2 passed, 9 deselected in 78.96s (0:01:18)"
+      ],
+      "configuration": {
+        "dotenv_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+        "timezone": "Asia/Shanghai",
+        "real_model_opt_in": false
+      },
+      "source_before": "bdc489ba63bcdc5709afcf7e30fbe41d3f5617de1bb8b1935d7955da7e459d07",
+      "source_after": "bdc489ba63bcdc5709afcf7e30fbe41d3f5617de1bb8b1935d7955da7e459d07",
+      "runtime_before_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_after_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_changed_during": [],
+      "runtime_difference_from_final": []
+    },
+    {
+      "name": "regression-assistant-r1",
+      "selected": true,
+      "purpose": "D2/D3/D4/D5/D7 unchanged paths; D6 replaced by final personnel group",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/test_d2_assistant_integration.py",
+        "tests/test_d3_assistant_integration.py",
+        "tests/test_d3_recovery_integration.py",
+        "tests/test_d4_procurement_integration.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py",
+        "tests/test_d6_personnel_integration.py",
+        "tests/test_d6_business_integration.py",
+        "tests/test_d7_workspace_integration.py",
+        "-q",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "started": "2026-11-09T09:55:00.749388+00:00",
+      "finished": "2026-11-09T10:13:35.810951+00:00",
+      "evidence": "tmp/d8-20261109/regression-assistant-r1.json",
+      "log": "tmp/d8-20261109/regression-assistant-r1.log",
+      "sha256": "af1107d6de148d5c99a91b5a6f9ed24000098f2442d89426af89090cad99b0d8",
+      "log_sha256": "05186fc66b971bb01d58fe7b163d69dc8046faf06e0708fc7f0605d296058b07",
+      "summary": [
+        "91 passed, 1 warning in 1101.81s (0:18:21)"
+      ],
+      "configuration": {
+        "dotenv_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+        "timezone": "Asia/Shanghai",
+        "real_model_opt_in": false
+      },
+      "source_before": "3cba14baf8ac6ca21ecb52e3796a4af4121a9ae7f09df7594b69849b38650962",
+      "source_after": "c832f71f7bfd5714f30cf9cbe10986ec72e8c2497a1b2842ede1fe2e8b841420",
+      "runtime_before_sha256": "c6baeb73fcc489cac5456d0a081e0de30f39964f0618d02fddcfbfdbf6d84cb5",
+      "runtime_after_sha256": "a92549ec8bf01e8a52dc687793482b2f5bc704242b2e7411b92db384b62b9693",
+      "runtime_changed_during": [
+        "core/access_lifecycle/personnel.py",
+        "core/assistant/followup.py",
+        "core/assistant/followup_model.py"
+      ],
+      "runtime_difference_from_final": [
+        "core/assistant/followup.py",
+        "core/assistant/followup_model.py"
+      ]
+    },
+    {
+      "name": "regression-original-r1",
+      "selected": true,
+      "purpose": "Original P7/P8/worker/P6 unaffected by follow-up-only changes",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/test_p7_recovery_integration.py",
+        "tests/test_p8_paid_continuation_integration.py",
+        "tests/test_p8_paid_controls_integration.py",
+        "tests/test_p6_expiry_integration.py",
+        "tests/test_p6_expiry_races_integration.py",
+        "tests/test_background_integration.py",
+        "-q",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "started": "2026-11-09T09:57:32.751107+00:00",
+      "finished": "2026-11-09T10:20:50.611890+00:00",
+      "evidence": "tmp/d8-20261109/regression-original-r1.json",
+      "log": "tmp/d8-20261109/regression-original-r1.log",
+      "sha256": "94f418d063981112c65f8a01a84b384159b89766182f6594299b7443f8520c34",
+      "log_sha256": "8ce23dfa363d52e691a3efda8ed18ba5defc4903b1d1380d368c2629c9d78717",
+      "summary": [
+        "57 passed in 1373.81s (0:22:53)"
+      ],
+      "configuration": {
+        "dotenv_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+        "timezone": "Asia/Shanghai",
+        "real_model_opt_in": false
+      },
+      "source_before": "9dd5565881747ec5c7bbdedcaaa0ca05fb4c9e59e5a9cd99b237f443a5f6408d",
+      "source_after": "a5d5c5cad6c12170cf74ecd84ffa02ea557c5cd5ab7ce59c15bcedee7928305d",
+      "runtime_before_sha256": "271cd227eebde597374c1c4199343fc3259ce831039c71f2a9dcac290a143cab",
+      "runtime_after_sha256": "02e30e331f8b25c2c07d8a0b89a03a4ac039e9e8baabe1305da49519a51067b1",
+      "runtime_changed_during": [
+        "core/assistant/followup.py",
+        "core/assistant/followup_model.py"
+      ],
+      "runtime_difference_from_final": [
+        "core/assistant/followup.py"
+      ]
+    },
+    {
+      "name": "types-final-r2",
+      "selected": true,
+      "purpose": "Unchanged frontend vue-tsc",
+      "command": [
+        "node",
+        "apps/web/node_modules/vue-tsc/bin/vue-tsc.js",
+        "--noEmit",
+        "-p",
+        "apps/web/tsconfig.json"
+      ],
+      "exit_code": 0,
+      "started": "2026-11-09T10:13:09.368092+00:00",
+      "finished": "2026-11-09T10:13:16.147857+00:00",
+      "evidence": "tmp/d8-20261109/types-final-r2.json",
+      "log": "tmp/d8-20261109/types-final-r2.log",
+      "sha256": "2623189d12c7f7e03939e8f1683572df9e2bbb094f045d8a4bcbd9262083dc29",
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "summary": [],
+      "configuration": {
+        "dotenv_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+        "timezone": "Asia/Shanghai",
+        "real_model_opt_in": false
+      },
+      "source_before": "c832f71f7bfd5714f30cf9cbe10986ec72e8c2497a1b2842ede1fe2e8b841420",
+      "source_after": "c832f71f7bfd5714f30cf9cbe10986ec72e8c2497a1b2842ede1fe2e8b841420",
+      "runtime_before_sha256": "a92549ec8bf01e8a52dc687793482b2f5bc704242b2e7411b92db384b62b9693",
+      "runtime_after_sha256": "a92549ec8bf01e8a52dc687793482b2f5bc704242b2e7411b92db384b62b9693",
+      "runtime_changed_during": [],
+      "runtime_difference_from_final": [
+        "core/assistant/followup.py",
+        "core/assistant/followup_model.py"
+      ]
+    },
+    {
+      "name": "units-closeout",
+      "selected": true,
+      "purpose": "Final Python non-integration tests",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "-m",
+        "not integration",
+        "-q"
+      ],
+      "exit_code": 0,
+      "started": "2026-11-09T10:33:49.111336+00:00",
+      "finished": "2026-11-09T10:36:59.175759+00:00",
+      "evidence": "tmp/d8-20261109/units-closeout.json",
+      "log": "tmp/d8-20261109/units-closeout.log",
+      "sha256": "dbf9673564d75392b47565ef375d1135c1aed8c7e9bbdcfc20d41859bca655e7",
+      "log_sha256": "b702470db7e4901a88caf11e0644f5060f8f49739179ee0788246d40c5ae7a2b",
+      "summary": [
+        "745 passed, 735 deselected in 184.87s (0:03:04)"
+      ],
+      "configuration": {
+        "dotenv_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+        "timezone": "Asia/Shanghai",
+        "real_model_opt_in": false
+      },
+      "source_before": "6b556f0124cc389ae1bed5aa5d6b7604a29ee4c56a7707cf1ed299efdbc2c5fe",
+      "source_after": "6b556f0124cc389ae1bed5aa5d6b7604a29ee4c56a7707cf1ed299efdbc2c5fe",
+      "runtime_before_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_after_sha256": "5e64f13102b389173e1222d58bc3ec739e7a249dcd074240326f0280b9e22a3b",
+      "runtime_changed_during": [],
+      "runtime_difference_from_final": []
+    }
+  ],
+  "real_pages": [
+    {
+      "scenario": "session_expire",
+      "paid": false,
+      "root": "tmp/p5-browser/p7-07605457c3",
+      "evidence": "tmp/p5-browser/p7-07605457c3/verification.json",
+      "sha256": "0c537b3ee1010d24c9d58f91b174ac81ee295847a61157f858270df346d111ef",
+      "batch": "pages-closeout",
+      "mtime": 1794220855.5738525,
+      "receipt_counts": {}
+    },
+    {
+      "scenario": "expire",
+      "paid": false,
+      "root": "tmp/p5-browser/p7-17b178ce7c",
+      "evidence": "tmp/p5-browser/p7-17b178ce7c/verification.json",
+      "sha256": "79d0f8ac4a5a35c30de5ee4976707575d166f7ede75dbab685e8dd2c6e90af6d",
+      "batch": "pages-closeout",
+      "mtime": 1794220811.625089,
+      "receipt_counts": {}
+    },
+    {
+      "scenario": "restart_twotabs",
+      "paid": false,
+      "root": "tmp/p5-browser/p7-2ea8e2c8db",
+      "evidence": "tmp/p5-browser/p7-2ea8e2c8db/verification.json",
+      "sha256": "a1cdde4a9b4d8fddd53d2db56303e7b8b88900bb8e59b87255eaa43c8d9388fc",
+      "batch": "pages-closeout",
+      "mtime": 1794220766.1092412,
+      "final": {
+        "id": "5b2c0261-c8a7-5a31-ab47-f04e61b4279b",
+        "status": "succeeded",
+        "plan_hash": "a5c05610d34a2c06ed7663da22823cee7d4734942a8b61971472e989b15b0240",
+        "revision_scope": {
+          "available": true,
+          "parent_id": "5b2c0261-c8a7-5a31-ab47-f04e61b4279b",
+          "parent_plan_hash": "a5c05610d34a2c06ed7663da22823cee7d4734942a8b61971472e989b15b0240",
+          "paid_cents": 5500,
+          "orders": [
+            {
+              "order_id": "4314ec51164147e09980ad78ebe39711",
+              "item_id": "ci-seat",
+              "total_cents": 5500,
+              "quantity": 1,
+              "receipt_key": "cf7:8c95cc88ce6ea7aefb05d15e342d26d6e365bc1cd54dc87af8d921e0690347fd",
+              "source_id": "5b2c0261-c8a7-5a31-ab47-f04e61b4279b"
+            }
+          ],
+          "seats": [
+            {
+              "seat_id": "8a608242f39f4c61bc6591782e2c1fa9",
+              "order_id": "4314ec51164147e09980ad78ebe39711",
+              "identity_user_id": "8757cca83e5a42b592f58d4fad26a649",
+              "item_id": "ci-seat",
+              "receipt_key": "cf7:74ea1f4e8aa853552947666c72371e911f1a30fe8f4514ae75a3e47588054dcf",
+              "source_id": "5b2c0261-c8a7-5a31-ab47-f04e61b4279b"
+            }
+          ]
+        },
+        "procurement_relations": []
+      },
+      "receipt_counts": {},
+      "old_pids": [
+        115396,
+        107932
+      ],
+      "new_pids": [
+        116684,
+        96548
+      ]
+    },
+    {
+      "scenario": "delete",
+      "paid": false,
+      "root": "tmp/p5-browser/p7-372f6d8c1c",
+      "evidence": "tmp/p5-browser/p7-372f6d8c1c/verification.json",
+      "sha256": "4cfc8792d20a7a3216544836a09b0e964d38a2bc432b682a8ea45fa0ae1f6be1",
+      "batch": "pages-closeout",
+      "mtime": 1794220833.7255683,
+      "receipt_counts": {}
+    },
+    {
+      "scenario": "scope_late",
+      "paid": false,
+      "root": "tmp/p5-browser/p7-3afd121cf2",
+      "evidence": "tmp/p5-browser/p7-3afd121cf2/verification.json",
+      "sha256": "1a6ab95fea7d80c84c3b3e008ac60cff1194685301c1ea490efebde570a6af50",
+      "batch": "pages-closeout",
+      "mtime": 1794220891.1067593,
+      "receipt_counts": {}
+    },
+    {
+      "scenario": "partial",
+      "paid": false,
+      "root": "tmp/p5-browser/p7-67b150dd99",
+      "evidence": "tmp/p5-browser/p7-67b150dd99/verification.json",
+      "sha256": "8339dabb1e6a893c759d818c43aab3b7e72593db628fd110fc84f226ffc10e4d",
+      "batch": "pages-closeout",
+      "mtime": 1794220615.9541159,
+      "actual_effects": {
+        "orders": 2,
+        "seats": 3,
+        "users": 4,
+        "refunds": 0,
+        "tickets": 0,
+        "balance_cents": 8994700
+      },
+      "ledger": {
+        "items": [
+          {
+            "id": 23,
+            "entry_type": "opening",
+            "order_id": null,
+            "operation": "opening_balance",
+            "amount_cents": 10000000,
+            "balance_after_cents": 10000000,
+            "idempotency_key": null,
+            "created_at": "2026-11-09T10:35:12.049040+00:00"
+          },
+          {
+            "id": 32,
+            "entry_type": "purchase",
+            "order_id": "04f8215bd58346b3af37a4d0d84aaca4",
+            "operation": "money.create_order",
+            "amount_cents": -5500,
+            "balance_after_cents": 9994500,
+            "idempotency_key": "cf7:6f3bebba6612e6a97169ad1048a4580b958b317522d318e8d3cf6e188da12cc7",
+            "created_at": "2026-11-09T10:35:52.155200+00:00"
+          },
+          {
+            "id": 34,
+            "entry_type": "purchase",
+            "order_id": "4e144df29adf4541b9c60674b700e0e5",
+            "operation": "money.create_order",
+            "amount_cents": -999800,
+            "balance_after_cents": 8994700,
+            "idempotency_key": "cf7:c3233b7a5a7e536d6ec5400c5d1c15e2f6f6ce161d9f7af2d49df92311457bf1",
+            "created_at": "2026-11-09T10:35:58.998683+00:00"
+          }
+        ],
+        "next_after_id": null,
+        "journal_total_cents": 8994700,
+        "entry_count": 3,
+        "state_balance_cents": 8994700
+      },
+      "original": {
+        "id": "22a0d786-9e3c-5f9a-99ab-8d5c74426eef",
+        "status": "running",
+        "plan_hash": "fdd5123e481bd291978169b0b609c2398e8f2ebfa95816e285811957f4a9c4c1",
+        "revision_scope": null,
+        "procurement_relations": []
+      },
+      "final": {
+        "id": "e301276c-46ab-5068-95d5-502ab977383a",
+        "status": "succeeded",
+        "plan_hash": "5055492f9b21501b58a9728c7182606a76aca780565242fa9f578a4d2798283a",
+        "revision_scope": {
+          "available": true,
+          "parent_id": "e301276c-46ab-5068-95d5-502ab977383a",
+          "parent_plan_hash": "5055492f9b21501b58a9728c7182606a76aca780565242fa9f578a4d2798283a",
+          "paid_cents": 1005300,
+          "orders": [
+            {
+              "order_id": "04f8215bd58346b3af37a4d0d84aaca4",
+              "item_id": "ci-seat",
+              "total_cents": 5500,
+              "quantity": 1,
+              "receipt_key": "cf7:6f3bebba6612e6a97169ad1048a4580b958b317522d318e8d3cf6e188da12cc7",
+              "source_id": "22a0d786-9e3c-5f9a-99ab-8d5c74426eef"
+            },
+            {
+              "order_id": "4e144df29adf4541b9c60674b700e0e5",
+              "item_id": "sandbox-seat",
+              "total_cents": 999800,
+              "quantity": 2,
+              "receipt_key": "cf7:c3233b7a5a7e536d6ec5400c5d1c15e2f6f6ce161d9f7af2d49df92311457bf1",
+              "source_id": "22a0d786-9e3c-5f9a-99ab-8d5c74426eef"
+            }
+          ],
+          "seats": [
+            {
+              "seat_id": "ac63e2a03d5c43919d5621f68d7fce5d",
+              "order_id": "04f8215bd58346b3af37a4d0d84aaca4",
+              "identity_user_id": "39b5fce3d54945c3a621519b3fd71a38",
+              "item_id": "ci-seat",
+              "receipt_key": "cf7:6d0fd388961db96d5b40c316d83aa53003db71ab3a1ea9cbf74ed5d49f6eecf7",
+              "source_id": "22a0d786-9e3c-5f9a-99ab-8d5c74426eef"
+            },
+            {
+              "seat_id": "cafba1dd2b30447ebd787c0f3df67c71",
+              "order_id": "4e144df29adf4541b9c60674b700e0e5",
+              "identity_user_id": "340922a87b4a4ee5b07cd50ae1556f8f",
+              "item_id": "sandbox-seat",
+              "receipt_key": "cf7:13b3beb9e83a5dab370d9392aa94829f909ab878ea2f0d78dd5082bb349eeb69",
+              "source_id": "e301276c-46ab-5068-95d5-502ab977383a"
+            },
+            {
+              "seat_id": "d81c8fd3b5b74aa79a65bebe5ec76ad5",
+              "order_id": "4e144df29adf4541b9c60674b700e0e5",
+              "identity_user_id": "39b5fce3d54945c3a621519b3fd71a38",
+              "item_id": "sandbox-seat",
+              "receipt_key": "cf7:1622828760d96a1a4eaa699c750c16cdf23b91ea9c5ee1196b22633b1f47ceaf",
+              "source_id": "e301276c-46ab-5068-95d5-502ab977383a"
+            }
+          ]
+        },
+        "procurement_relations": [
+          {
+            "id": "22a0d786-9e3c-5f9a-99ab-8d5c74426eef",
+            "status": "cancelled",
+            "kind": "revision",
+            "direction": "parent"
+          }
+        ]
+      },
+      "receipt_counts": {
+        "original_receipts": 3,
+        "successor_receipts": 2
+      }
+    },
+    {
+      "scenario": "partial",
+      "paid": true,
+      "root": "tmp/p5-browser/p7-68cd60f6ad",
+      "evidence": "tmp/p5-browser/p7-68cd60f6ad/verification.json",
+      "sha256": "be27b29c55c255bd368259575ebff542f42ed7ade307834e32cd647daa95233d",
+      "batch": "pages-closeout",
+      "mtime": 1794220714.8816452,
+      "actual_effects": {
+        "orders": 2,
+        "seats": 3,
+        "users": 4,
+        "refunds": 0,
+        "tickets": 0,
+        "balance_cents": 8994700
+      },
+      "ledger": {
+        "items": [
+          {
+            "id": 38,
+            "entry_type": "opening",
+            "order_id": null,
+            "operation": "opening_balance",
+            "amount_cents": 10000000,
+            "balance_after_cents": 10000000,
+            "idempotency_key": null,
+            "created_at": "2026-11-09T10:36:56.331654+00:00"
+          },
+          {
+            "id": 47,
+            "entry_type": "purchase",
+            "order_id": "38b8a11212b142afa6754b3e9f70b455",
+            "operation": "money.create_order",
+            "amount_cents": -5500,
+            "balance_after_cents": 9994500,
+            "idempotency_key": "cf7:323e7e9486b500c4d917dbc9a405737613848c3dcaed38ec2e671ebf3b5cfa8c",
+            "created_at": "2026-11-09T10:37:30.383917+00:00"
+          },
+          {
+            "id": 49,
+            "entry_type": "purchase",
+            "order_id": "955af77226384e2b99849b70babc909a",
+            "operation": "money.create_order",
+            "amount_cents": -999800,
+            "balance_after_cents": 8994700,
+            "idempotency_key": "cf7:0ccab478fb83dcb7d227710f19028df214cad7fe263351b2f83148c8e1ff2bb0",
+            "created_at": "2026-11-09T10:37:35.696290+00:00"
+          }
+        ],
+        "next_after_id": null,
+        "journal_total_cents": 8994700,
+        "entry_count": 3,
+        "state_balance_cents": 8994700
+      },
+      "original": {
+        "id": "a5a106eb-2641-5cc5-a47d-4c67a8a918b9",
+        "status": "running",
+        "plan_hash": "9b29b78f1811951be33b8931bef615fa1d1961a6d5236fb68d85731d219d89d4",
+        "revision_scope": null,
+        "procurement_relations": []
+      },
+      "final": {
+        "id": "9eda3a18-17ad-5e27-aca3-74422ca1fafd",
+        "status": "succeeded",
+        "plan_hash": "7c9e6c919bc8b48f0fa42f12e53432b491fca273dbb6ad5b5528ae2745100d8d",
+        "revision_scope": {
+          "available": true,
+          "parent_id": "9eda3a18-17ad-5e27-aca3-74422ca1fafd",
+          "parent_plan_hash": "7c9e6c919bc8b48f0fa42f12e53432b491fca273dbb6ad5b5528ae2745100d8d",
+          "paid_cents": 1005300,
+          "orders": [
+            {
+              "order_id": "38b8a11212b142afa6754b3e9f70b455",
+              "item_id": "ci-seat",
+              "total_cents": 5500,
+              "quantity": 1,
+              "receipt_key": "cf7:323e7e9486b500c4d917dbc9a405737613848c3dcaed38ec2e671ebf3b5cfa8c",
+              "source_id": "a5a106eb-2641-5cc5-a47d-4c67a8a918b9"
+            },
+            {
+              "order_id": "955af77226384e2b99849b70babc909a",
+              "item_id": "sandbox-seat",
+              "total_cents": 999800,
+              "quantity": 2,
+              "receipt_key": "cf7:0ccab478fb83dcb7d227710f19028df214cad7fe263351b2f83148c8e1ff2bb0",
+              "source_id": "a5a106eb-2641-5cc5-a47d-4c67a8a918b9"
+            }
+          ],
+          "seats": [
+            {
+              "seat_id": "328e858439a84a839a739ca48d2e0825",
+              "order_id": "955af77226384e2b99849b70babc909a",
+              "identity_user_id": "a6c85069bffa4bf98010d8cbb74d18d2",
+              "item_id": "sandbox-seat",
+              "receipt_key": "cf7:8d294833c52bce7ba55475e600837fc1f15cca9298745c7750f13da3fb6c9de4",
+              "source_id": "9eda3a18-17ad-5e27-aca3-74422ca1fafd"
+            },
+            {
+              "seat_id": "4bd6c0a5977849e7b82c93e57b4482ce",
+              "order_id": "955af77226384e2b99849b70babc909a",
+              "identity_user_id": "021ee145664a4b9daf0aac1bc1fc1f4f",
+              "item_id": "sandbox-seat",
+              "receipt_key": "cf7:827dddf965f1831779b0c477d1dcf225ba225675e712b5423d7a265a1ffb5e2a",
+              "source_id": "9eda3a18-17ad-5e27-aca3-74422ca1fafd"
+            },
+            {
+              "seat_id": "aa621d2439a9428494320ee70c6986f9",
+              "order_id": "38b8a11212b142afa6754b3e9f70b455",
+              "identity_user_id": "a6c85069bffa4bf98010d8cbb74d18d2",
+              "item_id": "ci-seat",
+              "receipt_key": "cf7:449e357839a4354694370108769c19090f1d0fa195813a127a600ded73b3ba92",
+              "source_id": "a5a106eb-2641-5cc5-a47d-4c67a8a918b9"
+            }
+          ]
+        },
+        "procurement_relations": [
+          {
+            "id": "a5a106eb-2641-5cc5-a47d-4c67a8a918b9",
+            "status": "cancelled",
+            "kind": "revision",
+            "direction": "parent"
+          }
+        ]
+      },
+      "receipt_counts": {
+        "original_receipts": 3,
+        "successor_receipts": 2
+      }
+    },
+    {
+      "scenario": "unknown",
+      "paid": true,
+      "root": "tmp/p5-browser/p7-68fd46b863",
+      "evidence": "tmp/p5-browser/p7-68fd46b863/verification.json",
+      "sha256": "dc8d830b59dbf0a2148f0901a41e57c4ca0ceb828664a27fcba0daba8379a07f",
+      "batch": "model-recovery-closeout",
+      "mtime": 1794221148.2550323,
+      "actual_effects": {
+        "orders": 1,
+        "seats": 1,
+        "users": 4,
+        "refunds": 0,
+        "tickets": 0,
+        "balance_cents": 9994500
+      },
+      "ledger": {
+        "items": [
+          {
+            "id": 1,
+            "entry_type": "opening",
+            "order_id": null,
+            "operation": "opening_balance",
+            "amount_cents": 10000000,
+            "balance_after_cents": 10000000,
+            "idempotency_key": null,
+            "created_at": "2026-11-09T10:44:51.014793+00:00"
+          },
+          {
+            "id": 10,
+            "entry_type": "purchase",
+            "order_id": "dc44e4319eb94198b8b104239766aa03",
+            "operation": "money.create_order",
+            "amount_cents": -5500,
+            "balance_after_cents": 9994500,
+            "idempotency_key": "cf7:855a35851702396c5edc2694dc6cff151bc06a408873de1f98ca769170e10968",
+            "created_at": "2026-11-09T10:45:19.548311+00:00"
+          }
+        ],
+        "next_after_id": null,
+        "journal_total_cents": 9994500,
+        "entry_count": 2,
+        "state_balance_cents": 9994500
+      },
+      "final": {
+        "id": "d0eaec15-5143-5acb-a134-181fd6e4e0bf",
+        "status": "succeeded",
+        "plan_hash": "a5ff6645e4e2c9a122f50b38224df56ce33430508babcc2921e9c2120332cc32",
+        "revision_scope": {
+          "available": true,
+          "parent_id": "d0eaec15-5143-5acb-a134-181fd6e4e0bf",
+          "parent_plan_hash": "a5ff6645e4e2c9a122f50b38224df56ce33430508babcc2921e9c2120332cc32",
+          "paid_cents": 5500,
+          "orders": [
+            {
+              "order_id": "dc44e4319eb94198b8b104239766aa03",
+              "item_id": "ci-seat",
+              "total_cents": 5500,
+              "quantity": 1,
+              "receipt_key": "cf7:855a35851702396c5edc2694dc6cff151bc06a408873de1f98ca769170e10968",
+              "source_id": "d0eaec15-5143-5acb-a134-181fd6e4e0bf"
+            }
+          ],
+          "seats": [
+            {
+              "seat_id": "b02ccf6906db4dcf82d52a88ba47fad9",
+              "order_id": "dc44e4319eb94198b8b104239766aa03",
+              "identity_user_id": "7ff69694479f4d868503b3894b5a1e47",
+              "item_id": "ci-seat",
+              "receipt_key": "cf7:fd83ecd4c6ae09ad5220ed3b4d35e3810cea0302b09945599c82301022efb9fc",
+              "source_id": "d0eaec15-5143-5acb-a134-181fd6e4e0bf"
+            }
+          ]
+        },
+        "procurement_relations": []
+      },
+      "receipt_counts": {
+        "receipts": 2,
+        "receipt_before": 1
+      }
+    },
+    {
+      "scenario": "unknown",
+      "paid": false,
+      "root": "tmp/p5-browser/p7-89c7373a5c",
+      "evidence": "tmp/p5-browser/p7-89c7373a5c/verification.json",
+      "sha256": "1fad56764c15ee453ff555e5af0996d07b7f99af0edb724cd2432f9394c6cd0d",
+      "batch": "recovery-diagnostic-closeout",
+      "mtime": 1794221012.985413,
+      "actual_effects": {
+        "orders": 1,
+        "seats": 1,
+        "users": 4,
+        "refunds": 0,
+        "tickets": 0,
+        "balance_cents": 9994500
+      },
+      "ledger": {
+        "items": [
+          {
+            "id": 1,
+            "entry_type": "opening",
+            "order_id": null,
+            "operation": "opening_balance",
+            "amount_cents": 10000000,
+            "balance_after_cents": 10000000,
+            "idempotency_key": null,
+            "created_at": "2026-11-09T10:42:40.476742+00:00"
+          },
+          {
+            "id": 10,
+            "entry_type": "purchase",
+            "order_id": "7a7d194b47f44f8fb29c1fd6878495c4",
+            "operation": "money.create_order",
+            "amount_cents": -5500,
+            "balance_after_cents": 9994500,
+            "idempotency_key": "cf7:d902189bf6a55153cac1a42373ee709d6433bfe9537f2fe08f104f74272a0501",
+            "created_at": "2026-11-09T10:43:08.371367+00:00"
+          }
+        ],
+        "next_after_id": null,
+        "journal_total_cents": 9994500,
+        "entry_count": 2,
+        "state_balance_cents": 9994500
+      },
+      "final": {
+        "id": "53ad43ff-4f35-525f-82ff-e1e64fba8d36",
+        "status": "succeeded",
+        "plan_hash": "4719d137e9b3428ff74da03ddf63f45407a5575c5bfbc6d649f567804cd5ce7a",
+        "revision_scope": {
+          "available": true,
+          "parent_id": "53ad43ff-4f35-525f-82ff-e1e64fba8d36",
+          "parent_plan_hash": "4719d137e9b3428ff74da03ddf63f45407a5575c5bfbc6d649f567804cd5ce7a",
+          "paid_cents": 5500,
+          "orders": [
+            {
+              "order_id": "7a7d194b47f44f8fb29c1fd6878495c4",
+              "item_id": "ci-seat",
+              "total_cents": 5500,
+              "quantity": 1,
+              "receipt_key": "cf7:d902189bf6a55153cac1a42373ee709d6433bfe9537f2fe08f104f74272a0501",
+              "source_id": "53ad43ff-4f35-525f-82ff-e1e64fba8d36"
+            }
+          ],
+          "seats": [
+            {
+              "seat_id": "6ad6f946da47428ea856c0422ef80948",
+              "order_id": "7a7d194b47f44f8fb29c1fd6878495c4",
+              "identity_user_id": "c020664592594b15ac0a1c8da2db7f7a",
+              "item_id": "ci-seat",
+              "receipt_key": "cf7:1f67a19f423b10efa5228d1d036121a787df4f98618879336827f3c00d44b7be",
+              "source_id": "53ad43ff-4f35-525f-82ff-e1e64fba8d36"
+            }
+          ]
+        },
+        "procurement_relations": []
+      },
+      "receipt_counts": {
+        "receipts": 2,
+        "receipt_before": 1
+      }
+    },
+    {
+      "scenario": "natural_expire",
+      "paid": false,
+      "root": "tmp/p5-browser/p7-90168e0e35",
+      "evidence": "tmp/p5-browser/p7-90168e0e35/verification.json",
+      "sha256": "d1172cefc566fddc04a8f7bf0814872b3c13f7a6ee13f6057900c8cf5c9bf786",
+      "batch": "recovery-diagnostic-closeout",
+      "mtime": 1794221037.714903,
+      "receipt_counts": {}
+    },
+    {
+      "scenario": "cancel",
+      "paid": false,
+      "root": "tmp/p5-browser/p7-f2bbdef05c",
+      "evidence": "tmp/p5-browser/p7-f2bbdef05c/verification.json",
+      "sha256": "7c0632c8df3da67115c1e8edc93cdf7c146b17be01fbc22a62d2cd0e76d2939e",
+      "batch": "pages-closeout",
+      "mtime": 1794220788.2623675,
+      "receipt_counts": {}
+    }
+  ],
+  "model_budget": {
+    "ledger": "tmp/d8-20261109/model-call-budget.json",
+    "ledger_sha256": "6f7774c6e068049d0a8a3e0883840b60d7af022eef2e60055bdb1f8b667f7ae1",
+    "budget_id": "d8-cumulative-fee-capped-20261109",
+    "cap_usd": "0.30",
+    "round_cap_usd": "0.06",
+    "calls": 8,
+    "reserved_usd": "0.02543670",
+    "remaining_usd": "0.27456330",
+    "usage_estimated_usd": "0.0057648",
+    "provider_invoice_usd": null,
+    "invoice_status": "not_obtained",
+    "further_calls_stopped": true
+  },
+  "visual_review": "tmp/d8-20261109/visual-review.json",
+  "owned_database_audit": "tmp/d8-20261109/owned-database-audit.json",
+  "evidence_index": "tmp/d8-20261109/evidence-index.json",
+  "applicability": "D8 API/pages/unit closeout use the same final runtime files; test-only diagnostic/audit additions change the aggregate source fingerprint and are recorded separately. Other groups apply only to unchanged modules; all before/after deltas retained. Counts overlap and are not added. The 9/1 page group and targeted successful rechecks are distinct batches.",
+  "limitations": [
+    "Provider invoice not obtained; conservative reservations retained including failures.",
+    "Full repository lint has 12 historical errors in docs/review_probes/test_d3_evidence_review_20261106.py.",
+    "Historical intermittent directory/page timing failures retained; not claimed permanently repaired.",
+    "MockCorp isolated acceptance only; no real enterprise orders/payments/accounts/notifications.",
+    "No D9 full 16-case model evaluation performed."
+  ]
+}

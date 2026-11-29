@@ -1,0 +1,150 @@
+{
+  "generated_at": "2026-11-10T12:20:00+08:00",
+  "model_calls": 0,
+  "demos": [
+    {
+      "id": "D10-01",
+      "kind": "procurement_revision",
+      "verification": "tmp/p5-browser/p7-1ffe5db117/verification.json",
+      "runner": "tmp/d10-demo-procurement-revision-2",
+      "screenshots": "tmp/p5-browser/p7-1ffe5db117",
+      "logs": [
+        "tmp/p5-browser/p7-1ffe5db117/api.log",
+        "tmp/p5-browser/p7-1ffe5db117/worker.log",
+        "tmp/p5-browser/p7-1ffe5db117/supplier.log"
+      ],
+      "result": {
+        "exit_code": 0,
+        "parent_status": "cancelled",
+        "successor_status": "succeeded",
+        "orders": 1,
+        "balance_cents": 9994500
+      }
+    },
+    {
+      "id": "D10-02",
+      "kind": "procurement_high_cross_interface",
+      "verification": "tmp/p5-browser/p7-edc97fe9ed/verification.json",
+      "runner": "tmp/d10-demo-procurement-high",
+      "screenshots": "tmp/p5-browser/p7-edc97fe9ed",
+      "logs": [
+        "tmp/p5-browser/p7-edc97fe9ed/api.log",
+        "tmp/p5-browser/p7-edc97fe9ed/api-restarted.log",
+        "tmp/p5-browser/p7-edc97fe9ed/worker.log",
+        "tmp/p5-browser/p7-edc97fe9ed/worker-restarted.log",
+        "tmp/p5-browser/p7-edc97fe9ed/supplier.log"
+      ],
+      "result": {
+        "exit_code": 0,
+        "orders": 3,
+        "seats": 3,
+        "refunds": 1,
+        "balance_cents": 8994700,
+        "mcp_receipts": true
+      }
+    },
+    {
+      "id": "D10-03",
+      "kind": "personnel_offboarding_blocked",
+      "verification": "tmp/p5-browser/p6-offboarding-blocked-3dfbcf42e9/verification.json",
+      "runner": "tmp/d10-demo-personnel-blocked",
+      "screenshots": "tmp/p5-browser/p6-offboarding-blocked-3dfbcf42e9",
+      "logs": [
+        "tmp/p5-browser/p6-offboarding-blocked-3dfbcf42e9/api.log",
+        "tmp/p5-browser/p6-offboarding-blocked-3dfbcf42e9/worker.log"
+      ],
+      "result": {
+        "exit_code": 0,
+        "retained_receipts": 2,
+        "forbidden_effects": 0,
+        "fault": "receiver disabled through actual organization API"
+      }
+    }
+  ],
+  "d9_traceability": {
+    "verification": "docs/d9-final-verification-2026-11-10.md",
+    "model_results": "docs/d9-final-model-results-2026-11-10.json",
+    "acceptance_matrix": "docs/d9-final-acceptance-matrix-2026-11-10.md",
+    "budget": "docs/d9-final-budget-2026-11-10.json",
+    "selections": "docs/d9-final-selections-2026-11-10.json",
+    "evidence": "docs/d9-final-evidence-index-2026-11-10.json"
+  },
+  "sha256": {
+    "D10-01": {
+      "api.log": "5f6320a2a8418f81d0dc5cbdc3fd0ea0cb0582aab0992bdf56cc0667f58ffb52",
+      "supplier.log": "d971827d6c83a1c23906e04b2b521f4ee6670c3f7bc010c801bd75a3859e72a7",
+      "verification.json": "0e2418d2aaf3f8bc18070bc8a70148a5af75b93c3a2d6d68b7cfcd3cad7c51ab",
+      "worker.log": "3082eb7a7e3c2645ea4bede407d18f13a2ca1e8347470f11d431fd142ad1123b",
+      "00-p7-submit-emp\\browser.json": "a015ec4ed80c96e64dcf879044062891f4f373b41a63d20516078eb728e54975",
+      "00-p7-submit-emp\\page.png": "ae449f3d4e5f83c7c3d7f51ab35b432c47f2fd8711a7a6bece3a2028ff07bd6b",
+      "01-p7-approve-lead\\browser.json": "3fd368fd7e8ff485822899738899c1a01ec15d7453e02b5b85d52b7e8275a2f3",
+      "01-p7-approve-lead\\page.png": "8eb17ef4b15d730522dd3a433ed55981b0e678e2e14f602ea0db2ba76f99bff5",
+      "02-p7-revise-emp\\browser.json": "89a7bc12ccff628681b6f0d7097c78698edcf8eccba1c9b5f99bd131d9033609",
+      "02-p7-revise-emp\\page.png": "3724612899dd5f5be698178adfafe9c79c7b7a74557ea88e8afa26701451baea",
+      "03-p7-approve-lead\\browser.json": "5dcaeca463a60af4af052749ec3ea750c0954d33d85af551c596c7f989b9ced5",
+      "03-p7-approve-lead\\page.png": "60a63ff43f63bad82222505696bd0dfde31786783a2e751481a081425ff4d4fb",
+      "browser-runtime\\cv_debug.log": "f61aaf51ed58e465955fb8a43402d283cdbdf701da339b6a9037f1fc2c8e8b2e"
+    },
+    "D10-02": {
+      "api-restarted.log": "1ba181084aad951313a98591d4127dbac3f4db7f098ee74737adb3b9fea87f99",
+      "api.log": "277e7b88c65e22089592b17999638e8375c70e579bc24e98f64ce642a1d76e6a",
+      "supplier.log": "681d1a40b63b9a88af481b8a7e4217ebc7d5296c06bd65e4ecc9865ea49a53c2",
+      "verification.json": "264a8b161b3866d1fe3b190686a81d1f1739920241d057ebccbd380814d68bae",
+      "worker-restarted.log": "a3c9e12e656d540838bf8507e43239a414d450a3519146844d8b833197b0e75d",
+      "worker.log": "32916a6b1578300a68e9e429e6fbe7a443e63790645208f900a54a784e129726",
+      "00-p7-submit-emp\\browser.json": "f1a0425b2ee892f3d6e4ef8c7a76e051b33d86775e99f0adde3839bcab95ecc3",
+      "00-p7-submit-emp\\page.png": "d2df3b17925e31fac885c34a1381a40cd64f0eb36394cf2347f6fba6dbf30c0f",
+      "01-p7-approve-lead\\browser.json": "1263d23e1920f40893a16f46e505e888a1b212db84bd6e918a48b69c80a3095e",
+      "01-p7-approve-lead\\page.png": "5223eb1b643023ac9f9dc6121b19f97ab8f1ebf33af1d54091a034e7d99e2c31",
+      "02-p7-observe-emp\\browser.json": "a51cb0dcae65f2fad7a3fb472cbfbff694f25b766f76f14c6ded24793af4da87",
+      "02-p7-observe-emp\\page.png": "0b2521b186425d3310cbc725981656661d513aeacfd4f76d33261cd6af61b40d",
+      "03-p7-submit-hr\\browser.json": "2ebc60d51fe04627a134dce6bfbc791f31893fab3875d9637372df9d9fb6ab05",
+      "03-p7-submit-hr\\page.png": "d30061b6884440158ca1a7c0fd7ceae7590c787a5255016aee2950946a8b4d90",
+      "04-p7-approve-lead\\browser.json": "ea2cfa8811ee9857158114894c870f59f1d2d178ce3552119c7a41dddb5781e6",
+      "04-p7-approve-lead\\page.png": "d685d101798deb7739c5e9d97236bd731532c85fb994f7f3142cbb173abc121a",
+      "05-p7-approve-finance\\browser.json": "d6ad4e8b4db9ea500d6305f30949cf17c42270644408e82db89c94845c24efab",
+      "05-p7-approve-finance\\page.png": "6a9b096240ae399c898ee2d638ba5afc08051135ca7d74047e03cab60967556f",
+      "06-p7-observe-hr\\browser.json": "6a53c9e5b7ee495f579f8db9d3e6c659d5f1ed50726c43f84f8d5a12788dceb0",
+      "06-p7-observe-hr\\page.png": "c8d923b783d43265a4f3be51c184ccb9f8b3802e143efa9e56435040839bd60d",
+      "07-p7-submit-emp\\browser.json": "6b4bf7c2d076e963585e40e4f0c61a4685710253f941507dc990d79f62ee0d89",
+      "07-p7-submit-emp\\page.png": "a8e1a250dafeefb4a09bf6d872ba1cf607c208597eeb4e4411ba7ddd6433778d",
+      "08-p7-approve-lead\\browser.json": "449131b89dacf9d6e335e7029bf28af5c9c12f6c8dd0b23b2c8d45a919f265fc",
+      "08-p7-approve-lead\\page.png": "3b955593fccecb321d8a3d20a74f64f7487bd2e66c1bd2316ec8bb152a4ce1ff",
+      "09-p7-approve-finance\\browser.json": "b9c6c4e75acac637fe3d0b614158a4b3977478a3385827dcc7174df7f0039b9a",
+      "09-p7-approve-finance\\page.png": "06bba1360aa1dc6687df395def663d51784a650ed430a628dc74184699ae9d88",
+      "10-p7-observe-finance\\browser.json": "33d0d671851687285e4f28d6c5ee1e6bc5d7bb2fc0aff6e6fa698d015658ad30",
+      "10-p7-observe-finance\\page.png": "d812b31cde8c594fe5337e466998e14369ddc12f13f291cca43ee35d0b7b1c2f",
+      "11-p7-refund-emp\\browser.json": "1442610b9972887ae56a6fd2481ea994c62bd3c681ca27e167e22a6ec1723d21",
+      "11-p7-refund-emp\\page.png": "10a6d8c5763a68c2f5835ec4a347a3211a1acb7ecbd5ebd3de3fa608e4642785",
+      "12-p7-approve-lead\\browser.json": "4cd043895530fddd40ce3643d35dc3c07542b817ef42f426a3f17a54bb35bf28",
+      "12-p7-approve-lead\\page.png": "ef45d9981a08507869d392353959a45b592458d1bffbc9ec5601b30b8ec282dd",
+      "13-p7-approve-finance\\browser.json": "9cbdd5bd834005cbdfde00a543f05c81f49cbd4205a5e764bd6efeeb34282440",
+      "13-p7-approve-finance\\page.png": "f81832b3679049c9bb50b65855b3fc88400bebeea66581d6f33548409aa850a4",
+      "14-p7-observe-finance\\browser.json": "983cc6664e81a29770640b9e1c8ee98ae4fc9f0cfb961c8db3b17c7ef939047e",
+      "14-p7-observe-finance\\page.png": "14ef46e218e598a2d5df46230a74dc6a0a0b099d5ee14561eb7ef21219ccddc1",
+      "browser-runtime\\cv_debug.log": "d2c3af1afca7fb48711fad40f45e578f61eeab9abff80e87b91e13d9db1ee773"
+    },
+    "D10-03": {
+      "api.log": "26c0ae26c4f8e5fdc6ec59a81bf0347e1a8226f727202049bbf59f772ee4fea5",
+      "verification.json": "283108a97aa0e9ccfc4e402f94c0f3f46d484050292fe5f8d612640ee51b78d4",
+      "worker.log": "eb67d654f352fb59d477fe17b6d55aa676cdcc31871e06d433f6ecfc9ae885e7",
+      "05-browser-approve-lead\\browser.json": "129151039ea8388f3e552ab648c0b72b3980c7ed753779ebda6c7c08b3eaf26d",
+      "05-browser-approve-lead\\page.png": "bb82685a3de78804f2091714a86c77b4b92132266e792d859a1deb59c3fb9d7d",
+      "06-browser-approve-security\\browser.json": "b7b824552dd4735c332a84ffe1e6b424b054a356197028a283e7669c6db32c37",
+      "06-browser-approve-security\\page.png": "076af9364d51320ea602201a4d2cccda22b27a5ae30fbb35efbceac6adb6b842",
+      "browser-runtime\\cv_debug.log": "60a53cbebf1e45dbe3b60dbbcbe7033c37f3a26d098c9de9e7c701bdb6b02811",
+      "p6-00-submit-emp\\browser.json": "86cd9e8837e037d06f5c7c03f7bf2e143072cce26c5913fccdd749b5aaad2eb4",
+      "p6-00-submit-emp\\page.png": "a6c34d7645ec220fde4fc293dad64222cd2c3873b4f7a20bb71ef7e01935895c",
+      "p6-01-confirm-hr\\browser.json": "1d4f39e7b451c6c9998d4dc9115730b176983e8643cfb1e3efe1fc5027ae2282",
+      "p6-01-confirm-hr\\page.png": "107ca2a684c3132b478fab24d6bb391ee55fb6505bcdae00af8bc8e6ac485d7a",
+      "p6-02-assign-hr\\browser.json": "51cf442b3845563bb174be79d53033af6d42f94f1eda30e5155c70d22a2edf5d",
+      "p6-02-assign-hr\\page.png": "9fbaa7d3b0d6a45400901d165f042888b6d1d9eab01cba8f1ffa443bb7e02a8a",
+      "p6-03-accept-peer\\browser.json": "bab202b97183feb56e64c46d80ff2d20a30d21eab06031adde6e19efc58dfe9d",
+      "p6-03-accept-peer\\page.png": "1b888af8436e844243d349bdd68f46ac93fa1561d3a1d8b2bfe892e8926d41a0",
+      "p6-04-review-lead\\browser.json": "253fcd8cb9b2e76ff4f75ddc1fd4c89c9d67d5e52e4eaa0cbc6be0e8b15a587b",
+      "p6-04-review-lead\\page.png": "429c52f1a3d0ce6e044c0b1b47d08800c5841c1575da49d53e1f3f17cac1e4ea",
+      "p6-07-observe-emp\\browser.json": "449e2aaed84a0255f9cc28c133316e8969e5a6913465b0bc261da9724f9d3340",
+      "p6-07-observe-emp\\page.png": "612e3b81757f7e8950e84e9b5b30677ed09bc20ca4576d96218458f330c3d27d"
+    }
+  }
+}

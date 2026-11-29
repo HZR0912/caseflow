@@ -1,11 +1,27 @@
 # CaseFlow（事务官）
 
+当前 P9 复核与重放入口见 [隔离交付说明](docs/p9-delivery-usage.md)。下文保留历史阶段记录；
+全链路完成状态须以本轮日期化报告为准，不能由历史通过数字推断。
+
 [![CI](https://github.com/HZR0912/caseflow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/HZR0912/caseflow/actions/workflows/ci.yml)
 
 ### 本地集成回归范围
 
 日常定向验证：`python -m scripts.verify_integration tests/test_t12_revision_integration.py -q`。可指定多个测试文件，或用 `文件.py::测试函数` 只跑一项。
 显式全仓回归：`python -m scripts.verify_integration --all-integration -m integration -q`。未选具体文件或节点时，入口在建库前退出；全量集成须显式开启。
+
+## D10 交付入口（2026-11-10）
+
+D10 已完成演示交付、文档补齐和独立复核。交付只使用隔离验证依赖与 MockCorp 合成数据；本轮新增真实模型调用为 0，D9 费用台账未被重置或挪用。
+
+- [D10 验收报告](docs/d10-acceptance-report-2026-11-10.md)：本轮新验证、D9 适用证据、风险和完成判定。
+- [双界面使用说明](docs/d10-dual-interface-usage-2026-11-10.md)：助手、工作台、角色职责、确认和阻塞状态。
+- [演示环境与三条操作单](docs/d10-demo-runbook-2026-11-10.md)：启动、健康检查、停止、清理、截图和核验命令。
+- [合成身份与职责](docs/d10-synthetic-identities-2026-11-10.md)：员工、主管、HR、财务、安全和接收人边界。
+- [接口契约复核](docs/d10-contract-audit-2026-11-10.md)：D2—D9 契约与 MockCorp/真实 SaaS 边界。
+- [AG01—AG18 独立复核矩阵](docs/d10-ag-matrix-2026-11-10.md)：逐项标注新验证、D9 适用、历史证据和风险。
+
+最小演示流程使用 `scripts.p9_demo_session`。自 2026-11-12 起，`start` 按 `.env` 的办事助手模型配置启动：模型就绪时助手的查证是真实计费调用，`status` 返回的 `assistant_model` 写明当前模式；`start --no-model` 回到规则降级演示（`PLANNING_PROVIDERS=[]`）。两种模式都不会把规则结果描述成真实模型，也不会触碰真实企业账号、支付、审批、订单或第三方 SaaS。完成一次演示后必须执行停止命令，脚本只删除本次随机 `caseflow_verify_*` 数据库。
 
 面向企业跨系统办事场景的 Agent：**听懂需求 → 查制度 → 做计划 → 预演 → 等人审批 → 执行 → 失败回滚 → 留痕可审**。
 
@@ -15,7 +31,21 @@
 
 ## 当前状态
 
-**W1–W12 已实现：规划、持久审批、执行与补偿、记忆、追踪、评测门禁，以及后台接续与人工对账结案。**
+前端已改为面向员工与审批主管的办事工作台：自然语言描述 → 追问补充 → 计划预览 → 确认提交，另有分步表单、我的申请、主管待办和异常处理。**制度引文可点开原文并按字符区间高亮；同主题旧版本会显式提示**。使用步骤与当前权限限制见 [工作台使用说明](docs/workspace-usage.md)，原方案实现边界见 [端到端复核](docs/end-to-end-audit.md)。
+
+P2 新增可选的非付费入职双关口：主管确认后自动建立账号/邮箱，再由独立安全审批人确认访问权限，worker 自动完成仓库成员和工单，无需另点 execute。旧申请保留原显式开工流程。契约、运行条件和可重复演示见 [阶段授权](docs/p2-stage-contract.md)，本轮实测与 P3 准入边界见 [P2 验证报告](docs/p2-verification.md)。
+
+P3-A 增加显式人员账号映射、Owner/许可事实和四系统受限只读盘点；工作台“资产盘点”显示持久快照、保护与未知项。模型/API/权限和 MCP 共用 schema 见 [盘点契约](docs/p3a-contract.md)，实测与 P3-B 边界见 [P3-A 验证报告](docs/p3a-verification.md)。可重复隔离演示：`uv run python -m scripts.p3a_demo`。盘点不构成回收执行授权。
+
+P3-B 增加真实 MCP stdio 客户端/独立供应方进程、阶段受限的资产操作与条件恢复原语；新资产模式沿用 P2 两关并强制经 MCP 执行。协议、工具白名单、启动与兼容边界见 [MCP 契约](docs/p3b-mcp-contract.md)，实际验收见 [P3-B 验证报告](docs/p3b-verification.md)。可重复隔离演示：`uv run python -m scripts.p3b_demo`。`MOCKCORP_TRANSPORT=mcp_stdio` 还可将现有预演、盘点、worker 与收据改经 MCP；默认 HTTP 保持兼容。
+
+P5 入职申请新增可信人员选择：员工自助或主管/HR 代办，复用版本化人事确认与岗位模板，主管批准普通资源、安全人员批准高危权限，后台按生效时间自动经 MCP 办理。页面展示实际收据、保留资源和独立回滚结果；新流程在 P7 前阻断付费席位。人员接口、兼容边界及生效时间见 [P5 契约](docs/p5-onboarding-contract.md)，实测结果与隔离浏览器演示命令见 [P5 验证报告](docs/p5-verification-2026-10-30.md)。
+
+P6 的“人员变动”页面复用 HR 确认、完整盘点、接收确认、分关口执行和持久到期调度。跨部门及同部门新增资源转岗由源/目标分别确认，按可信模板执行最小撤旧增新；最终统一切换岗位、部门与主管，保留共同和无关权限。新增失败先对账、独立审批后按原收据恢复；已提交新增的停止任务重新确认后前向办理。单项到期与续期继续绑定真实成员和原收据。当前契约见 [人员契约](docs/p6-personnel-contract.md)、[ADR 0034](docs/design-decisions/0034-p6-dual-scope-role-execution.md)；最终实测及 P7 准入以 [2026-10-31 验收报告](docs/p6-verification-2026-10-31.md) 为准。P7 采购功能未开始。
+
+当前 P5 演示使用报告中的独立数据库页面验收命令。旧 W6–W10 演示脚本仍需适配供应方服务授权及可信人员提交契约，W11 基线也需随制度语料另行复验；本地业务回归通过不代表整条发布 CI 已通过。
+
+**W1–W12 已实现：规划、持久审批、执行与补偿、记忆、追踪、评测门禁，以及后台接续与人工对账结案。** 本轮补上设计方案中的三个产品面：`/eval` 评测看板（只读）、制度原文回看、提交/决定/开工/结案的链式审计（`/v1/audit/verify`）。
 
 W12 补齐第二、第三项缺口：人在批准计划上点击执行后，等待或进程中断可由独立 worker
 自动继续；异常结果可核对供应方收据并明确结案，未知结果仍保留待处理。
@@ -44,6 +74,11 @@ W5 将护栏、制度证据、入职 DAG、逐步 OPA 授权和批量预演串�
 独立 W5 入口成功停在 `awaiting_approval`；审批入口接 W6 持久化审批与 W7 显式执行。
 **演示和测试步骤见 [W5 规划与预演](docs/w5-planning.md)**；运行
 `uv run python -m scripts.w5_plan_demo` 即可生成可视化页面。
+
+预演读取边界现遵循 [ADR-0022](docs/design-decisions/0022-readonly-preview-authorization.md)：
+供应方要求服务端签发的独立只读授权；员工可规划并提交审批，资金与全局资源条件显示
+“待财务核验 / 待资源核验”。具有显式 `finance.preview_balance` 能力的财务可获得资金
+可行性反馈。离线示例使用纯模拟，live 自检仅允许 `caseflow_verify_*` 隔离库。
 
 W2 实现 MockCorp 四个系统、13 个写操作，支持 dry-run、PostgreSQL 持久化幂等、
 故障注入与供给方独立操作日志（ADR-0004）。启动与验收见 [MockCorp API](docs/mockcorp-api.md)。
@@ -93,8 +128,28 @@ W4 实现输入护栏：归一化抗变形（零宽 / 空格插入 / 全角 / ba
 | W12：后台自动接续 | ✅ | PostgreSQL 持久授权、Redis 唤醒；等待、补偿、撤权和故障恢复专项验证 |
 | W12：异常对账与人工结案 | ✅ | 收据与当前状态核对；证据过期/变化拒绝；结案后冻结执行 |
 
-当前测试规模：**405 项非集成 + 108 项集成**，另有 24 项前端交互测试、15 项 Rego 测试，
+原有后端测试规模：**405 项非集成 + 108 项集成**；工作台另补充摘要与审批测试，自然语言修复增加 6 项解析/API 测试和 1 项多轮对话执行集成测试。前端现有 50 项交互测试、15 项 Rego 测试，
 检索评测 16 用例，护栏调参集 60 + 30、旧回归集 25 + 10、新留出集 25 + 15。
+
+P0 之后的后端规模（2026-10-26 实测）：**495 项非集成 + 118 项集成 = 613 项全部通过**，
+前端 8 个文件 50 项通过，`vue-tsc --noEmit` 与 `vite build` 通过，`ruff check` 与
+`ruff format --check` 通过。审计单测已从"假连接"改为真实 PostgreSQL 用例
+（并发追加、跨租户相同内容、历史 v1 行校验、提交/审批/开工三处事务注入）。
+具体命令与证据见 `docs/p0-verification.md`。
+
+P1 之后的规模（2026-10-26 实测）：**509 项非集成 + 127 项集成 = 636 项全部通过**，
+前端 9 个文件 54 项通过，`opa test policies tests/policies` 25/25 通过，
+`vue-tsc --noEmit` 与 `vite build` 通过。P1 落地六类业务角色（`intern` / `employee` /
+`team_lead` / `hr` / `finance` / `security_admin`）、部门范围可见性、职责分离与
+受限服务执行契约 `ConstrainedExecutionGrant`，见 [ADR-0020](docs/design-decisions/0020-role-scope-and-three-layer-authz.md)
+与 [P1 验证报告](docs/p1-verification.md)。
+
+2026-10-27 对 P0/P1 剩余授权缺口作了实际修复：同关口幂等与恢复、冻结整单财务职责、
+组织范围、持久 grant、专用服务身份及供应方逐调用复核。新增迁移 `0012_execution_authorizations`，
+服务启动前需配置服务凭证与调用签名密钥；新制度为 2026.2，历史引用保留。
+本轮后端全套 **687 项**、Rego **31 项**、前端 **54 项**通过，类型检查与构建通过。
+当前工作区的验证命令、真实 Rego + PostgreSQL + API 证据和未完成项以
+[本轮复验报告](docs/p0-p1-closure-verification.md) 为准；上面的旧阶段数字只作历史记录。
 
 连接池修复后已在本机真实 PostgreSQL + pgvector 的独立临时数据库完成迁移与集成测试：
 **108 passed，无跳过**。包括检索、预演、审批、执行、补偿、记忆、组织、并发和旧计划兼容，
@@ -102,7 +157,7 @@ W4 实现输入护栏：归一化抗变形（零宽 / 空格插入 / 全角 / ba
 测试后已删除临时数据库。远程 CI 以对应提交的 Actions 结果为准；涉及 SQL 的后续改动仍须跑真实数据库测试。
 
 已知缺口：缺少收据的未知执行仍需人工进一步核实；真实供应方取消屏障、worker 告警与生产容量验收尚未实现。
-MCP 工具、自由问答生成与 rerank 尚未实现。Trace 回放和规则评测 harness 已实现。
+MCP 工具已按 P3-B 契约接入本地 MockCorp；真实 SaaS 与远程 MCP 身份联邦未接入。自由问答生成与 rerank 尚未实现。Trace 回放和规则评测 harness 已实现。
 记忆当前是显式结构化实现，使用哈希向量；自由对话自动长期抽取、HR 同步和后台清理尚未实现。
 W7 需稳定的 `EXECUTION_ENCRYPTION_KEY`；旧审批没有原始执行参数，必须重新预演审批。
 W5 默认本地制度检索并返回经原文校验的引文，规划采用入职模板；可选模型只补充缺失槽位。
@@ -112,25 +167,40 @@ MockCorp 的供应方原子幂等已接入执行器；有持久执行授权且 w
 ## 快速开始
 
 以下命令在仓库根目录的 **PowerShell** 中执行，需要 Python 3.12、uv、Docker。
-先安装依赖，再为演示生成一个随机 token；服务端只接收它的 SHA-256 摘要及 intern 身份映射。
+
+### 演示账号
+
+过去用 `$env:AUTH_CREDENTIALS` 只对当前 shell 生效，且只造一个 `intern` 身份——而工作台
+需要“一个人申请、另一个人审批”，实习生又不能发起员工入职，所以登录后处处是 403。
+P1 之后演示身份扩到六类业务角色，现在统一用脚本写入 `.env`：
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 uv sync --frozen --extra dev
+uv run python -m scripts.setup_demo_credentials
+```
 
-$token = uv run python -c "import secrets; print(secrets.token_urlsafe(32))"
-$sha256 = [Security.Cryptography.SHA256]::Create()
-$tokenHash = -join ($sha256.ComputeHash([Text.Encoding]::UTF8.GetBytes($token)) | ForEach-Object { $_.ToString("x2") })
-$sha256.Dispose()
-$env:AUTH_CREDENTIALS = ConvertTo-Json -Compress -InputObject @(
-    @{ token_sha256 = $tokenHash; user_id = "u_intern"; role = "intern"; tenant = "demo" }
-)
+脚本会生成 `u_admin`（admin）、`u_lead`（team_lead）、`u_employee`（employee）、
+`u_hr`（hr）、`u_finance`（finance，带高额采购能力）、`u_security`（security_admin）
+六个访问码并打印一次，`.env` 里只保存它们的 SHA-256。重复运行会替换演示身份；
+加 `--keep-existing` 则保留旧凭据、只追加。
 
+> **`.env` 必须是 UTF-8 无 BOM。** `Settings` 按 `env_file_encoding="utf-8"` 读取，含非法
+> 字节的文件会让服务在启动时抛 `UnicodeDecodeError`。不要用 PowerShell 5.1 的
+> `Set-Content`/`Out-File` 直接改写它（默认按 ANSI 写，会破坏中文注释）；上面的脚本用
+> `utf-8` 写回，其他行逐字节保留。脚本检测到非法编码时会提示而不是继续。
+
+### 启动
+
+```powershell
 docker compose --profile app up -d --build
 uv run alembic upgrade head
 ```
 
-健康检查通过后，在同一个 PowerShell 窗口验证：
+镜像构建阶段会自己执行 `npm run build`，不需要在本地先构建前端。改了
+`policies/*.rego` 之后要 `docker compose restart opa`，否则运行中的 OPA 仍是旧策略。
+
+健康检查通过后验证（`$token` 换成脚本打印的 `u_admin` 访问码）：
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8000/healthz
@@ -149,10 +219,12 @@ $body | curl.exe --silent --show-error -i http://127.0.0.1:8000/v1/actions/execu
 旧 W1 `/v1/actions/execute` 策略探针：拒绝返回 **403**，允许返回 **501** 并提示新入口。
 正式执行使用 `POST /v1/approval-requests/{id}/execute`，必须已有冻结且批准的计划。
 
-此演示的 `$token` 和 `$env:AUTH_CREDENTIALS` 只保存在当前 shell 中；新窗口需重新生成并重建 API 容器，
-或自行将摘要映射保存到不入库的 `.env`（`AUTH_CREDENTIALS` 为 JSON 数组）并妥善保管原始 token。
-撤销或更改角色需要同步修改服务端配置并重新创建 API、worker 和 MockCorp 容器。该机制是开发阶段的静态凭据映射，尚未接入企业 SSO，
-也不代表已实现租户资源隔离。设计取舍见 [ADR-0002](docs/design-decisions/0002-trusted-api-identity.md)。
+凭据是开发阶段的静态映射：原始访问码只掌握在持有者手里，服务端只比对 SHA-256；
+撤销或更改角色需要重跑 `setup_demo_credentials` 并重建 API、worker 容器。
+若需在不改配置的情况下立即停用某人，也可在组织目录里把他的 `org_members.active` 置为
+`false`——P1 之后所有读取、审批与执行都会检查该状态（`403 subject_inactive`），
+旧访问码立即失效。尚未接入企业 SSO，也不代表已实现租户资源隔离。设计取舍见
+[ADR-0002](docs/design-decisions/0002-trusted-api-identity.md)。
 
 若需要本机热重载，在完成上述凭据配置后使用以下方式，避免同时运行容器 API 占用 8000 端口：
 
@@ -241,8 +313,43 @@ scripts/           一次性验证脚本
 docs/              架构与 ADR
 ```
 
+P8 工作台提供四类业务入口（入职资源、离职交接、采购、权限变更）、职责视图、当前关口、等待原因、依赖图和审批卡。入口取自 `GET /v1/workspace/capabilities`，对象动作仍由服务端独立授权；切换业务清理不适用输入和旧预览。退回补正与拒绝分开记录，补正版本需要重新确认、重新审批。已发生或未知效果不能换键重办，通用剩余差异补正仍有未闭合范围，**P8 尚不能宣称全部完成**。契约见 [ADR 0040](docs/design-decisions/0040-p8-scoped-actions-and-corrections.md)，本轮结果与限制见 [P8 收尾验证](docs/p8-closeout-verification-2026-11-02.md)；[早期报告](docs/p8-verification-2026-11-02.md)保留作历史记录。
+
+后续已补齐人员补正的完整执行、原收据限定剩余差异，以及真实对象撤权与迟到响应验收；见 [P8 人员补正延续验证](docs/p8-personnel-continuation-verification-2026-11-02.md)。入职/采购已有或未知效果后的通用补正仍有缺口，此更新不代表 P8 完成。
+
+2026-11-03增量已接通无资金入职剩余补正（含连续退回）、通用人员退回及独立采购
+原许可剩余交付；页面区分预演与原收据确认的业务值。真实移动页验证了新审批、
+服务重启和原资金效果保留。附带采购的入职补正仍未闭合，**P8尚未全部完成**。
+当前命令、原始结果和八项矩阵见 [P8剩余办理验证](docs/p8-continuation-verification-2026-11-03.md)。
+
+2026-11-03最终增量已完成P8本次补齐：入职附带采购的直接报价/聚合需求补正可经
+新批准执行到剩余订单与席位终态；原支付、身份及交付收据保留。交接业务值和当前
+联系人按当前范围投影，完成页保留折叠历史预演。最终本轮去重574项均有通过记录，
+组件116项、原前端探针11项、OPA73项通过；含失败批次及逐项关闭证据均保留。
+详见 [P8最终组合验收](docs/p8-final-combined-verification-2026-11-03.md) 和
+[ADR0041](docs/design-decisions/0041-p8-paid-onboarding-continuation.md)。前文为历史进展，
+不代表最新结论。本次未开发P9，未部署到原业务数据库或worker。
+
 ## 开发约定
+
+P7 采购的当前操作与兼容边界见 [采购办理说明](docs/p7-procurement-usage.md)，当次实际验证见 [2026-11-01 修复验收](docs/p7-verification-2026-11-01.md)。2026-10-31 报告与 ADR 0035 保留为历史，不能代替本次测试。部署须同步 API、worker、供应方、OPA 与 `procurement-seat@2026.3`；不要仅替换页面。Compose 的 `MOCKCORP_TRANSPORT=mcp_stdio` 可选用真实本地 MCP 供应方传输，HTTP 仍为兼容默认；两者共享相同 PostgreSQL 订单/账务与受限批准链。
 
 - **小步提交**：每完成一个可验证的小步骤就 commit 一次，随时可以 `git reset --hard <commit>` 回到任意历史版本。
 - **ADR 先行**：关键取舍先写 `docs/design-decisions/` 再写代码。
 - **数字不提前编**：所有指标做完实测后填入 `docs/benchmark.md`。
+# P9 全链路复核入口（2026-11-03）
+
+本轮 P9 在合成组织与 MockCorp 声明范围内验收通过，33/33 矩阵含显式失败复验；
+详见 [本轮报告](docs/p9-verification-2026-11-03.md) 与
+[最终矩阵](docs/p9-final-matrix-2026-11-03.md)。首轮失败和时延风险仍保留，
+不代表生产部署或真实商业供应方已验收。前文 P0–P8 进展与旧报告全部保留为历史。
+可执行验收矩阵为 `eval/suites/p9_services.json`；使用
+`uv run python -m scripts.p9_demo --list` 查看场景，按 [隔离运行说明](docs/p9-delivery-usage.md)
+重放真实页面和故障流程。入口仅通过随机验证库运行，不操作原业务数据库或 worker。
+规则回归、真实服务与真实模型解析分开统计；本轮确定性服务测试不代表真实模型质量。
+
+## 2026-11 补记：办事助手起始页
+
+模型可用时，可以在起始页直接输入需求，也可以手选业务。入口先按规则识别；规则未识别时，配置的模型可以提议分类。制度问题只展示可回查的现行制度原文和出处。进入业务会话后，页面会列出本人在该业务中未办完的申请，通过核验的补正记录才有「接着办剩余部分」。状态说明和追问仍由规则或模板生成；审批与提交继续走原流程。见 [C7 验证记录](docs/c7-verification-2026-11-18.md) 和 [C8 收尾与样本状态](docs/c8-verification-2026-11-18.md)。
+
+2026-11-18 后续复核：一句包含两件独立事项时，选择后只使用该事项的分句；上下文无法分清时请单独重述。申请已经退回、但来源未通过核验时，页面只引导核对原申请。见[本轮总验收](docs/assistant-conversation-closeout-2026-11-18.md)和 [C8 逐句模型测试](docs/c8-paid-verification-2026-11-18.md)。

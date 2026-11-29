@@ -1,0 +1,932 @@
+{
+  "stage": "D7",
+  "date": "2026-11-09",
+  "timezone": "Asia/Shanghai",
+  "generated_utc": "2026-11-09T09:05:46.546353+00:00",
+  "status": "passed",
+  "d8_ready": true,
+  "d8_started": false,
+  "head": "8c1339d1a0f7e08d51340d28680e9dde09d3411a",
+  "source_sha256": "16a4fbab0bdf7cf9ad3d77c08c18a9b4364b8396783586b6d3f217398f2703e9",
+  "runtime_sha256": "552fa2418d26ccb9c6b04d82de0bd7109ddbb025d48f5ba9f6d16e705c5a9ca4",
+  "source": "tmp/d7-20261109/final-source.json",
+  "source_ownership": "tmp/d7-20261109/source-ownership.json",
+  "dotenv_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+  "source_applicability": "tmp/d7-20261109/source-applicability.json",
+  "model_path_applicability": "tmp/d7-20261109/model-path-applicability.json",
+  "changed_files": [
+    "apps/api/procurement.py",
+    "apps/api/workspace.py",
+    "apps/web/src/ActionPanel.vue",
+    "apps/web/src/App.vue",
+    "apps/web/src/AssistantConversation.vue",
+    "apps/web/src/BackgroundPanel.vue",
+    "apps/web/src/BusinessStatus.vue",
+    "apps/web/src/BusinessSummary.vue",
+    "apps/web/src/Card.vue",
+    "apps/web/src/DataState.vue",
+    "apps/web/src/Field.vue",
+    "apps/web/src/PersonnelPanel.vue",
+    "apps/web/src/PlanDag.vue",
+    "apps/web/src/ProcurementPanel.vue",
+    "apps/web/src/ProcurementWorkspace.vue",
+    "apps/web/src/RequestDetail.vue",
+    "apps/web/src/money.ts",
+    "apps/web/src/workflow.ts",
+    "apps/web/src/workspace-capabilities.schema.json",
+    "apps/web/src/workspace-capabilities.ts",
+    "apps/web/src/workspace-route.ts",
+    "apps/web/src/workspace.css",
+    "apps/web/tests/d7-workspace.test.ts",
+    "apps/web/tests/procurement.test.ts",
+    "apps/web/tests/recovery.test.ts",
+    "core/graph/approval_service.py",
+    "core/graph/business_projection.py",
+    "core/graph/stages.py",
+    "scripts/d5_browser_acceptance.mjs",
+    "scripts/d7_browser_acceptance.mjs",
+    "scripts/d7_budget.py",
+    "scripts/d7_verify.py",
+    "scripts/p5_browser_acceptance.mjs",
+    "scripts/p6_browser_acceptance.mjs",
+    "scripts/p7_browser_acceptance.mjs",
+    "tests/d7_browser_acceptance.py",
+    "tests/d7_model_api_process.py",
+    "tests/d7_model_browser.py",
+    "tests/p5_browser_acceptance.py",
+    "tests/p7_browser_acceptance.py",
+    "tests/p8_paid_browser_acceptance.py",
+    "tests/test_d7_budget.py",
+    "tests/test_d7_ledger_integration.py",
+    "tests/test_d7_projection.py",
+    "tests/test_d7_supplier_read.py",
+    "tests/test_d7_workspace_integration.py",
+    "tests/test_p8_paid_controls_integration.py"
+  ],
+  "selected_groups": [
+    {
+      "id": "api-regression-final-r3",
+      "purpose": "真实 API/PG/OPA/MockCorp 与原 worker 回归；D1—D7/P7/P8",
+      "evidence_kind": "real_api",
+      "record": "tmp/d7-20261109/api-regression-final-r3.json",
+      "record_sha256": "26cf3fe53bdd12528e38bce5af89bdb22ba6cc4d419ab651a87e0b1408bae2a7",
+      "log": "tmp/d7-20261109/api-regression-final-r3.log",
+      "log_sha256": "892ba8c6cccaf0496d371670a4f49f7fc32c14235c43560fd93a4e2f85a56ec4",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/test_d1_workspace_integration.py",
+        "tests/test_d2_assistant_integration.py",
+        "tests/test_d3_assistant_integration.py",
+        "tests/test_d3_directory_integration.py",
+        "tests/test_d3_recovery_integration.py",
+        "tests/test_d4_procurement_integration.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py",
+        "tests/test_d6_business_integration.py",
+        "tests/test_d6_personnel_integration.py",
+        "tests/test_d7_workspace_integration.py",
+        "tests/test_d7_ledger_integration.py",
+        "tests/test_stage_workflow_integration.py",
+        "tests/test_p7_procurement_integration.py",
+        "tests/test_p7_completion_integration.py",
+        "tests/test_p7_repair_integration.py",
+        "tests/test_p7_recovery_integration.py",
+        "tests/test_p8_workspace_integration.py",
+        "tests/test_p8_corrections_integration.py",
+        "tests/test_p8_paid_continuation_integration.py",
+        "tests/test_p8_paid_controls_integration.py",
+        "tests/test_p8_inventory_projection_integration.py",
+        "-q",
+        "--tb=short"
+      ],
+      "started": "2026-11-09T08:26:13.152744+00:00",
+      "finished": "2026-11-09T09:03:23.077091+00:00",
+      "exit_code": 0,
+      "summary": [
+        "233 passed, 1 warning in 2215.24s (0:36:55)"
+      ],
+      "source_before": "16a4fbab0bdf7cf9ad3d77c08c18a9b4364b8396783586b6d3f217398f2703e9",
+      "source_after": "16a4fbab0bdf7cf9ad3d77c08c18a9b4364b8396783586b6d3f217398f2703e9",
+      "runtime_changes_during": [],
+      "runtime_changes_since": []
+    },
+    {
+      "id": "api-closeout-r3",
+      "purpose": "最终权限、账务分页、采购与阶段专项",
+      "evidence_kind": "real_api",
+      "record": "tmp/d7-20261109/api-closeout-r3.json",
+      "record_sha256": "c8e549f316024b9e0e85190d283cafa043b50b0ab73fe510cf71eb2460fa6835",
+      "log": "tmp/d7-20261109/api-closeout-r3.log",
+      "log_sha256": "f428a385c2eead9d3cdcc6480712388512c837aba3de54ca200ed93177b749e4",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/test_d7_workspace_integration.py",
+        "tests/test_d7_ledger_integration.py",
+        "tests/test_p7_procurement_integration.py",
+        "tests/test_stage_workflow_integration.py",
+        "-q",
+        "--tb=short",
+        "-x"
+      ],
+      "started": "2026-11-09T08:08:55.291302+00:00",
+      "finished": "2026-11-09T08:13:12.560196+00:00",
+      "exit_code": 0,
+      "summary": [
+        "61 passed in 240.58s (0:04:00)"
+      ],
+      "source_before": "9d7d25269af0900dcc969f86825234a2fd9f7d6acb16296da1edcf9e0e0a4c67",
+      "source_after": "9d7d25269af0900dcc969f86825234a2fd9f7d6acb16296da1edcf9e0e0a4c67",
+      "runtime_changes_during": [],
+      "runtime_changes_since": []
+    },
+    {
+      "id": "paid-controls-final-r3",
+      "purpose": "合法复合身份的独立签字及已付补正边界复验",
+      "evidence_kind": "real_api",
+      "record": "tmp/d7-20261109/paid-controls-final-r3.json",
+      "record_sha256": "c2f432206564bc6997cfd7461ba97a26c8be0944ebf5110e3127e5ff87b04514",
+      "log": "tmp/d7-20261109/paid-controls-final-r3.log",
+      "log_sha256": "0b620f4a9f6d0b62745e26b3c39ed796b5ddde949f70f47cd8467a494def2d8f",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/test_p8_paid_controls_integration.py",
+        "tests/test_d7_workspace_integration.py",
+        "-q",
+        "--tb=short"
+      ],
+      "started": "2026-11-09T08:24:36.279016+00:00",
+      "finished": "2026-11-09T08:29:00.276037+00:00",
+      "exit_code": 0,
+      "summary": [
+        "15 passed in 252.23s (0:04:12)"
+      ],
+      "source_before": "16a4fbab0bdf7cf9ad3d77c08c18a9b4364b8396783586b6d3f217398f2703e9",
+      "source_after": "16a4fbab0bdf7cf9ad3d77c08c18a9b4364b8396783586b6d3f217398f2703e9",
+      "runtime_changes_during": [],
+      "runtime_changes_since": []
+    },
+    {
+      "id": "pages-final-r6",
+      "purpose": "五角色、键盘、依赖图、200%、未知余额、跨入口与迟到响应",
+      "evidence_kind": "real_browser",
+      "record": "tmp/d7-20261109/pages-final-r6.json",
+      "record_sha256": "eb0e634f65d4ec1a6c61387f1701fb4b6aab01ca84086c7c0229a394f91a4aab",
+      "log": "tmp/d7-20261109/pages-final-r6.log",
+      "log_sha256": "c2d739ef162cc1b70936907b3564922ee4883c5b8cde99446bb435aa7a41fb93",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/d7_browser_acceptance.py",
+        "-k",
+        "not before",
+        "-q",
+        "--tb=short",
+        "-x"
+      ],
+      "started": "2026-11-09T07:50:06.135289+00:00",
+      "finished": "2026-11-09T07:55:56.896459+00:00",
+      "exit_code": 0,
+      "summary": [
+        "9 passed, 1 deselected in 336.59s (0:05:36)"
+      ],
+      "source_before": "841277fc2ffffb42e8eb8149078bb5d6dd62625a714f9b3c5e6e98aebf46b532",
+      "source_after": "841277fc2ffffb42e8eb8149078bb5d6dd62625a714f9b3c5e6e98aebf46b532",
+      "runtime_changes_during": [],
+      "runtime_changes_since": []
+    },
+    {
+      "id": "procurement-pages-final-r3",
+      "purpose": "采购、退款、分配与付款失败页面",
+      "evidence_kind": "real_browser",
+      "record": "tmp/d7-20261109/procurement-pages-final-r3.json",
+      "record_sha256": "e6bc5ebb885123bfaf46c4d80462766acc1da17175c8d8dc46018ee82653ab61",
+      "log": "tmp/d7-20261109/procurement-pages-final-r3.log",
+      "log_sha256": "27d89df74d4bddd5ed6ebd1828c1a46bb72322224e587cf4bc2d6caf932eebee",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/p7_browser_acceptance.py",
+        "-q",
+        "--tb=short",
+        "-x"
+      ],
+      "started": "2026-11-09T08:03:59.607625+00:00",
+      "finished": "2026-11-09T08:09:06.128427+00:00",
+      "exit_code": 0,
+      "summary": [
+        "5 passed in 289.99s (0:04:49)"
+      ],
+      "source_before": "6151ea278a4e387a59a53b9af52a2757169d53d2261b5a49c33ea2a65348cd7c",
+      "source_after": "9d7d25269af0900dcc969f86825234a2fd9f7d6acb16296da1edcf9e0e0a4c67",
+      "runtime_changes_during": [],
+      "runtime_changes_since": []
+    },
+    {
+      "id": "onboarding-pages-final-r4",
+      "purpose": "入职与组合采购页面",
+      "evidence_kind": "real_browser_scripted_model",
+      "record": "tmp/d7-20261109/onboarding-pages-final-r4.json",
+      "record_sha256": "865a4f560d5bfccd6d5d9720695f304582790def271ca6084e5f5614c392650f",
+      "log": "tmp/d7-20261109/onboarding-pages-final-r4.log",
+      "log_sha256": "cd16f4618f369447e814baa75327d12cd569240c226f687284936a9a08930f08",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/d5_browser_acceptance.py",
+        "-q",
+        "--tb=short",
+        "-x"
+      ],
+      "started": "2026-11-09T08:08:55.237844+00:00",
+      "finished": "2026-11-09T08:15:24.142148+00:00",
+      "exit_code": 0,
+      "summary": [
+        "5 passed in 373.47s (0:06:13)"
+      ],
+      "source_before": "9d7d25269af0900dcc969f86825234a2fd9f7d6acb16296da1edcf9e0e0a4c67",
+      "source_after": "8c5a70b008300a2f2af1af3ec0d666cfdc3696acd9f56fdbcb77baf288f0898c",
+      "runtime_changes_during": [],
+      "runtime_changes_since": []
+    },
+    {
+      "id": "lifecycle-pages-final-r5",
+      "purpose": "离职、阻断、转岗、临时授权页面",
+      "evidence_kind": "real_browser_scripted_model",
+      "record": "tmp/d7-20261109/lifecycle-pages-final-r5.json",
+      "record_sha256": "51d1dd34197fd36ea2afb96fd45d19b517a1d92d4562d2e399d0b062520349c5",
+      "log": "tmp/d7-20261109/lifecycle-pages-final-r5.log",
+      "log_sha256": "e7e1741df6d78605f7b15bd68dbd5910acbaa2e12bbfb50eb53142b4e7299eb3",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/d6_deterministic_browser.py",
+        "-q",
+        "--tb=short",
+        "-x"
+      ],
+      "started": "2026-11-09T08:08:55.192416+00:00",
+      "finished": "2026-11-09T08:20:55.600299+00:00",
+      "exit_code": 0,
+      "summary": [
+        "4 passed in 704.86s (0:11:44)"
+      ],
+      "source_before": "9d7d25269af0900dcc969f86825234a2fd9f7d6acb16296da1edcf9e0e0a4c67",
+      "source_after": "8c5a70b008300a2f2af1af3ec0d666cfdc3696acd9f56fdbcb77baf288f0898c",
+      "runtime_changes_during": [],
+      "runtime_changes_since": []
+    },
+    {
+      "id": "correction-pages-final-r3",
+      "purpose": "P8 补正、交接与延迟响应页面",
+      "evidence_kind": "real_browser",
+      "record": "tmp/d7-20261109/correction-pages-final-r3.json",
+      "record_sha256": "3ac4120e918cc6c779b1b73525499189beb3adbc22abff915c0a3b374962d530",
+      "log": "tmp/d7-20261109/correction-pages-final-r3.log",
+      "log_sha256": "df56e428054582d5e50fa502fc27bc97e81eb01337a5cfe0c5d0a47399833297",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/p8_browser_acceptance.py",
+        "-q",
+        "--tb=short",
+        "-x"
+      ],
+      "started": "2026-11-09T07:44:09.299048+00:00",
+      "finished": "2026-11-09T08:06:34.728523+00:00",
+      "exit_code": 0,
+      "summary": [
+        "16 passed in 1328.15s (0:22:08)"
+      ],
+      "source_before": "b7a74dabecdd23a2f4b3676ad63d23e795d628cf30a6c50e5d932153715fa6ac",
+      "source_after": "6151ea278a4e387a59a53b9af52a2757169d53d2261b5a49c33ea2a65348cd7c",
+      "runtime_changes_during": [
+        "apps/api/procurement.py"
+      ],
+      "runtime_changes_since": []
+    },
+    {
+      "id": "paid-correction-pages-final-r5",
+      "purpose": "已付补正、零元剩余、API/worker重启页面",
+      "evidence_kind": "real_browser",
+      "record": "tmp/d7-20261109/paid-correction-pages-final-r5.json",
+      "record_sha256": "e09383ee468fe093229afa601bf437836933b89f878fc568ff142b29abee5b12",
+      "log": "tmp/d7-20261109/paid-correction-pages-final-r5.log",
+      "log_sha256": "b2d534b0482ff0ec72df61710325fe060ab31837351ef3b712e33aefbb6c0207",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/p8_paid_browser_acceptance.py",
+        "-q",
+        "--tb=short",
+        "-x"
+      ],
+      "started": "2026-11-09T07:45:22.078223+00:00",
+      "finished": "2026-11-09T07:58:52.356174+00:00",
+      "exit_code": 0,
+      "summary": [
+        "5 passed in 793.06s (0:13:13)"
+      ],
+      "source_before": "3f5873a8f0a25d8cd9962701265fd1b6f28e14552fb3d29d9e548a50c1457558",
+      "source_after": "841277fc2ffffb42e8eb8149078bb5d6dd62625a714f9b3c5e6e98aebf46b532",
+      "runtime_changes_during": [
+        "apps/api/procurement.py"
+      ],
+      "runtime_changes_since": []
+    },
+    {
+      "id": "real-model-final-r2",
+      "purpose": "真实模型两分支到方案、确认、原审批与实际收据",
+      "evidence_kind": "real_model_and_browser",
+      "record": "tmp/d7-20261109/real-model-final-r2.json",
+      "record_sha256": "b983ff08b09691e87f3b7ff0ff25d28bc3215cfa0fb88aa7926779bd19aca78e",
+      "log": "tmp/d7-20261109/real-model-final-r2.log",
+      "log_sha256": "3710874a3b5fa99300faa58f781632f786a2b5de6e9cdad5cb9fb54a294f0649",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/d7_model_browser.py",
+        "-q",
+        "--tb=short"
+      ],
+      "started": "2026-11-09T03:58:25.565367+00:00",
+      "finished": "2026-11-09T04:02:32.671376+00:00",
+      "exit_code": 0,
+      "summary": [
+        "2 passed in 231.14s (0:03:51)"
+      ],
+      "source_before": "31e1cd79118d0bf262e7af8bcd5d58e966eb20b04783d7312dad9dec8ad768fc",
+      "source_after": "31e1cd79118d0bf262e7af8bcd5d58e966eb20b04783d7312dad9dec8ad768fc",
+      "runtime_changes_during": [],
+      "runtime_changes_since": [
+        "apps/api/procurement.py",
+        "apps/web/src/AssistantConversation.vue",
+        "apps/web/src/ProcurementWorkspace.vue",
+        "apps/web/src/RequestDetail.vue",
+        "apps/web/src/workflow.ts",
+        "apps/web/src/workspace.css",
+        "core/graph/business_projection.py",
+        "core/graph/stages.py"
+      ]
+    },
+    {
+      "id": "units-closeout-r1",
+      "purpose": "Python 非 integration 单元组",
+      "evidence_kind": "unit",
+      "record": "tmp/d7-20261109/units-closeout-r1.json",
+      "record_sha256": "46a99a58f880bac9d33c3a51e62675d863dfba67d65399fe64d86084c68850a4",
+      "log": "tmp/d7-20261109/units-closeout-r1.log",
+      "log_sha256": "e916487e02cacae4c6ec0c38317ef821241e95e36770004e7aa4d5acfa309080",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "-m",
+        "not integration",
+        "-q",
+        "--tb=short"
+      ],
+      "started": "2026-11-09T07:52:21.698150+00:00",
+      "finished": "2026-11-09T07:55:54.535015+00:00",
+      "exit_code": 0,
+      "summary": [
+        "728 passed, 713 deselected in 195.36s (0:03:15)"
+      ],
+      "source_before": "841277fc2ffffb42e8eb8149078bb5d6dd62625a714f9b3c5e6e98aebf46b532",
+      "source_after": "841277fc2ffffb42e8eb8149078bb5d6dd62625a714f9b3c5e6e98aebf46b532",
+      "runtime_changes_during": [],
+      "runtime_changes_since": []
+    },
+    {
+      "id": "frontend-closeout-r1",
+      "purpose": "前端组件替身组，独立于真实权限验收",
+      "evidence_kind": "component_mock",
+      "record": "tmp/d7-20261109/frontend-closeout-r1.json",
+      "record_sha256": "0736f12c7e2a22935eb089490c2d3fa20334278e3473fa26d0f1c4213f3dbe62",
+      "log": "tmp/d7-20261109/frontend-closeout-r1.log",
+      "log_sha256": "a344fd68bb7dc4e7e0448f587d3dd0ae9e233fc2f0fcc888be6a18bb687f78b5",
+      "command": [
+        "npm.cmd",
+        "--prefix",
+        "apps/web",
+        "test",
+        "--",
+        "--run"
+      ],
+      "started": "2026-11-09T07:52:21.774658+00:00",
+      "finished": "2026-11-09T07:52:44.487959+00:00",
+      "exit_code": 0,
+      "summary": [
+        "      Tests  172 passed (172)"
+      ],
+      "source_before": "841277fc2ffffb42e8eb8149078bb5d6dd62625a714f9b3c5e6e98aebf46b532",
+      "source_after": "841277fc2ffffb42e8eb8149078bb5d6dd62625a714f9b3c5e6e98aebf46b532",
+      "runtime_changes_during": [],
+      "runtime_changes_since": []
+    },
+    {
+      "id": "types-closeout-r1",
+      "purpose": "vue-tsc 类型检查",
+      "evidence_kind": "typecheck",
+      "record": "tmp/d7-20261109/types-closeout-r1.json",
+      "record_sha256": "a4562bc2ff634d59b90dc2b8519cfd93ce3ee5baf90d8bac8dcab7a048ab518e",
+      "log": "tmp/d7-20261109/types-closeout-r1.log",
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "command": [
+        "npx.cmd",
+        "--prefix",
+        "apps/web",
+        "vue-tsc",
+        "--noEmit",
+        "-p",
+        "apps/web/tsconfig.json"
+      ],
+      "started": "2026-11-09T07:50:41.928200+00:00",
+      "finished": "2026-11-09T07:50:52.647867+00:00",
+      "exit_code": 0,
+      "summary": [],
+      "source_before": "841277fc2ffffb42e8eb8149078bb5d6dd62625a714f9b3c5e6e98aebf46b532",
+      "source_after": "841277fc2ffffb42e8eb8149078bb5d6dd62625a714f9b3c5e6e98aebf46b532",
+      "runtime_changes_during": [],
+      "runtime_changes_since": []
+    },
+    {
+      "id": "build-closeout-r1",
+      "purpose": "最终 vue-tsc 与 Vite 构建",
+      "evidence_kind": "build",
+      "record": "tmp/d7-20261109/build-closeout-r1.json",
+      "record_sha256": "f73e8ff6df7b77936751904bd14315b4875812c705a8d1f98236d5b640e26aa6",
+      "log": "tmp/d7-20261109/build-closeout-r1.log",
+      "log_sha256": "f4b7171840830e2f9961460c2cbe64dcb78eed3e09f728021dc149874ae53e84",
+      "command": [
+        "npm.cmd",
+        "--prefix",
+        "apps/web",
+        "run",
+        "build",
+        "--",
+        "--emptyOutDir",
+        "false"
+      ],
+      "started": "2026-11-09T08:23:30.290116+00:00",
+      "finished": "2026-11-09T08:23:37.649309+00:00",
+      "exit_code": 0,
+      "summary": [],
+      "source_before": "8c5a70b008300a2f2af1af3ec0d666cfdc3696acd9f56fdbcb77baf288f0898c",
+      "source_after": "8c5a70b008300a2f2af1af3ec0d666cfdc3696acd9f56fdbcb77baf288f0898c",
+      "runtime_changes_during": [],
+      "runtime_changes_since": []
+    },
+    {
+      "id": "lint-closeout-r2",
+      "purpose": "D7 相关 Python 静态检查",
+      "evidence_kind": "lint",
+      "record": "tmp/d7-20261109/lint-closeout-r2.json",
+      "record_sha256": "01491ebbef587acc1cd77ce48d141a74bdc18f3c68f66d921cef351e3f668019",
+      "log": "tmp/d7-20261109/lint-closeout-r2.log",
+      "log_sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "ruff",
+        "check",
+        "apps/api/workspace.py",
+        "apps/api/procurement.py",
+        "core/graph/business_projection.py",
+        "core/graph/stages.py",
+        "core/graph/approval_service.py",
+        "scripts/d7_verify.py",
+        "scripts/d7_budget.py",
+        "tests/test_d7_projection.py",
+        "tests/test_d7_workspace_integration.py",
+        "tests/test_d7_budget.py",
+        "tests/test_d7_ledger_integration.py",
+        "tests/test_d7_supplier_read.py",
+        "tests/d7_browser_acceptance.py",
+        "tests/d7_model_browser.py",
+        "tests/d7_model_api_process.py",
+        "tests/p5_browser_acceptance.py",
+        "tests/p7_browser_acceptance.py",
+        "tests/p8_paid_browser_acceptance.py"
+      ],
+      "started": "2026-11-09T08:00:44.708579+00:00",
+      "finished": "2026-11-09T08:00:45.261513+00:00",
+      "exit_code": 0,
+      "summary": [],
+      "source_before": "6151ea278a4e387a59a53b9af52a2757169d53d2261b5a49c33ea2a65348cd7c",
+      "source_after": "6151ea278a4e387a59a53b9af52a2757169d53d2261b5a49c33ea2a65348cd7c",
+      "runtime_changes_during": [],
+      "runtime_changes_since": []
+    },
+    {
+      "id": "lint-final-r4",
+      "purpose": "最后测试身份修改的静态检查",
+      "evidence_kind": "lint",
+      "record": "tmp/d7-20261109/lint-final-r4.json",
+      "record_sha256": "c9891e06e416944c777531e04be2b5a3c99026992d963e07b127a5663d210ca7",
+      "log": "tmp/d7-20261109/lint-final-r4.log",
+      "log_sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "ruff",
+        "check",
+        "tests/test_p8_paid_controls_integration.py",
+        "tests/test_d7_supplier_read.py",
+        "tests/d7_browser_acceptance.py"
+      ],
+      "started": "2026-11-09T08:25:26.193184+00:00",
+      "finished": "2026-11-09T08:25:26.539239+00:00",
+      "exit_code": 0,
+      "summary": [],
+      "source_before": "16a4fbab0bdf7cf9ad3d77c08c18a9b4364b8396783586b6d3f217398f2703e9",
+      "source_after": "16a4fbab0bdf7cf9ad3d77c08c18a9b4364b8396783586b6d3f217398f2703e9",
+      "runtime_changes_during": [],
+      "runtime_changes_since": []
+    },
+    {
+      "id": "format-closeout-r2",
+      "purpose": "D7 相关 Python 格式检查",
+      "evidence_kind": "format",
+      "record": "tmp/d7-20261109/format-closeout-r2.json",
+      "record_sha256": "503a8e7ad07dfd0f4d367642d3e4295eca6903ec86c01bc2175bb03cfbb1a6f0",
+      "log": "tmp/d7-20261109/format-closeout-r2.log",
+      "log_sha256": "c4fd3f494556e5e7cf4355131a1080dbdcf0bbf09664638af9984db197ad88c0",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "ruff",
+        "format",
+        "--check",
+        "apps/api/workspace.py",
+        "apps/api/procurement.py",
+        "core/graph/business_projection.py",
+        "core/graph/stages.py",
+        "core/graph/approval_service.py",
+        "scripts/d7_verify.py",
+        "scripts/d7_budget.py",
+        "tests/test_d7_projection.py",
+        "tests/test_d7_workspace_integration.py",
+        "tests/test_d7_budget.py",
+        "tests/test_d7_ledger_integration.py",
+        "tests/test_d7_supplier_read.py",
+        "tests/d7_browser_acceptance.py",
+        "tests/d7_model_browser.py",
+        "tests/d7_model_api_process.py",
+        "tests/p5_browser_acceptance.py",
+        "tests/p7_browser_acceptance.py",
+        "tests/p8_paid_browser_acceptance.py"
+      ],
+      "started": "2026-11-09T08:15:06.352844+00:00",
+      "finished": "2026-11-09T08:15:06.812319+00:00",
+      "exit_code": 0,
+      "summary": [],
+      "source_before": "8c5a70b008300a2f2af1af3ec0d666cfdc3696acd9f56fdbcb77baf288f0898c",
+      "source_after": "8c5a70b008300a2f2af1af3ec0d666cfdc3696acd9f56fdbcb77baf288f0898c",
+      "runtime_changes_during": [],
+      "runtime_changes_since": []
+    },
+    {
+      "id": "format-final-r4",
+      "purpose": "最后测试文件格式检查",
+      "evidence_kind": "format",
+      "record": "tmp/d7-20261109/format-final-r4.json",
+      "record_sha256": "dfb03dffb674840ddf0de039a43b02756a529600f2b5829308d20ca65b228f79",
+      "log": "tmp/d7-20261109/format-final-r4.log",
+      "log_sha256": "eee76f865de5a9f2456950f710ae5d5f9b5bd0ea02aa54f614c5eed6642a0bfd",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "ruff",
+        "format",
+        "--check",
+        "tests/test_p8_paid_controls_integration.py",
+        "tests/test_d7_supplier_read.py",
+        "tests/d7_browser_acceptance.py"
+      ],
+      "started": "2026-11-09T08:25:26.859951+00:00",
+      "finished": "2026-11-09T08:25:27.190517+00:00",
+      "exit_code": 0,
+      "summary": [],
+      "source_before": "16a4fbab0bdf7cf9ad3d77c08c18a9b4364b8396783586b6d3f217398f2703e9",
+      "source_after": "16a4fbab0bdf7cf9ad3d77c08c18a9b4364b8396783586b6d3f217398f2703e9",
+      "runtime_changes_during": [],
+      "runtime_changes_since": []
+    },
+    {
+      "id": "opa-closeout-r1",
+      "purpose": "真实 OPA 策略 73/73",
+      "evidence_kind": "real_opa",
+      "record": "tmp/d7-20261109/opa-closeout-r1.json",
+      "record_sha256": "4daac661b6eee04aa406d87d29204878c54edc439bdd114f6fb024e34859d6b5",
+      "log": "tmp/d7-20261109/opa-closeout-r1.log",
+      "log_sha256": "cdc9c192284a54c245e99d1c1e9b8ece7ed48d606d6b8b105dc5cbefa82129c3",
+      "command": [
+        "C:\\Users\\PC\\AppData\\Local\\Programs\\opa\\opa.exe",
+        "test",
+        "policies",
+        "tests/policies",
+        "-v"
+      ],
+      "started": "2026-11-09T08:14:35.568830+00:00",
+      "finished": "2026-11-09T08:14:36.381794+00:00",
+      "exit_code": 0,
+      "summary": [],
+      "source_before": "9d7d25269af0900dcc969f86825234a2fd9f7d6acb16296da1edcf9e0e0a4c67",
+      "source_after": "9d7d25269af0900dcc969f86825234a2fd9f7d6acb16296da1edcf9e0e0a4c67",
+      "runtime_changes_during": [],
+      "runtime_changes_since": []
+    },
+    {
+      "id": "supplier-unavailable-fixed-r1",
+      "purpose": "账户/流水 GET 的连接与超时异常复验",
+      "evidence_kind": "unit_transport_injection",
+      "record": "tmp/d7-20261109/supplier-unavailable-fixed-r1.json",
+      "record_sha256": "c3ec585c2ad44319ab53faccab3b95823b6784d54bb59ce667dcf39148c1b735",
+      "log": "tmp/d7-20261109/supplier-unavailable-fixed-r1.log",
+      "log_sha256": "8818643171a034471f8e1a24dab8cb676f069be4e18c20cbaf82032b6021ae30",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_d7_supplier_read.py",
+        "-q",
+        "--tb=short"
+      ],
+      "started": "2026-11-09T07:50:00.170188+00:00",
+      "finished": "2026-11-09T07:50:05.017020+00:00",
+      "exit_code": 0,
+      "summary": [
+        "4 passed in 0.16s"
+      ],
+      "source_before": "841277fc2ffffb42e8eb8149078bb5d6dd62625a714f9b3c5e6e98aebf46b532",
+      "source_after": "841277fc2ffffb42e8eb8149078bb5d6dd62625a714f9b3c5e6e98aebf46b532",
+      "runtime_changes_during": [],
+      "runtime_changes_since": []
+    }
+  ],
+  "no_overlapping_test_counts_summed": true,
+  "ux": [
+    {
+      "requirement": "独立采购字段真实，不显示入职字段或假0人",
+      "ux": "UX01",
+      "implementation": "core/graph/business_projection.py; apps/web/src/BusinessSummary.vue; RequestDetail.vue",
+      "test": "test_business_fields_and_current_gate_checklist; test_d7_five_roles_after_pages",
+      "evidence": [
+        "tmp/d7-20261109/api-closeout-r3.json",
+        "tmp/d7-20261109/pages-final-r6.json"
+      ],
+      "result": "passed"
+    },
+    {
+      "requirement": "各业务类型及当前关口核对清单，未知旧类型不猜",
+      "ux": "UX02",
+      "implementation": "core/graph/business_projection.py; PersonnelPanel.vue; BusinessSummary.vue",
+      "test": "test_d7_projection.py; 入职/组合采购/退款/补正/离职/转岗/临时授权实际页面",
+      "evidence": [
+        "tmp/d7-20261109/units-closeout-r1.json",
+        "tmp/d7-20261109/procurement-pages-final-r3.json",
+        "tmp/d7-20261109/onboarding-pages-final-r4.json",
+        "tmp/d7-20261109/lifecycle-pages-final-r5.json",
+        "tmp/d7-20261109/paid-correction-pages-final-r5.json"
+      ],
+      "result": "passed"
+    },
+    {
+      "requirement": "财务首页无无权目录请求，直接调用仍拒绝",
+      "ux": "UX03",
+      "implementation": "apps/api/workspace.py; apps/web/src/App.vue; workspace-capabilities.ts",
+      "test": "test_d7_five_roles_after_pages网络断言; test_role_label_without_real_relationship_and_cross_scope_stay_denied",
+      "evidence": [
+        "tmp/d7-20261109/pages-final-r6.json",
+        "tmp/d7-20261109/api-closeout-r3.json"
+      ],
+      "result": "passed"
+    },
+    {
+      "requirement": "纯/复合角色、真实组织关系、对象范围与自审批",
+      "ux": "UX04",
+      "implementation": "apps/api/workspace.py; core/graph/stages.py; 原鉴权/OPA",
+      "test": "伪主管/跨部门/自审批403；真实主管兼财务；五角色页",
+      "evidence": [
+        "tmp/d7-20261109/api-regression-final-r3.json",
+        "tmp/d7-20261109/paid-controls-final-r3.json",
+        "tmp/d7-20261109/pages-final-r6.json"
+      ],
+      "result": "passed"
+    },
+    {
+      "requirement": "员工不读账户，切身份/撤权清理并拒绝迟到填回",
+      "ux": "UX05",
+      "implementation": "App.vue; ProcurementWorkspace.vue; 原账户鉴权",
+      "test": "test_d7_authentic_late_account_response_cannot_restore_sensitive_data两分支；直接API403",
+      "evidence": [
+        "tmp/d7-20261109/pages-final-r6.json",
+        "tmp/d7-20261109/api-closeout-r3.json",
+        "tmp/d7-20261109/frontend-closeout-r1.json"
+      ],
+      "result": "passed"
+    },
+    {
+      "requirement": "主管后零订单/零付款，未来关不可批，独立签字拒绝重复",
+      "ux": "UX06",
+      "implementation": "core/graph/stages.py; RequestDetail.vue; 原 worker",
+      "test": "test_composite_real_leader_cannot_sign_independent_finance_gate_twice; P7/P8原边界",
+      "evidence": [
+        "tmp/d7-20261109/api-regression-final-r3.json",
+        "tmp/d7-20261109/paid-controls-final-r3.json",
+        "tmp/d7-20261109/onboarding-pages-final-r4.json"
+      ],
+      "result": "passed"
+    },
+    {
+      "requirement": "付款、交付及取消/过期/结案记录独立保留",
+      "ux": "UX07",
+      "implementation": "core/graph/business_projection.py; BusinessSummary.vue; 原P7/P8",
+      "test": "实际收据/流水/订单核验；付款后故障、取消、过期和人工结案",
+      "evidence": [
+        "tmp/d7-20261109/api-regression-final-r3.json",
+        "tmp/d7-20261109/procurement-pages-final-r3.json",
+        "tmp/d7-20261109/paid-correction-pages-final-r5.json"
+      ],
+      "result": "passed"
+    },
+    {
+      "requirement": "3席1人、未分配、复用及部分绑定失败真实呈现",
+      "ux": "UX08",
+      "implementation": "business_projection.py; 原采购交付投影; ProcurementOutcome.vue",
+      "test": "test_paid_unassigned_projected_from_real_receipt_and_preserved_after_cancel; P7页面和真实模型两分支",
+      "evidence": [
+        "tmp/d7-20261109/api-closeout-r3.json",
+        "tmp/d7-20261109/procurement-pages-final-r3.json",
+        "tmp/d7-20261109/real-model-final-r2.json"
+      ],
+      "result": "passed"
+    },
+    {
+      "requirement": "原已付/本次待付/审批金额分列，零元后继不重复付款",
+      "ux": "UX09",
+      "implementation": "business_projection.py; CorrectionPanel.vue; 原P8",
+      "test": "paid continuation原审批与收据；页面核验¥9,998.00及零重复付款",
+      "evidence": [
+        "tmp/d7-20261109/api-regression-final-r3.json",
+        "tmp/d7-20261109/paid-controls-final-r3.json",
+        "tmp/d7-20261109/paid-correction-pages-final-r5.json"
+      ],
+      "result": "passed"
+    },
+    {
+      "requirement": "加载、空、无权、网络失败、历史缺失、不适用、已知零分别显示",
+      "ux": "UX10",
+      "implementation": "DataState.vue; BusinessSummary.vue; apps/api/procurement.py",
+      "test": "组件逐状态文本；真实停止供应商进程→503与未知余额页面",
+      "evidence": [
+        "tmp/d7-20261109/frontend-closeout-r1.json",
+        "tmp/d7-20261109/supplier-unavailable-fixed-r1.json",
+        "tmp/d7-20261109/pages-final-r6.json"
+      ],
+      "result": "passed"
+    },
+    {
+      "requirement": "小图紧凑、大图完整、手机等价列表，保留真实依赖",
+      "ux": "UX11",
+      "implementation": "PlanDag.vue; RequestDetail.vue; workspace.css",
+      "test": "test_d7_real_plan_small_large_and_mobile_equivalent；plan/gates逐值不变、零订单",
+      "evidence": [
+        "tmp/d7-20261109/pages-final-r6.json"
+      ],
+      "result": "passed"
+    },
+    {
+      "requirement": "批准语义、范围/金额/版本/依据与候选标签准确",
+      "ux": "UX12",
+      "implementation": "business_projection.py; stages.py只读digest; RequestDetail.vue; workflow.ts",
+      "test": "当前关/未来关/候选未指派；主管业务确认、财务付款及生命周期解绑语义",
+      "evidence": [
+        "tmp/d7-20261109/units-closeout-r1.json",
+        "tmp/d7-20261109/api-closeout-r3.json",
+        "tmp/d7-20261109/pages-final-r6.json",
+        "tmp/d7-20261109/lifecycle-pages-final-r5.json"
+      ],
+      "result": "passed"
+    },
+    {
+      "requirement": "账务中文、稳定ID分页、未知余额、查账与付款分权",
+      "ux": "UX13",
+      "implementation": "ProcurementWorkspace.vue; apps/api/procurement.py; 原ledger",
+      "test": "test_same_timestamp_and_new_rows_between_pages_have_no_duplicate_or_gap；opening/purchase/refund；未初始化/停止供应商",
+      "evidence": [
+        "tmp/d7-20261109/api-closeout-r3.json",
+        "tmp/d7-20261109/procurement-pages-final-r3.json",
+        "tmp/d7-20261109/pages-final-r6.json"
+      ],
+      "result": "passed"
+    },
+    {
+      "requirement": "精确元分和4999.99/5000/5000.01、历史版本只读与在途规则",
+      "ux": "UX14",
+      "implementation": "money.ts; ProcurementWorkspace.vue; 原threshold policy",
+      "test": "前端BigInt边界；P7实际阈值、当前版本、在途重验与发布鉴权",
+      "evidence": [
+        "tmp/d7-20261109/frontend-closeout-r1.json",
+        "tmp/d7-20261109/api-regression-final-r3.json",
+        "tmp/d7-20261109/procurement-pages-final-r3.json"
+      ],
+      "result": "passed"
+    },
+    {
+      "requirement": "五尺寸、24/16px内边距、320px操作区、原生200%可用",
+      "ux": "UX15",
+      "implementation": "Card.vue; Field.vue; ActionPanel.vue; workspace.css",
+      "test": "几何/溢出断言与已实际查看的原图裁图；native Edge zoom level",
+      "evidence": [
+        "tmp/d7-20261109/pages-final-r6.json"
+      ],
+      "result": "passed"
+    },
+    {
+      "requirement": "键盘表单/选人/审批，错误焦点与非纯色状态",
+      "ux": "UX16",
+      "implementation": "Field.vue; DataState.vue; BusinessStatus.vue; RequestDetail.vue",
+      "test": "test_d7_keyboard_form_people_and_approval；规则错误focus；加载/重复提交组件断言",
+      "evidence": [
+        "tmp/d7-20261109/pages-final-r6.json",
+        "tmp/d7-20261109/frontend-closeout-r1.json"
+      ],
+      "result": "passed"
+    },
+    {
+      "requirement": "刷新、身份变化、重登及API/worker重启后一致",
+      "ux": "UX17",
+      "implementation": "App.vue; ProcurementWorkspace.vue; 原持久化API/worker",
+      "test": "跨三入口business逐值比对；真实迟到响应；P8重启后收据/流水不重复",
+      "evidence": [
+        "tmp/d7-20261109/pages-final-r6.json",
+        "tmp/d7-20261109/paid-correction-pages-final-r5.json",
+        "tmp/d7-20261109/correction-pages-final-r3.json",
+        "tmp/d7-20261109/api-regression-final-r3.json"
+      ],
+      "result": "passed"
+    },
+    {
+      "requirement": "五角色真实页面和全栈事实核对，替身单列",
+      "ux": "UX18",
+      "implementation": "scripts/d7_browser_acceptance.mjs; tests/d7_browser_acceptance.py及原P5/P6/P7/P8 harness",
+      "test": "隔离PG/真实OPA/本地HTTP API/worker/MockCorp/Edge；所有业务成功来自合法审批",
+      "evidence": [
+        "tmp/d7-20261109/pages-final-r6.json",
+        "tmp/d7-20261109/procurement-pages-final-r3.json",
+        "tmp/d7-20261109/onboarding-pages-final-r4.json",
+        "tmp/d7-20261109/lifecycle-pages-final-r5.json",
+        "tmp/d7-20261109/correction-pages-final-r3.json",
+        "tmp/d7-20261109/paid-correction-pages-final-r5.json"
+      ],
+      "result": "passed"
+    }
+  ],
+  "role_business_matrix": "docs/d7-role-business-permissions-2026-11-09.md",
+  "visual_review": "tmp/d7-20261109/visual-review.json",
+  "model": {
+    "new_calls_total": 12,
+    "ledger": "tmp/d7-20261109/model-call-budget.json",
+    "fees": "tmp/d7-20261109/fee-summary.json",
+    "cap_usd": "0.30",
+    "round_cap_usd": "0.06",
+    "reserved_usd": "0.06757980",
+    "usage_estimated_usd": "0.0143280",
+    "provider_invoice_usd": null,
+    "calls_stopped": true,
+    "model_path_unchanged_since_final_model_batch": true,
+    "presentation_changes_after_real_model": {
+      "apps/api/procurement.py": "仅账户/流水GET transport错误转503；不改quote/confirm/付款或模型路径",
+      "apps/web/src/AssistantConversation.vue": "复用同一业务摘要，消除重复展示；不改模型响应协议/需求确认/会话关联",
+      "apps/web/src/ProcurementWorkspace.vue": "稳定identity watch和只读财务页面，不改模型输入与结果编译",
+      "apps/web/src/RequestDetail.vue": "批准语义、当前关口和只读摘要、版本显示",
+      "apps/web/src/workflow.ts": "列表nextAction读取同一business语义",
+      "apps/web/src/workspace.css": "卡片间距/响应式展示",
+      "core/graph/business_projection.py": "只读类型/清单/退款原支付事实字段；未改模型编译或原快照",
+      "core/graph/stages.py": "只读gate列表返回原数据库contract_digest；审批计划/哈希/签字语义保持"
+    },
+    "d6_model_evidence_reused_only_with_hash_and_configuration_proof": true
+  },
+  "limitations": [
+    "供应商最终账单未取得；usage估算与预留分别记录",
+    "真实企业审批/支付/通知不在隔离MockCorp验收范围",
+    "旧全仓ruff诊断文件12项问题保留，D7相关lint通过",
+    "历史键盘409、目录503和人员详情路由时序间歇现象未证明永久消除；失败及最终复验均保留",
+    "D8新增办理跟进、异常反馈与会话恢复未实现"
+  ],
+  "evidence_index": "tmp/d7-20261109/evidence-index.json"
+}

@@ -1,0 +1,3405 @@
+{
+  "stage": "D5",
+  "date": "2026-11-08",
+  "conclusion": "not_passed",
+  "workspace": {
+    "head": "8c1339d1a0f7e08d51340d28680e9dde09d3411a",
+    "source_fingerprint": "tmp/d5-20261108/final-code-fingerprint.json",
+    "config_fingerprint": "tmp/d5-20261108/effective-model-config.json",
+    "evidence_index": "tmp/d5-20261108/evidence-index.json"
+  },
+  "matrix": "tmp/d5-20261108/acceptance-matrix.json",
+  "commands": [
+    {
+      "label": "audit-recheck",
+      "time": "2026-11-08T02:58:17.064142+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "tmp/d5-20261108/inspect_state.py"
+      ],
+      "exit_code": 0,
+      "seconds": 3.952999999979511,
+      "log": "tmp/d5-20261108/audit-recheck.log",
+      "log_sha256": "f52e5d16f561cf1646dcb8d99d98a76c86753a78c3b2902b4f484a50a7c541f6",
+      "metadata": "tmp/d5-20261108/audit-recheck.json",
+      "metadata_sha256": "2d38bd27f4c3d5e5859337aafc383e84061439a5bac39ce3bd42fa0419140f3d",
+      "summary": [],
+      "source_sha256": "5fcd08fac3559059e2cfa2ab9bc16ef646056b55075076533fde4b512983ae07",
+      "after_source_sha256": "5fcd08fac3559059e2cfa2ab9bc16ef646056b55075076533fde4b512983ae07",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/onboarding_options.py",
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/d5_model_smoke.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "audit",
+      "time": "2026-11-08T02:57:57.593586+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "tmp/d5-20261108/inspect_state.py"
+      ],
+      "exit_code": 1,
+      "seconds": 1.7660000000032596,
+      "log": "tmp/d5-20261108/audit.log",
+      "log_sha256": "8d196a5c4594dc8738676b1343f829a4fb41702f1397d1332e74903def7d1ee3",
+      "metadata": "tmp/d5-20261108/audit.json",
+      "metadata_sha256": "360c2aa668e7d3b6bda308de10f90d39a6620756921b066ac9eabe27e03bea75",
+      "summary": [],
+      "source_sha256": "5fcd08fac3559059e2cfa2ab9bc16ef646056b55075076533fde4b512983ae07",
+      "after_source_sha256": "5fcd08fac3559059e2cfa2ab9bc16ef646056b55075076533fde4b512983ae07",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/onboarding_options.py",
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/d5_model_smoke.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "budget-stop",
+      "time": "2026-11-08T03:22:18.800607+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "tmp/d5-20261108/budget_stop_proof.py"
+      ],
+      "exit_code": 0,
+      "seconds": 2.375,
+      "log": "tmp/d5-20261108/budget-stop.log",
+      "log_sha256": "c30536d1f19991e2ce2f2fc0a3aa94dda3a4add9d7877c5c886f7d8e268ddfc2",
+      "metadata": "tmp/d5-20261108/budget-stop.json",
+      "metadata_sha256": "01096b04ff83c215418c9ce6de9ad82954581612f4e564d5e376b4f2fb0786a4",
+      "summary": [],
+      "source_sha256": "65c67fe9131bc972af1256542c79cf0f7a8542ce5d516e00d11b183d37f72d60",
+      "after_source_sha256": "65c67fe9131bc972af1256542c79cf0f7a8542ce5d516e00d11b183d37f72d60",
+      "changed_files_to_final": [
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "budget-unit",
+      "time": "2026-11-08T02:52:36.620169+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_d5_budget.py",
+        "tests/test_d3_smoke_budget.py",
+        "tests/test_d4_budget.py",
+        "-q",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "seconds": 33.31300000002375,
+      "log": "tmp/d5-20261108/budget-unit.log",
+      "log_sha256": "d0bff69891fc3398bd1b22a120fb62087a46e8f00bf4f669d194cd901a138602",
+      "metadata": "tmp/d5-20261108/budget-unit.json",
+      "metadata_sha256": "6203af3ec87b3784586eff87469c7c0bf3fb0000ef4055e4bd4e714b54a66823",
+      "summary": [
+        "21 passed in 25.74s"
+      ],
+      "source_sha256": "c0b00e0ac95cfb7c31e44b3c399470b5534eaeb31fc4afba056cec6c9b391708",
+      "after_source_sha256": "c0b00e0ac95cfb7c31e44b3c399470b5534eaeb31fc4afba056cec6c9b391708",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/onboarding_options.py",
+        "core/assistant/runs.py",
+        "scripts/d5_browser_acceptance.mjs",
+        "scripts/d5_model_smoke.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_api_process.py",
+        "tests/d5_model_browser.py",
+        "tests/d5_model_smoke.py",
+        "tests/test_d5_budget.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "build-final",
+      "time": "2026-11-08T03:17:07.724655+00:00",
+      "command": [
+        "npm.cmd",
+        "--prefix",
+        "apps/web",
+        "run",
+        "build"
+      ],
+      "exit_code": 0,
+      "seconds": 8.34399999998277,
+      "log": "tmp/d5-20261108/build-final.log",
+      "log_sha256": "20818974ea3139e07f53966dd6e04bfcb65558ceb9ae87a689fd50fcee6c7345",
+      "metadata": "tmp/d5-20261108/build-final.json",
+      "metadata_sha256": "fc1cdc6816dc8c713573c4c9e26410c41d57273b97f145b10d75127deb26adcc",
+      "summary": [],
+      "source_sha256": "e9ed1884ffbbbaa709b15ff70e5df7238c5d43ea024d235e6e1e1f6b9f64c47d",
+      "after_source_sha256": "e9ed1884ffbbbaa709b15ff70e5df7238c5d43ea024d235e6e1e1f6b9f64c47d",
+      "changed_files_to_final": [
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "build",
+      "time": "2026-11-08T02:57:05.545619+00:00",
+      "command": [
+        "npm.cmd",
+        "--prefix",
+        "apps/web",
+        "run",
+        "build"
+      ],
+      "exit_code": 0,
+      "seconds": 8.375,
+      "log": "tmp/d5-20261108/build.log",
+      "log_sha256": "bd9140f2876a84a7e4647e32f899c285d3a99348cdd51e19d3df86ca05096bc1",
+      "metadata": "tmp/d5-20261108/build.json",
+      "metadata_sha256": "e10fe9efcd2fa54a15ee0f93f858d617350412ca6233a7e406bac91230e189a1",
+      "summary": [],
+      "source_sha256": "5fcd08fac3559059e2cfa2ab9bc16ef646056b55075076533fde4b512983ae07",
+      "after_source_sha256": "5fcd08fac3559059e2cfa2ab9bc16ef646056b55075076533fde4b512983ae07",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/onboarding_options.py",
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/d5_model_smoke.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "catalog-race-reproduction",
+      "time": "2026-11-08T03:16:22.474039+00:00",
+      "command": [
+        "npm.cmd",
+        "--prefix",
+        "apps/web",
+        "test",
+        "--",
+        "--run",
+        "tests/d5-onboarding.test.ts"
+      ],
+      "exit_code": 1,
+      "seconds": 4.875,
+      "log": "tmp/d5-20261108/catalog-race-reproduction.log",
+      "log_sha256": "e30466104c1d5d383868a34b8428237619a83e4d22f8784d5f68b5624857c7fc",
+      "metadata": "tmp/d5-20261108/catalog-race-reproduction.json",
+      "metadata_sha256": "69968fe2ce30d6ff27544261c9313122f3af2d74210d20033268acf2af331da8",
+      "summary": [
+        " ❯ tests/d5-onboarding.test.ts (14 tests | 1 failed) 186ms",
+        " Test Files  1 failed (1)",
+        "      Tests  1 failed | 13 passed (14)"
+      ],
+      "source_sha256": "81532ea1bfb2fdc7bf200baac1e7a0060fff9d0fd44be562bb56ee06637ef94d",
+      "after_source_sha256": "81532ea1bfb2fdc7bf200baac1e7a0060fff9d0fd44be562bb56ee06637ef94d",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "d2-d3-d4-p7-p8-full",
+      "time": "2026-11-08T03:10:01.971029+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/test_d2_assistant_integration.py",
+        "tests/test_d3_directory_integration.py",
+        "tests/test_d3_recovery_integration.py",
+        "tests/test_d4_procurement_integration.py",
+        "tests/test_p7_procurement_integration.py",
+        "tests/test_p7_completion_integration.py",
+        "tests/test_p7_initial_replay_integration.py",
+        "tests/test_p8_onboarding_continuation_integration.py",
+        "tests/test_p8_paid_continuation_integration.py",
+        "tests/test_preview_authorization_integration.py",
+        "-v",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "seconds": 1498.719000000041,
+      "log": "tmp/d5-20261108/d2-d3-d4-p7-p8-full.log",
+      "log_sha256": "eff8b2f33d840d93fea854d6eb13d2fcc8e1952fc15a7e92c0e7ba0abcb81d22",
+      "metadata": "tmp/d5-20261108/d2-d3-d4-p7-p8-full.json",
+      "metadata_sha256": "e2d35115b7453a85fa302135a47b74561357e56e27c26061b15ef3254e12a37c",
+      "summary": [
+        "================= 106 passed, 1 warning in 1478.54s (0:24:38) ================="
+      ],
+      "source_sha256": "7c0dafdd6cf3e487824db68b1e01dbe18d51eacab279fb62b6900b98b2ffc749",
+      "after_source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "d5-browser-closeout",
+      "time": "2026-11-08T04:02:10.241855+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/d5_browser_acceptance.py",
+        "-v",
+        "-s",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "seconds": 436.26600000000326,
+      "log": "tmp/d5-20261108/d5-browser-closeout.log",
+      "log_sha256": "d63015009a027d47bd17e142be914259ce3d5e770984f966a5218c7d756e385b",
+      "metadata": "tmp/d5-20261108/d5-browser-closeout.json",
+      "metadata_sha256": "5f8843b7937f0a285e3ee69aca8a0988ef23b8b89e7ff89fb2638f5bceee537e",
+      "summary": [
+        "======================== 5 passed in 420.78s (0:07:00) ========================"
+      ],
+      "source_sha256": "7250354875f40864ed7822599850f2355383b6b947ee1a2a5e744b4389da00ae",
+      "after_source_sha256": "7250354875f40864ed7822599850f2355383b6b947ee1a2a5e744b4389da00ae",
+      "changed_files_to_final": [],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "d5-closeout-format",
+      "time": "2026-11-08T04:02:10.286518+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "ruff",
+        "format",
+        "--check",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/d5_model_browser.py",
+        "tests/d5_browser_acceptance.py"
+      ],
+      "exit_code": 0,
+      "seconds": 0.8900000000139698,
+      "log": "tmp/d5-20261108/d5-closeout-format.log",
+      "log_sha256": "eee76f865de5a9f2456950f710ae5d5f9b5bd0ea02aa54f614c5eed6642a0bfd",
+      "metadata": "tmp/d5-20261108/d5-closeout-format.json",
+      "metadata_sha256": "7432d07235285425775e54ab1c66d27a7dd831eb3983be8754463bfb9115a656",
+      "summary": [
+        "3 files already formatted"
+      ],
+      "source_sha256": "7250354875f40864ed7822599850f2355383b6b947ee1a2a5e744b4389da00ae",
+      "after_source_sha256": "7250354875f40864ed7822599850f2355383b6b947ee1a2a5e744b4389da00ae",
+      "changed_files_to_final": [],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "d5-closeout-lint",
+      "time": "2026-11-08T04:02:10.285518+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "ruff",
+        "check",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/d5_model_browser.py",
+        "tests/d5_browser_acceptance.py"
+      ],
+      "exit_code": 0,
+      "seconds": 0.9220000000204891,
+      "log": "tmp/d5-20261108/d5-closeout-lint.log",
+      "log_sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+      "metadata": "tmp/d5-20261108/d5-closeout-lint.json",
+      "metadata_sha256": "c336cc2373100c14b238d09dd159c262a93b89d716b2efaebee9e046ab648df2",
+      "summary": [
+        "All checks passed!"
+      ],
+      "source_sha256": "7250354875f40864ed7822599850f2355383b6b947ee1a2a5e744b4389da00ae",
+      "after_source_sha256": "7250354875f40864ed7822599850f2355383b6b947ee1a2a5e744b4389da00ae",
+      "changed_files_to_final": [],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "d5-core-and-paid-probe",
+      "time": "2026-11-08T02:58:34.194802+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "-p",
+        "tests.conftest",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py",
+        "docs/review_probes/test_p8_paid_continuation_20261103.py",
+        "-v",
+        "--tb=short"
+      ],
+      "exit_code": 1,
+      "seconds": 15.48399999999674,
+      "log": "tmp/d5-20261108/d5-core-and-paid-probe.log",
+      "log_sha256": "1cdea5c3217c68ffacf7caba8b7f7264f37607884bfffcacfd8f0cd372e34d26",
+      "metadata": "tmp/d5-20261108/d5-core-and-paid-probe.json",
+      "metadata_sha256": "20736b55323876c212ad1dc3a545b7a06b789c622730266e4dc4883388797c6d",
+      "summary": [],
+      "source_sha256": "5fcd08fac3559059e2cfa2ab9bc16ef646056b55075076533fde4b512983ae07",
+      "after_source_sha256": "5fcd08fac3559059e2cfa2ab9bc16ef646056b55075076533fde4b512983ae07",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/onboarding_options.py",
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/d5_model_smoke.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "d5-core-closeout",
+      "time": "2026-11-08T04:02:10.288641+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py",
+        "-v",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "seconds": 422.7820000000065,
+      "log": "tmp/d5-20261108/d5-core-closeout.log",
+      "log_sha256": "39a6f43f08fe97fc6f5618af79abfd70501ce49edcccc789074e1f0871a4455e",
+      "metadata": "tmp/d5-20261108/d5-core-closeout.json",
+      "metadata_sha256": "1e5f26290e0438ca24ba679001a009ec52faea7436a8ee227ea3219d136b65d8",
+      "summary": [
+        "======================= 15 passed in 406.73s (0:06:46) ========================"
+      ],
+      "source_sha256": "7250354875f40864ed7822599850f2355383b6b947ee1a2a5e744b4389da00ae",
+      "after_source_sha256": "7250354875f40864ed7822599850f2355383b6b947ee1a2a5e744b4389da00ae",
+      "changed_files_to_final": [],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "d5-core-final",
+      "time": "2026-11-08T03:17:54.975837+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py",
+        "-v",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "seconds": 550.5,
+      "log": "tmp/d5-20261108/d5-core-final.log",
+      "log_sha256": "e67e0ddc82e47a5198e034320e5180e7dd0a16d9bf3266b55f6117237ab7a99d",
+      "metadata": "tmp/d5-20261108/d5-core-final.json",
+      "metadata_sha256": "2d47ae25ddc54732c69da130e22bc042966e495cd9665f37d898648432b5df9a",
+      "summary": [
+        "======================= 14 passed in 534.51s (0:08:54) ========================"
+      ],
+      "source_sha256": "086f0e850da2dd744d99a81f48647c3cb82dcc3ba1a0556ca11bcc77c3c5ae9b",
+      "after_source_sha256": "65c67fe9131bc972af1256542c79cf0f7a8542ce5d516e00d11b183d37f72d60",
+      "changed_files_to_final": [
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "d5-core-frozen",
+      "time": "2026-11-08T03:28:45.117401+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py",
+        "-v",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "seconds": 508.68799999996554,
+      "log": "tmp/d5-20261108/d5-core-frozen.log",
+      "log_sha256": "e86805624c5a91963dde06e6c24e9bc2815ef111126cd0ba7a9aca5ba2a178a7",
+      "metadata": "tmp/d5-20261108/d5-core-frozen.json",
+      "metadata_sha256": "52efb68d4baa43f16cb66338974182c5c940ffdf10e832630266954cb7b4fc37",
+      "summary": [
+        "======================= 14 passed in 492.31s (0:08:12) ========================"
+      ],
+      "source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "after_source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "changed_files_to_final": [
+        "tests/d5_model_browser.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "d5-core-r2",
+      "time": "2026-11-08T03:02:36.728311+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py",
+        "-v",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "seconds": 398.5,
+      "log": "tmp/d5-20261108/d5-core-r2.log",
+      "log_sha256": "95039504ff0df8d0614b3dacdf935590103250ca9283d6b19293438c5f01a4de",
+      "metadata": "tmp/d5-20261108/d5-core-r2.json",
+      "metadata_sha256": "2de7af21f8cfc5aa27e421e04b25dfd1d7bc671260becd833c9f78b461e5fb1b",
+      "summary": [
+        "======================= 12 passed in 383.36s (0:06:23) ========================"
+      ],
+      "source_sha256": "5118bb336dda934a7be454a8f690b81930276a0cf83d20e386b20c606c9f5138",
+      "after_source_sha256": "7c0dafdd6cf3e487824db68b1e01dbe18d51eacab279fb62b6900b98b2ffc749",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "d5-guidance-final",
+      "time": "2026-11-08T03:18:05.205770+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/test_d5_recovery_integration.py::test_model_double_uses_real_hr_observation_before_next_step",
+        "-q",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "seconds": 34.17200000002049,
+      "log": "tmp/d5-20261108/d5-guidance-final.log",
+      "log_sha256": "542256a8c8bc20edbe21a1021734c732a54b3b9bb0f2313720d517e9c47d8832",
+      "metadata": "tmp/d5-20261108/d5-guidance-final.json",
+      "metadata_sha256": "7310cbd94da78686602c604eeff0f5647f4e07ec242dbcb74805aa292cc33bb1",
+      "summary": [
+        "4 passed in 18.39s"
+      ],
+      "source_sha256": "086f0e850da2dd744d99a81f48647c3cb82dcc3ba1a0556ca11bcc77c3c5ae9b",
+      "after_source_sha256": "086f0e850da2dd744d99a81f48647c3cb82dcc3ba1a0556ca11bcc77c3c5ae9b",
+      "changed_files_to_final": [
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "d5-guidance-post-stop",
+      "time": "2026-11-08T03:25:33.139544+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/test_d5_recovery_integration.py::test_model_double_uses_real_hr_observation_before_next_step",
+        "-q",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "seconds": 45.59399999998277,
+      "log": "tmp/d5-20261108/d5-guidance-post-stop.log",
+      "log_sha256": "6a8d3fdf3bda34d34cd2d5a7a5ff6541434c57c9a3b4a63946d32324ba5c4507",
+      "metadata": "tmp/d5-20261108/d5-guidance-post-stop.json",
+      "metadata_sha256": "d4624f76c37733ba54c17f48d66a1974bb603f46399dd77858efaed2723d44ad",
+      "summary": [
+        "4 passed in 23.67s"
+      ],
+      "source_sha256": "65c67fe9131bc972af1256542c79cf0f7a8542ce5d516e00d11b183d37f72d60",
+      "after_source_sha256": "65c67fe9131bc972af1256542c79cf0f7a8542ce5d516e00d11b183d37f72d60",
+      "changed_files_to_final": [
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "d5-guidance-regression",
+      "time": "2026-11-08T03:04:05.320124+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/test_d5_recovery_integration.py::test_model_double_uses_real_hr_observation_before_next_step",
+        "-q",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "seconds": 20.73399999999674,
+      "log": "tmp/d5-20261108/d5-guidance-regression.log",
+      "log_sha256": "c319d7e28e9905ade9103299f50f42e8bedf08518827749d7b8abd7c51bf8b22",
+      "metadata": "tmp/d5-20261108/d5-guidance-regression.json",
+      "metadata_sha256": "25cdf70a35105b6b6b1cf9ec121ecdcac5db66db9bf32bba0eb2557929b8f2c0",
+      "summary": [
+        "2 passed in 8.80s"
+      ],
+      "source_sha256": "5118bb336dda934a7be454a8f690b81930276a0cf83d20e386b20c606c9f5138",
+      "after_source_sha256": "5118bb336dda934a7be454a8f690b81930276a0cf83d20e386b20c606c9f5138",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "d5-post-fix-unit",
+      "time": "2026-11-08T03:17:45.096119+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_budget.py",
+        "tests/test_d5_delivery_projection.py",
+        "tests/test_d5_mcp_lifecycle.py",
+        "-q",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "seconds": 14.625,
+      "log": "tmp/d5-20261108/d5-post-fix-unit.log",
+      "log_sha256": "2d963d9de786c4c7fca0a6bc32b479772997953c406464ea28abf2d20264b420",
+      "metadata": "tmp/d5-20261108/d5-post-fix-unit.json",
+      "metadata_sha256": "31f0301dd9e8dcde5d67438c8659d5432fec7418cbd169b161d01d5cbb0b715a",
+      "summary": [
+        "22 passed in 9.52s"
+      ],
+      "source_sha256": "086f0e850da2dd744d99a81f48647c3cb82dcc3ba1a0556ca11bcc77c3c5ae9b",
+      "after_source_sha256": "086f0e850da2dd744d99a81f48647c3cb82dcc3ba1a0556ca11bcc77c3c5ae9b",
+      "changed_files_to_final": [
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "d5-structured-browser",
+      "time": "2026-11-08T03:05:15.195134+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/d5_browser_acceptance.py",
+        "-v",
+        "-s",
+        "--tb=short"
+      ],
+      "exit_code": 1,
+      "seconds": 504.81199999997625,
+      "log": "tmp/d5-20261108/d5-structured-browser.log",
+      "log_sha256": "35fe3176248189c0e07ca28238265b18f7098150554e6b8cae4a9ab2bd847bcb",
+      "metadata": "tmp/d5-20261108/d5-structured-browser.json",
+      "metadata_sha256": "0077d2a3955a59e5b8e948aed69d9b2470e7d0972011208e2ffd31e79bd6199e",
+      "summary": [
+        "=================== 1 failed, 4 passed in 491.67s (0:08:11) ==================="
+      ],
+      "source_sha256": "7c0dafdd6cf3e487824db68b1e01dbe18d51eacab279fb62b6900b98b2ffc749",
+      "after_source_sha256": "7c0dafdd6cf3e487824db68b1e01dbe18d51eacab279fb62b6900b98b2ffc749",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "d5-structured-final",
+      "time": "2026-11-08T03:18:53.397485+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/d5_browser_acceptance.py",
+        "-v",
+        "-s",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "seconds": 559.5939999999828,
+      "log": "tmp/d5-20261108/d5-structured-final.log",
+      "log_sha256": "8c53f467eccb0d2db3784371a5a6a9bce8224debfca371ea1735f41aa7947a39",
+      "metadata": "tmp/d5-20261108/d5-structured-final.json",
+      "metadata_sha256": "fa6788e84afb565c0cd4e4f2ee6c91095c8e5ff1fb85381c9247e6e192a90921",
+      "summary": [
+        "======================== 5 passed in 543.13s (0:09:03) ========================"
+      ],
+      "source_sha256": "086f0e850da2dd744d99a81f48647c3cb82dcc3ba1a0556ca11bcc77c3c5ae9b",
+      "after_source_sha256": "65c67fe9131bc972af1256542c79cf0f7a8542ce5d516e00d11b183d37f72d60",
+      "changed_files_to_final": [
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "d5-structured-snapshots",
+      "time": "2026-11-08T03:28:45.140632+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/d5_browser_acceptance.py",
+        "-v",
+        "-s",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "seconds": 514.7339999999967,
+      "log": "tmp/d5-20261108/d5-structured-snapshots.log",
+      "log_sha256": "8283f9fd5a2867b8a57c7b45264b762110b8bf41e44249fc27ac9af931d0b5e8",
+      "metadata": "tmp/d5-20261108/d5-structured-snapshots.json",
+      "metadata_sha256": "8e37b6e7bf51e6b51f90353c9058327e9323c773227cf715a122934207782848",
+      "summary": [
+        "======================== 5 passed in 498.56s (0:08:18) ========================"
+      ],
+      "source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "after_source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "changed_files_to_final": [
+        "tests/d5_model_browser.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "default-preflight",
+      "time": "2026-11-08T03:59:47.022384+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.d5_model_smoke"
+      ],
+      "exit_code": 0,
+      "seconds": 1.5939999999827705,
+      "log": "tmp/d5-20261108/default-preflight.log",
+      "log_sha256": "3d4625d2d29aa13861bccfd4de74c390fe2b8038b8f2140a2b2850e1f19c4b8a",
+      "metadata": "tmp/d5-20261108/default-preflight.json",
+      "metadata_sha256": "fba41cdb630f48af56e56462a3fc378c291c22ecbdda258bd2fb5532ad81ae39",
+      "summary": [],
+      "source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "after_source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "changed_files_to_final": [
+        "tests/d5_model_browser.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "format-all",
+      "time": "2026-11-08T03:06:27.406569+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "ruff",
+        "format",
+        "--check",
+        "."
+      ],
+      "exit_code": 1,
+      "seconds": 1.1560000000172295,
+      "log": "tmp/d5-20261108/format-all.log",
+      "log_sha256": "30a819dca448a6d0787da6d9c3b473b3500acaae9bc4b8338b3f2826247f7b2b",
+      "metadata": "tmp/d5-20261108/format-all.json",
+      "metadata_sha256": "5ba430cd15a9fcd9a762c5168099a76b24a89074d930bd75c308c99497fd8863",
+      "summary": [
+        "1 file would be reformatted, 556 files already formatted"
+      ],
+      "source_sha256": "7c0dafdd6cf3e487824db68b1e01dbe18d51eacab279fb62b6900b98b2ffc749",
+      "after_source_sha256": "7c0dafdd6cf3e487824db68b1e01dbe18d51eacab279fb62b6900b98b2ffc749",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "format-d5",
+      "time": "2026-11-08T03:03:49.112248+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "ruff",
+        "format",
+        "--check",
+        "core/assistant",
+        "scripts/d5_budget.py",
+        "scripts/d5_model_smoke.py",
+        "tests/d5_model_api_process.py",
+        "tests/d5_model_browser.py",
+        "tests/d5_model_smoke.py",
+        "tests/test_d5_budget.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "exit_code": 0,
+      "seconds": 0.8589999999967404,
+      "log": "tmp/d5-20261108/format-d5.log",
+      "log_sha256": "7715b02781372f8741fb309aee97a6483e689c9039f0d78081dd910f70b0256e",
+      "metadata": "tmp/d5-20261108/format-d5.json",
+      "metadata_sha256": "ae673cafa6d37f631facc108983c2a07c21b2e8563c0f3f85185ec99d2cd74ef",
+      "summary": [
+        "25 files already formatted"
+      ],
+      "source_sha256": "5118bb336dda934a7be454a8f690b81930276a0cf83d20e386b20c606c9f5138",
+      "after_source_sha256": "5118bb336dda934a7be454a8f690b81930276a0cf83d20e386b20c606c9f5138",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "format-final",
+      "time": "2026-11-08T03:25:33.196729+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "ruff",
+        "format",
+        "--check",
+        "core/assistant",
+        "scripts/d5_budget.py",
+        "scripts/d5_model_smoke.py",
+        "scripts/model_smoke_budget.py",
+        "tests/d5_model_api_process.py",
+        "tests/d5_model_browser.py",
+        "tests/d5_model_smoke.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/test_d5_budget.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_delivery_projection.py",
+        "tests/test_d5_mcp_lifecycle.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "exit_code": 0,
+      "seconds": 1.6869999999762513,
+      "log": "tmp/d5-20261108/format-final.log",
+      "log_sha256": "dde85ab0ab657507e2a1c53a7cfe26e5ab8acfd4abe3547bac113731d2477097",
+      "metadata": "tmp/d5-20261108/format-final.json",
+      "metadata_sha256": "dcb111519361e73efa6d6ab8437c63394b07f61603c5e6511d13ea8873d5903f",
+      "summary": [
+        "29 files already formatted"
+      ],
+      "source_sha256": "65c67fe9131bc972af1256542c79cf0f7a8542ce5d516e00d11b183d37f72d60",
+      "after_source_sha256": "65c67fe9131bc972af1256542c79cf0f7a8542ce5d516e00d11b183d37f72d60",
+      "changed_files_to_final": [
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "frontend-final",
+      "time": "2026-11-08T03:16:51.920069+00:00",
+      "command": [
+        "npm.cmd",
+        "--prefix",
+        "apps/web",
+        "test"
+      ],
+      "exit_code": 0,
+      "seconds": 14.35899999999674,
+      "log": "tmp/d5-20261108/frontend-final.log",
+      "log_sha256": "71c8cd9223e196a734c351c003f312bd2ff3b27738c3e1b641c1d2a1411f0ff0",
+      "metadata": "tmp/d5-20261108/frontend-final.json",
+      "metadata_sha256": "b8c046b1e7af08ca02640c6664d2596958cfd62c167bbc7fbe8ce08e8bd20c4a",
+      "summary": [
+        " Test Files  24 passed (24)",
+        "      Tests  156 passed (156)"
+      ],
+      "source_sha256": "e9ed1884ffbbbaa709b15ff70e5df7238c5d43ea024d235e6e1e1f6b9f64c47d",
+      "after_source_sha256": "e9ed1884ffbbbaa709b15ff70e5df7238c5d43ea024d235e6e1e1f6b9f64c47d",
+      "changed_files_to_final": [
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "frontend-unit",
+      "time": "2026-11-08T02:58:22.507206+00:00",
+      "command": [
+        "npm.cmd",
+        "--prefix",
+        "apps/web",
+        "test"
+      ],
+      "exit_code": 0,
+      "seconds": 15.14100000000326,
+      "log": "tmp/d5-20261108/frontend-unit.log",
+      "log_sha256": "4804721a1d6ae5790222dec605b1af7d4c74d0c11c38196b0345d653ac030bb0",
+      "metadata": "tmp/d5-20261108/frontend-unit.json",
+      "metadata_sha256": "afda11e6fc8c154d7bae4ce0f97c4b24b2eee7f695c3ac4188bca2a8c151928a",
+      "summary": [
+        " Test Files  24 passed (24)",
+        "      Tests  155 passed (155)"
+      ],
+      "source_sha256": "5fcd08fac3559059e2cfa2ab9bc16ef646056b55075076533fde4b512983ae07",
+      "after_source_sha256": "5fcd08fac3559059e2cfa2ab9bc16ef646056b55075076533fde4b512983ae07",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/onboarding_options.py",
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/d5_model_smoke.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "lint-all",
+      "time": "2026-11-08T02:59:26.880380+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "ruff",
+        "check",
+        "."
+      ],
+      "exit_code": 1,
+      "seconds": 0.8439999999827705,
+      "log": "tmp/d5-20261108/lint-all.log",
+      "log_sha256": "403b642c49264a0159b4254346cc3e016655bc34828d60776ddcfaae6b5f8b10",
+      "metadata": "tmp/d5-20261108/lint-all.json",
+      "metadata_sha256": "b23ca2b7502b4ef68ae56dd7a03d349b2fc340337c9769b7fd2ac880cf1c9b50",
+      "summary": [
+        "Found 12 errors."
+      ],
+      "source_sha256": "27d1e76800c5678cea830340f1e1348b559900d791a0c60a2c0e3739d5c01759",
+      "after_source_sha256": "27d1e76800c5678cea830340f1e1348b559900d791a0c60a2c0e3739d5c01759",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/onboarding_options.py",
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "lint-d5",
+      "time": "2026-11-08T03:03:47.291571+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "ruff",
+        "check",
+        "core/assistant",
+        "scripts/d5_budget.py",
+        "scripts/d5_model_smoke.py",
+        "scripts/model_smoke_budget.py",
+        "tests/d5_model_api_process.py",
+        "tests/d5_model_browser.py",
+        "tests/d5_model_smoke.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/test_d5_budget.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_delivery_projection.py",
+        "tests/test_d5_mcp_lifecycle.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "exit_code": 0,
+      "seconds": 0.9690000000409782,
+      "log": "tmp/d5-20261108/lint-d5.log",
+      "log_sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+      "metadata": "tmp/d5-20261108/lint-d5.json",
+      "metadata_sha256": "a59f2586fb858977a6d0837789876dc0037c667430db882dcaee93d34870ba33",
+      "summary": [
+        "All checks passed!"
+      ],
+      "source_sha256": "5118bb336dda934a7be454a8f690b81930276a0cf83d20e386b20c606c9f5138",
+      "after_source_sha256": "5118bb336dda934a7be454a8f690b81930276a0cf83d20e386b20c606c9f5138",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "lint-final",
+      "time": "2026-11-08T03:25:33.216248+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "ruff",
+        "check",
+        "core/assistant",
+        "scripts/d5_budget.py",
+        "scripts/d5_model_smoke.py",
+        "scripts/model_smoke_budget.py",
+        "tests/d5_model_api_process.py",
+        "tests/d5_model_browser.py",
+        "tests/d5_model_smoke.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/test_d5_budget.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_delivery_projection.py",
+        "tests/test_d5_mcp_lifecycle.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "exit_code": 0,
+      "seconds": 1.7349999999860302,
+      "log": "tmp/d5-20261108/lint-final.log",
+      "log_sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+      "metadata": "tmp/d5-20261108/lint-final.json",
+      "metadata_sha256": "45002fa6e4171313e97066d9ee1cd66eb1a02772eae3fe5fd9ec089c20014b2c",
+      "summary": [
+        "All checks passed!"
+      ],
+      "source_sha256": "65c67fe9131bc972af1256542c79cf0f7a8542ce5d516e00d11b183d37f72d60",
+      "after_source_sha256": "65c67fe9131bc972af1256542c79cf0f7a8542ce5d516e00d11b183d37f72d60",
+      "changed_files_to_final": [
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "migration-head",
+      "time": "2026-11-08T03:06:29.493126+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "alembic",
+        "heads"
+      ],
+      "exit_code": 0,
+      "seconds": 2.077999999979511,
+      "log": "tmp/d5-20261108/migration-head.log",
+      "log_sha256": "35d4ea3c71e6c7d927c358276aa4e86ebe82567ab4454c8e30870375b669d636",
+      "metadata": "tmp/d5-20261108/migration-head.json",
+      "metadata_sha256": "957726b2d60111fda91a912d338a0bcfbba5cb9c4298ad52833b38a51d3c4883",
+      "summary": [],
+      "source_sha256": "7c0dafdd6cf3e487824db68b1e01dbe18d51eacab279fb62b6900b98b2ffc749",
+      "after_source_sha256": "7c0dafdd6cf3e487824db68b1e01dbe18d51eacab279fb62b6900b98b2ffc749",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "model-api-r1",
+      "time": "2026-11-08T02:59:06.533574+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.d5_model_smoke",
+        "--approved"
+      ],
+      "exit_code": 1,
+      "seconds": 29.35899999999674,
+      "log": "tmp/d5-20261108/model-api-r1.log",
+      "log_sha256": "6ae0548121ab8139f7d5ff25f7d9fa4a9da38e23d6b6b8cb0995ac03ccc10802",
+      "metadata": "tmp/d5-20261108/model-api-r1.json",
+      "metadata_sha256": "1eb8262b36eaee091cb6c140f586e7acc62d7f2841dfafa675b38df71ff48668",
+      "summary": [
+        "======================== 1 failed, 1 passed in 16.60s ========================="
+      ],
+      "source_sha256": "27d1e76800c5678cea830340f1e1348b559900d791a0c60a2c0e3739d5c01759",
+      "after_source_sha256": "27d1e76800c5678cea830340f1e1348b559900d791a0c60a2c0e3739d5c01759",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/onboarding_options.py",
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "real provider HTTP"
+    },
+    {
+      "label": "model-api-r2",
+      "time": "2026-11-08T03:04:39.665130+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.d5_model_smoke",
+        "--approved"
+      ],
+      "exit_code": 0,
+      "seconds": 34.14000000001397,
+      "log": "tmp/d5-20261108/model-api-r2.log",
+      "log_sha256": "6f936e3d75737f3fb3cdc2ba243a50f508c63fec854a02a5c08c8fdec0d08f2d",
+      "metadata": "tmp/d5-20261108/model-api-r2.json",
+      "metadata_sha256": "2edc785b6ede951f72fa929014a88aa7f9d56eb627c2312053b28c5ee773c851",
+      "summary": [
+        "============================= 2 passed in 19.08s =============================="
+      ],
+      "source_sha256": "7c0dafdd6cf3e487824db68b1e01dbe18d51eacab279fb62b6900b98b2ffc749",
+      "after_source_sha256": "7c0dafdd6cf3e487824db68b1e01dbe18d51eacab279fb62b6900b98b2ffc749",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "real provider HTTP"
+    },
+    {
+      "label": "model-browser-high-r2",
+      "time": "2026-11-08T03:19:03.808504+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/d5_model_browser.py",
+        "-k",
+        "high_purchase",
+        "-v",
+        "-s",
+        "--tb=short"
+      ],
+      "exit_code": 1,
+      "seconds": 72.29700000002049,
+      "log": "tmp/d5-20261108/model-browser-high-r2.log",
+      "log_sha256": "1c08f0608a6dd6ba4473dd4d42856763f90f040c16ff7da6360cd2562c356d89",
+      "metadata": "tmp/d5-20261108/model-browser-high-r2.json",
+      "metadata_sha256": "a02c8bac898ff0a9f71d4fce100a810ddcd673a5380a232327c0da78fde9860d",
+      "summary": [
+        "====================== 1 failed, 1 deselected in 53.96s ======================="
+      ],
+      "source_sha256": "086f0e850da2dd744d99a81f48647c3cb82dcc3ba1a0556ca11bcc77c3c5ae9b",
+      "after_source_sha256": "086f0e850da2dd744d99a81f48647c3cb82dcc3ba1a0556ca11bcc77c3c5ae9b",
+      "changed_files_to_final": [
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "real provider and real browser HTTP"
+    },
+    {
+      "label": "model-browser-r1",
+      "time": "2026-11-08T03:08:33.700475+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/d5_model_browser.py",
+        "-v",
+        "-s",
+        "--tb=short"
+      ],
+      "exit_code": 1,
+      "seconds": 174.39100000000326,
+      "log": "tmp/d5-20261108/model-browser-r1.log",
+      "log_sha256": "12677b40d8aaae8c65eb4b8059f53de3c64bb2e716a1ded9b321db0a5ae3f7c2",
+      "metadata": "tmp/d5-20261108/model-browser-r1.json",
+      "metadata_sha256": "0632d2a0fb4a3ce4671f4ac08d9d3eeefbf7bf85ff7eecf253c31f8140111c0b",
+      "summary": [
+        "=================== 1 failed, 1 passed in 155.34s (0:02:35) ==================="
+      ],
+      "source_sha256": "7c0dafdd6cf3e487824db68b1e01dbe18d51eacab279fb62b6900b98b2ffc749",
+      "after_source_sha256": "7c0dafdd6cf3e487824db68b1e01dbe18d51eacab279fb62b6900b98b2ffc749",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "real provider and real browser HTTP"
+    },
+    {
+      "label": "model-link-fix",
+      "time": "2026-11-08T02:51:47.281968+00:00",
+      "command": [
+        "npm.cmd",
+        "--prefix",
+        "apps/web",
+        "test",
+        "--",
+        "--run",
+        "tests/d5-onboarding.test.ts"
+      ],
+      "exit_code": 0,
+      "seconds": 5.030999999959022,
+      "log": "tmp/d5-20261108/model-link-fix.log",
+      "log_sha256": "d73a643c52265c4668b3596386bc529ef5ec80fdf115a01f8f95416348ede235",
+      "metadata": "tmp/d5-20261108/model-link-fix.json",
+      "metadata_sha256": "5880bc921a500278a6bcb885c51c89ad794b99b7f8fea434c5086a246d283e56",
+      "summary": [
+        " Test Files  1 passed (1)",
+        "      Tests  13 passed (13)"
+      ],
+      "source_sha256": "7b57f5bfbce0a05e57e57b227a4ba5fdff11fb3e3d7bc71a2fe220c0283a6318",
+      "after_source_sha256": "7b57f5bfbce0a05e57e57b227a4ba5fdff11fb3e3d7bc71a2fe220c0283a6318",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/onboarding_options.py",
+        "core/assistant/runs.py",
+        "scripts/d5_browser_acceptance.mjs",
+        "scripts/d5_model_smoke.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_api_process.py",
+        "tests/d5_model_browser.py",
+        "tests/d5_model_smoke.py",
+        "tests/test_d5_budget.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "model-link-reproduction",
+      "time": "2026-11-08T02:51:10.775388+00:00",
+      "command": [
+        "npm.cmd",
+        "--prefix",
+        "apps/web",
+        "test",
+        "--",
+        "--run",
+        "tests/d5-onboarding.test.ts"
+      ],
+      "exit_code": 1,
+      "seconds": 13.71899999998277,
+      "log": "tmp/d5-20261108/model-link-reproduction.log",
+      "log_sha256": "eb4f3bc68d646a051e0068c703a34c71f81274a41b91c8d9e25b92e10e5ba7ab",
+      "metadata": "tmp/d5-20261108/model-link-reproduction.json",
+      "metadata_sha256": "a25bf42f74f80c8bb56db4be75a0e3ad266c9c0233601149019e9355b7658a64",
+      "summary": [
+        " ❯ tests/d5-onboarding.test.ts (13 tests | 1 failed) 129ms",
+        " Test Files  1 failed (1)",
+        "      Tests  1 failed | 12 passed (13)"
+      ],
+      "source_sha256": "5aa4312d025d437348024966c7105380f676d6534f9d8b919551314cfbc1f5ea",
+      "after_source_sha256": "5aa4312d025d437348024966c7105380f676d6534f9d8b919551314cfbc1f5ea",
+      "changed_files_to_final": [
+        "apps/web/src/AssistantConversation.vue",
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/onboarding_options.py",
+        "core/assistant/runs.py",
+        "scripts/d5_browser_acceptance.mjs",
+        "scripts/d5_model_smoke.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_api_process.py",
+        "tests/d5_model_browser.py",
+        "tests/d5_model_smoke.py",
+        "tests/test_d5_budget.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "opa-fmt",
+      "time": "2026-11-08T03:31:42.359049+00:00",
+      "command": [
+        "docker",
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "--mount",
+        "type=bind,source=D:\\AI item\\caseflow\\policies,target=/policies,readonly",
+        "--mount",
+        "type=bind,source=D:\\AI item\\caseflow\\tests\\policies,target=/tests,readonly",
+        "openpolicyagent/opa:1.4.2",
+        "fmt",
+        "--diff",
+        "--fail",
+        "/policies",
+        "/tests"
+      ],
+      "exit_code": 1,
+      "seconds": 1.3119999999762513,
+      "log": "tmp/d5-20261108/opa-fmt.log",
+      "log_sha256": "f89815d4595407c5445b5cd4bec5a3d3279f8c9d3f4c7f63b9455a24fbbeeeed",
+      "metadata": "tmp/d5-20261108/opa-fmt.json",
+      "metadata_sha256": "100c733d5428c676bbf6d3a997104f02d1ba3575095a95b50f866bfc279d83d0",
+      "summary": [],
+      "source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "after_source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "changed_files_to_final": [
+        "tests/d5_model_browser.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "opa-local-fmt",
+      "time": "2026-11-08T03:32:18.738113+00:00",
+      "command": [
+        "C:\\Users\\PC\\AppData\\Local\\Programs\\opa\\opa.exe",
+        "fmt",
+        "--diff",
+        "--fail",
+        "policies",
+        "tests/policies"
+      ],
+      "exit_code": 2,
+      "seconds": 1.172000000020489,
+      "log": "tmp/d5-20261108/opa-local-fmt.log",
+      "log_sha256": "3726be77befbf9fffd7a4c42f16c3952a5c38a6df2700376d19b1e0c316b148e",
+      "metadata": "tmp/d5-20261108/opa-local-fmt.json",
+      "metadata_sha256": "f82a9e5d891272c76315676dcce1a2f2925301714b8425cd19860b0c228b9a7c",
+      "summary": [],
+      "source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "after_source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "changed_files_to_final": [
+        "tests/d5_model_browser.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "opa-local-test",
+      "time": "2026-11-08T03:32:18.726829+00:00",
+      "command": [
+        "C:\\Users\\PC\\AppData\\Local\\Programs\\opa\\opa.exe",
+        "test",
+        "policies",
+        "tests/policies",
+        "-v"
+      ],
+      "exit_code": 0,
+      "seconds": 1.5,
+      "log": "tmp/d5-20261108/opa-local-test.log",
+      "log_sha256": "bac8e7d7332852d76c2d98ce597e8e8de0ad19626199a5badbea6f6ec826238f",
+      "metadata": "tmp/d5-20261108/opa-local-test.json",
+      "metadata_sha256": "cdcc81ce534fab15fa9137b8ebfc9912dbbb2dab1c2de83ad794cf859c00cda2",
+      "summary": [],
+      "source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "after_source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "changed_files_to_final": [
+        "tests/d5_model_browser.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "opa-local-version",
+      "time": "2026-11-08T03:32:18.682915+00:00",
+      "command": [
+        "C:\\Users\\PC\\AppData\\Local\\Programs\\opa\\opa.exe",
+        "version"
+      ],
+      "exit_code": 0,
+      "seconds": 1.1089999999967404,
+      "log": "tmp/d5-20261108/opa-local-version.log",
+      "log_sha256": "0e15558921ab30c59b7ec59dfd1fc668cfdc3d24d53cafd24d5265f08ba0589f",
+      "metadata": "tmp/d5-20261108/opa-local-version.json",
+      "metadata_sha256": "e9e9cce83456ecf1e11a694225c59ce9019cad524df91410c52aa0448b7c0f42",
+      "summary": [],
+      "source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "after_source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "changed_files_to_final": [
+        "tests/d5_model_browser.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "opa-test",
+      "time": "2026-11-08T03:31:42.335197+00:00",
+      "command": [
+        "docker",
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "--mount",
+        "type=bind,source=D:\\AI item\\caseflow\\policies,target=/policies,readonly",
+        "--mount",
+        "type=bind,source=D:\\AI item\\caseflow\\tests\\policies,target=/tests,readonly",
+        "openpolicyagent/opa:1.4.2",
+        "test",
+        "/policies",
+        "/tests",
+        "-v"
+      ],
+      "exit_code": 1,
+      "seconds": 1.297000000020489,
+      "log": "tmp/d5-20261108/opa-test.log",
+      "log_sha256": "f89815d4595407c5445b5cd4bec5a3d3279f8c9d3f4c7f63b9455a24fbbeeeed",
+      "metadata": "tmp/d5-20261108/opa-test.json",
+      "metadata_sha256": "20379b07541c71b5995dc612efb7258020ffe3b71945f90acc83f41e23159b81",
+      "summary": [],
+      "source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "after_source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "changed_files_to_final": [
+        "tests/d5_model_browser.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "p5-p6-d3-full",
+      "time": "2026-11-08T03:07:18.886620+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "tests/test_p5_onboarding_integration.py",
+        "tests/test_p5_onboarding_rollback_integration.py",
+        "tests/test_p5_hr_concurrency_integration.py",
+        "tests/test_p6_expiry_integration.py",
+        "tests/test_p6_expiry_races_integration.py",
+        "tests/test_p6_personnel_integration.py",
+        "tests/test_p6_role_confirmation_integration.py",
+        "tests/test_p6_role_change_integration.py",
+        "tests/test_p6_dual_scope_integration.py",
+        "tests/test_p6_personnel_entry_authorization_integration.py",
+        "tests/test_d3_assistant_integration.py",
+        "-v",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "seconds": 2320.1560000000172,
+      "log": "tmp/d5-20261108/p5-p6-d3-full.log",
+      "log_sha256": "d8566a00d43495bfdfc52425deb65952951de41ffcd1b46fa919d8fa0ad93cf3",
+      "metadata": "tmp/d5-20261108/p5-p6-d3-full.json",
+      "metadata_sha256": "61ea9e2deb9348f04f8ba4ae37bf26982c70d0846261ed59b4e85259426368da",
+      "summary": [
+        "======================= 95 passed in 2303.54s (0:38:23) ======================="
+      ],
+      "source_sha256": "7c0dafdd6cf3e487824db68b1e01dbe18d51eacab279fb62b6900b98b2ffc749",
+      "after_source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "paid-probe",
+      "time": "2026-11-08T03:02:46.578068+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "scripts.verify_integration",
+        "-p",
+        "tests.conftest",
+        "docs/review_probes/test_p8_paid_continuation_20261103.py",
+        "-v",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "seconds": 48.46799999999348,
+      "log": "tmp/d5-20261108/paid-probe.log",
+      "log_sha256": "afe5bd622c4e6635dfe91c6b42933554ad8f61a4cd3bda2d3d90670e1d04d023",
+      "metadata": "tmp/d5-20261108/paid-probe.json",
+      "metadata_sha256": "fa89885e196be6fa289526493bd958d2f9f5b53e1eb1977c5050cdb6543ba01f",
+      "summary": [
+        "============================= 2 passed in 33.92s =============================="
+      ],
+      "source_sha256": "5118bb336dda934a7be454a8f690b81930276a0cf83d20e386b20c606c9f5138",
+      "after_source_sha256": "5118bb336dda934a7be454a8f690b81930276a0cf83d20e386b20c606c9f5138",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "python-unit-final",
+      "time": "2026-11-08T03:25:33.089018+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "-m",
+        "not integration",
+        "-q",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "seconds": 250.68800000002375,
+      "log": "tmp/d5-20261108/python-unit-final.log",
+      "log_sha256": "a7553ab42a3b09f032452082f1d842a3f87732296bcd80421c7fa1c99649849c",
+      "metadata": "tmp/d5-20261108/python-unit-final.json",
+      "metadata_sha256": "382e0469dd410323c82fc9dd88f5247d21e3e868f5cb2a5ae39477fc05522697",
+      "summary": [
+        "683 passed, 690 deselected in 242.05s (0:04:02)"
+      ],
+      "source_sha256": "65c67fe9131bc972af1256542c79cf0f7a8542ce5d516e00d11b183d37f72d60",
+      "after_source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "changed_files_to_final": [
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "python-unit",
+      "time": "2026-11-08T02:59:16.683745+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "-m",
+        "not integration",
+        "-q",
+        "--tb=short"
+      ],
+      "exit_code": 0,
+      "seconds": 165.84399999998277,
+      "log": "tmp/d5-20261108/python-unit.log",
+      "log_sha256": "84a7ba97bee694ec7b050984a8635b46609164092481c0a1318c37f5ae6bf656",
+      "metadata": "tmp/d5-20261108/python-unit.json",
+      "metadata_sha256": "97c0a1d3df7c1c3b39c35305f7751bdfd6b1666146ec34c9b1f4934c198faf90",
+      "summary": [
+        "681 passed, 688 deselected in 161.10s (0:02:41)"
+      ],
+      "source_sha256": "27d1e76800c5678cea830340f1e1348b559900d791a0c60a2c0e3739d5c01759",
+      "after_source_sha256": "27d1e76800c5678cea830340f1e1348b559900d791a0c60a2c0e3739d5c01759",
+      "changed_files_to_final": [
+        "apps/web/src/OnboardingAssistant.vue",
+        "apps/web/tests/d5-onboarding.test.ts",
+        "core/assistant/onboarding_options.py",
+        "core/assistant/runs.py",
+        "tests/d5_browser_acceptance.py",
+        "tests/d5_model_browser.py",
+        "tests/test_d5_goal.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "snapshot-test-format",
+      "time": "2026-11-08T03:31:42.329567+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "ruff",
+        "format",
+        "--check",
+        "tests/d5_browser_acceptance.py"
+      ],
+      "exit_code": 0,
+      "seconds": 1.3439999999827705,
+      "log": "tmp/d5-20261108/snapshot-test-format.log",
+      "log_sha256": "fd2299c9f1c6dc869070883e281051bfe93aacf66c1a3b0069f45b4aa410ca50",
+      "metadata": "tmp/d5-20261108/snapshot-test-format.json",
+      "metadata_sha256": "e9d470da3b3fe4cbd513ae46edf09eed5c98fd1b6c31387e76a808c5490db2aa",
+      "summary": [],
+      "source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "after_source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "changed_files_to_final": [
+        "tests/d5_model_browser.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "snapshot-test-lint",
+      "time": "2026-11-08T03:29:02.888962+00:00",
+      "command": [
+        "D:\\AI item\\caseflow\\.venv\\Scripts\\python.exe",
+        "-m",
+        "ruff",
+        "check",
+        "tests/d5_browser_acceptance.py"
+      ],
+      "exit_code": 0,
+      "seconds": 0.9849999999860302,
+      "log": "tmp/d5-20261108/snapshot-test-lint.log",
+      "log_sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+      "metadata": "tmp/d5-20261108/snapshot-test-lint.json",
+      "metadata_sha256": "42bada751a2533d846f0c4daeb373cec72e5f4143f023b8df9b5b0fd3eed5b7e",
+      "summary": [
+        "All checks passed!"
+      ],
+      "source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "after_source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "changed_files_to_final": [
+        "tests/d5_model_browser.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    },
+    {
+      "label": "workspace-diff-check",
+      "time": "2026-11-08T03:31:18.853175+00:00",
+      "command": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "exit_code": 2,
+      "seconds": 1.6089999999967404,
+      "log": "tmp/d5-20261108/workspace-diff-check.log",
+      "log_sha256": "743a80afc3d0fa859462b234f48d7a970da11d54e96f6dd962f0fad61d98bb2e",
+      "metadata": "tmp/d5-20261108/workspace-diff-check.json",
+      "metadata_sha256": "daa7e9a80a886980c264ef4be9c9033f793fb2a5f730136a1a37fca8c2983b76",
+      "summary": [
+        "+**108 passed，无跳过**。包括检索、预演、审批、执行、补偿、记忆、组织、并发和旧计划兼容，"
+      ],
+      "source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "after_source_sha256": "1c0102a6ab86bbe8c793094bc2baa1923868799c483ba23241dbced261ca1655",
+      "changed_files_to_final": [
+        "tests/d5_model_browser.py",
+        "tests/test_d5_onboarding_integration.py"
+      ],
+      "configuration_same_as_final": true,
+      "model_boundary": "no paid model; deterministic/declared doubles"
+    }
+  ],
+  "budget": {
+    "ledger": "tmp/d5-20261106-153455/model-call-budget.json",
+    "calls": 23,
+    "reserved_usd": "0.10801980",
+    "cap_usd": "0.12",
+    "remaining_usd": "0.01198020",
+    "known_usage_estimate_usd": "0.02399490",
+    "stop_proof": "tmp/d5-20261108/budget-stop-proof.json"
+  },
+  "deterministic": {
+    "d5_core": "tmp/d5-20261108/d5-core-closeout.log: 15 passed",
+    "structured_browser": "tmp/d5-20261108/d5-browser-closeout.log: 5 passed",
+    "p8_probe": "tmp/d5-20261108/paid-probe.log: 2 passed",
+    "python_unit": "tmp/d5-20261108/python-unit-final.log: 683 passed",
+    "frontend": "tmp/d5-20261108/frontend-final.log: 156 passed",
+    "d2_d3_d4_p7_p8": "tmp/d5-20261108/d2-d3-d4-p7-p8-full.log: 106 passed",
+    "p5_p6_d3": "tmp/d5-20261108/p5-p6-d3-full.log: 95 passed",
+    "opa": "tmp/d5-20261108/opa-local-test.log: PASS 73/73"
+  },
+  "real_model": {
+    "api_r2": "tmp/d5-20261108/model-api-r2",
+    "browser_normal_pass": "tmp/p5-browser/p7-63cd5e5ca9/verification.json",
+    "browser_high_purchase_failures": [
+      "tmp/p5-browser/p7-536c1f2212/d5-00-model_suggest/network-and-result.json",
+      "tmp/p5-browser/p7-5328d4861a/d5-00-model_suggest/network-and-result.json"
+    ],
+    "final_retest": "not_run_after_last_guidance_fix: insufficient cumulative reservation"
+  },
+  "next_stage": {
+    "name": "D6 离职、转岗与临时授权助手",
+    "allowed": false,
+    "reason": "D5 real-model final retest is incomplete"
+  },
+  "command_index": "tmp/d5-20261108/command-index.json",
+  "requirement_matrix": [
+    {
+      "requirement": "可信 HR、岗位、资源、同名/映射/范围隔离",
+      "implementation": [
+        "core/assistant/queries.py",
+        "core/assistant/onboarding_options.py",
+        "core/graph/onboarding_p5.py"
+      ],
+      "tests": [
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_p5_hr_concurrency_integration.py",
+        "tests/d5_model_smoke.py"
+      ],
+      "evidence": [
+        "tmp/d5-20261108/d5-core-closeout.log",
+        "tmp/d5-20261108/p5-p6-d3-full.log"
+      ],
+      "result": "通过"
+    },
+    {
+      "requirement": "对话日期/期限/岗位资源/采购修改，上海时区及旧确认失效",
+      "implementation": [
+        "core/assistant/onboarding_options.py",
+        "apps/web/src/OnboardingAssistant.vue",
+        "core/assistant/service.py"
+      ],
+      "tests": [
+        "tests/test_d5_goal.py",
+        "tests/test_d5_recovery_integration.py",
+        "tests/test_d2_assistant_integration.py",
+        "tests/d5_browser_acceptance.py"
+      ],
+      "evidence": [
+        "tmp/d5-20261108/d5-post-fix-unit.log",
+        "tmp/d5-20261108/d5-core-closeout.log"
+      ],
+      "result": "通过"
+    },
+    {
+      "requirement": "普通/高危/未来/附带高额采购，确认、独立审批、worker与账务",
+      "implementation": [
+        "core/assistant/adapters.py",
+        "core/graph/onboarding_p5.py",
+        "core/procurement/intake.py"
+      ],
+      "tests": [
+        "tests/d5_browser_acceptance.py",
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_p6_expiry_integration.py"
+      ],
+      "evidence": [
+        "tmp/d5-20261108/d5-browser-closeout.log"
+      ],
+      "result": "通过"
+    },
+    {
+      "requirement": "同部门单人会话批次，原整单审批、防拆单、审计回滚、部分进度及逐人席位",
+      "implementation": [
+        "core/assistant/onboarding_batches.py",
+        "core/procurement/delivery.py"
+      ],
+      "tests": [
+        "tests/test_d5_onboarding_integration.py",
+        "tests/test_d5_recovery_integration.py",
+        "tests/d5_browser_acceptance.py"
+      ],
+      "evidence": [
+        "tmp/d5-20261108/d5-core-closeout.log",
+        "tmp/p5-browser/p7-82c853de9b/verification.json"
+      ],
+      "result": "通过"
+    },
+    {
+      "requirement": "已付/建号补正、未知结果原键查证、保留资源收据余额流水",
+      "implementation": [
+        "core/graph/onboarding_continuation.py",
+        "core/tools/preview_auth.py"
+      ],
+      "tests": [
+        "tests/test_d5_recovery_integration.py",
+        "tests/test_p8_paid_continuation_integration.py",
+        "docs/review_probes/test_p8_paid_continuation_20261103.py"
+      ],
+      "evidence": [
+        "tmp/d5-20261108/paid-probe.log",
+        "tmp/d5-20261108/d2-d3-d4-p7-p8-full.log"
+      ],
+      "result": "通过"
+    },
+    {
+      "requirement": "真实模型 API 有 HR / 无 HR，两分支 schema、来源引用和零业务写入",
+      "implementation": [
+        "core/assistant/runs.py",
+        "core/assistant/reasoning.py"
+      ],
+      "tests": [
+        "tests/d5_model_smoke.py"
+      ],
+      "evidence": [
+        "tmp/d5-20261108/model-api-r2"
+      ],
+      "result": "通过（r2；非最终代码）"
+    },
+    {
+      "requirement": "真实模型浏览器普通及高额采购，模型到方案真实关联",
+      "implementation": [
+        "apps/web/src/AssistantConversation.vue",
+        "apps/web/src/OnboardingAssistant.vue"
+      ],
+      "tests": [
+        "apps/web/tests/d5-onboarding.test.ts",
+        "tests/d5_model_browser.py"
+      ],
+      "evidence": [
+        "tmp/p5-browser/p7-536c1f2212/d5-00-model_suggest/network-and-result.json",
+        "tmp/p5-browser/p7-5328d4861a/d5-00-model_suggest/network-and-result.json"
+      ],
+      "result": "未通过"
+    },
+    {
+      "requirement": "统一历史预算、调用前预留、原子并发、重启续算与失败保留",
+      "implementation": [
+        "scripts/d5_budget.py",
+        "scripts/model_smoke_budget.py"
+      ],
+      "tests": [
+        "tests/test_d5_budget.py",
+        "tests/test_d4_budget.py",
+        "tests/test_d3_smoke_budget.py"
+      ],
+      "evidence": [
+        "tmp/d5-20261108/budget-unit.log",
+        "tmp/d5-20261108/budget-stop-proof.json"
+      ],
+      "result": "通过"
+    },
+    {
+      "requirement": "不同创建键同时竞争同一批次，冲突方无重复子会话或业务写入",
+      "implementation": [
+        "core/assistant/onboarding_batches.py"
+      ],
+      "tests": [
+        "tests/test_d5_onboarding_integration.py::test_batch_different_creation_keys_conflict_concurrently"
+      ],
+      "evidence": [
+        "tmp/d5-20261108/d5-core-closeout.log"
+      ],
+      "result": "通过"
+    }
+  ],
+  "model_cases": [
+    {
+      "case_id": "api-hr-False",
+      "batch": "model-api-r1",
+      "time": "2026-11-08T02:59:22.746190+00:00",
+      "evidence": "tmp/d5-20261108/model-api-r1/api-hr-False.json",
+      "sha256": "425c88a19b6033cc6fb7c7710c6d134c097738bd81544d5acee4e1e0dc192862",
+      "source_sha256": "27d1e76800c5678cea830340f1e1348b559900d791a0c60a2c0e3739d5c01759",
+      "configuration_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "mode": "model",
+      "status": "completed",
+      "reason": null,
+      "finish_reason": [
+        "stop",
+        "stop"
+      ],
+      "schema_results": [
+        "validated",
+        "validated"
+      ],
+      "responses": [
+        {
+          "call": 1,
+          "finish_reason": "stop",
+          "content_type": "text",
+          "content_chars": 69,
+          "content_utf8_bytes": 73,
+          "response_bytes": 551,
+          "protocol": "validated",
+          "queries": [
+            {
+              "tool": "people",
+              "ref": null
+            }
+          ],
+          "candidate_action": null,
+          "evidence": []
+        },
+        {
+          "call": 2,
+          "finish_reason": "stop",
+          "content_type": "text",
+          "content_chars": 74,
+          "content_utf8_bytes": 74,
+          "response_bytes": 548,
+          "protocol": "validated",
+          "queries": [],
+          "candidate_action": null,
+          "evidence": []
+        }
+      ],
+      "candidate": null,
+      "observations": [
+        {
+          "tool": "people",
+          "refs": []
+        }
+      ],
+      "usage": {
+        "model_calls": 2,
+        "tool_calls": 1,
+        "input_tokens": 5459,
+        "output_tokens": 45,
+        "known": true,
+        "reserved_usd": "0.00902730",
+        "reported_estimate_usd": "0.00169170"
+      },
+      "turn_key": "60437276-a093-4d5a-81c0-29b575794d6e",
+      "source_version": 1,
+      "model_to_form": null,
+      "business_result": null,
+      "candidate_proposal_link": null,
+      "attempts": [
+        6,
+        7
+      ],
+      "remaining_after_case_usd": "0.09307170",
+      "final_code_complete_retest": false
+    },
+    {
+      "case_id": "api-hr-True",
+      "batch": "model-api-r1",
+      "time": "2026-11-08T02:59:29.384625+00:00",
+      "evidence": "tmp/d5-20261108/model-api-r1/api-hr-True.json",
+      "sha256": "bc58fb67eff2d836e79b9e3a36119bb51d73f03cda9f35731441c68aa36fd6b2",
+      "source_sha256": "27d1e76800c5678cea830340f1e1348b559900d791a0c60a2c0e3739d5c01759",
+      "configuration_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "mode": "model",
+      "status": "completed",
+      "reason": null,
+      "finish_reason": [
+        "stop",
+        "stop"
+      ],
+      "schema_results": [
+        "validated",
+        "validated"
+      ],
+      "responses": [
+        {
+          "call": 1,
+          "finish_reason": "stop",
+          "content_type": "text",
+          "content_chars": 66,
+          "content_utf8_bytes": 66,
+          "response_bytes": 544,
+          "protocol": "validated",
+          "queries": [
+            {
+              "tool": "people",
+              "ref": null
+            }
+          ],
+          "candidate_action": null,
+          "evidence": []
+        },
+        {
+          "call": 2,
+          "finish_reason": "stop",
+          "content_type": "text",
+          "content_chars": 71,
+          "content_utf8_bytes": 71,
+          "response_bytes": 545,
+          "protocol": "validated",
+          "queries": [],
+          "candidate_action": null,
+          "evidence": []
+        }
+      ],
+      "candidate": null,
+      "observations": [
+        {
+          "tool": "people",
+          "refs": []
+        }
+      ],
+      "usage": {
+        "model_calls": 2,
+        "tool_calls": 1,
+        "input_tokens": 5457,
+        "output_tokens": 43,
+        "known": true,
+        "reserved_usd": "0.00902520",
+        "reported_estimate_usd": "0.00168870"
+      },
+      "turn_key": "79eb7518-1d5a-40ad-a8b2-52bac339439f",
+      "source_version": 1,
+      "model_to_form": null,
+      "business_result": null,
+      "candidate_proposal_link": null,
+      "attempts": [
+        8,
+        9
+      ],
+      "remaining_after_case_usd": "0.08404650",
+      "final_code_complete_retest": false
+    },
+    {
+      "case_id": "api-hr-False",
+      "batch": "model-api-r2",
+      "time": "2026-11-08T03:04:57.391752+00:00",
+      "evidence": "tmp/d5-20261108/model-api-r2/api-hr-False.json",
+      "sha256": "ac4a1eeecf298388b577e447de2a73d63b90d957da59272dafa336605b539583",
+      "source_sha256": "7c0dafdd6cf3e487824db68b1e01dbe18d51eacab279fb62b6900b98b2ffc749",
+      "configuration_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "mode": "model",
+      "status": "completed",
+      "reason": null,
+      "finish_reason": [
+        "stop",
+        "stop"
+      ],
+      "schema_results": [
+        "validated",
+        "validated"
+      ],
+      "responses": [
+        {
+          "call": 1,
+          "finish_reason": "stop",
+          "content_type": "text",
+          "content_chars": 64,
+          "content_utf8_bytes": 64,
+          "response_bytes": 542,
+          "protocol": "validated",
+          "queries": [
+            {
+              "tool": "people",
+              "ref": null
+            }
+          ],
+          "candidate_action": null,
+          "evidence": []
+        },
+        {
+          "call": 2,
+          "finish_reason": "stop",
+          "content_type": "text",
+          "content_chars": 56,
+          "content_utf8_bytes": 56,
+          "response_bytes": 528,
+          "protocol": "validated",
+          "queries": [],
+          "candidate_action": null,
+          "evidence": []
+        }
+      ],
+      "candidate": null,
+      "observations": [
+        {
+          "tool": "people",
+          "refs": []
+        }
+      ],
+      "usage": {
+        "model_calls": 2,
+        "tool_calls": 1,
+        "input_tokens": 5856,
+        "output_tokens": 35,
+        "known": true,
+        "reserved_usd": "0.00960900",
+        "reported_estimate_usd": "0.00179880"
+      },
+      "turn_key": "ae75cc91-fb2e-4fcf-913a-3e6de340e50c",
+      "source_version": 1,
+      "model_to_form": null,
+      "business_result": null,
+      "candidate_proposal_link": null,
+      "attempts": [
+        10,
+        11
+      ],
+      "remaining_after_case_usd": "0.07443750",
+      "final_code_complete_retest": false
+    },
+    {
+      "case_id": "api-hr-True",
+      "batch": "model-api-r2",
+      "time": "2026-11-08T03:05:04.491925+00:00",
+      "evidence": "tmp/d5-20261108/model-api-r2/api-hr-True.json",
+      "sha256": "aada851a6e58d3361dd826c9c50ce9620d03462bc772ed2848eb8cb7dfbec86f",
+      "source_sha256": "7c0dafdd6cf3e487824db68b1e01dbe18d51eacab279fb62b6900b98b2ffc749",
+      "configuration_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "mode": "model",
+      "status": "completed",
+      "reason": null,
+      "finish_reason": [
+        "stop",
+        "stop",
+        "stop"
+      ],
+      "schema_results": [
+        "validated",
+        "validated",
+        "validated"
+      ],
+      "responses": [
+        {
+          "call": 1,
+          "finish_reason": "stop",
+          "content_type": "text",
+          "content_chars": 70,
+          "content_utf8_bytes": 70,
+          "response_bytes": 548,
+          "protocol": "validated",
+          "queries": [
+            {
+              "tool": "people",
+              "ref": null
+            }
+          ],
+          "candidate_action": null,
+          "evidence": []
+        },
+        {
+          "call": 2,
+          "finish_reason": "stop",
+          "content_type": "text",
+          "content_chars": 69,
+          "content_utf8_bytes": 69,
+          "response_bytes": 547,
+          "protocol": "validated",
+          "queries": [
+            {
+              "tool": "templates",
+              "ref": "e1.0"
+            }
+          ],
+          "candidate_action": null,
+          "evidence": []
+        },
+        {
+          "call": 3,
+          "finish_reason": "stop",
+          "content_type": "text",
+          "content_chars": 402,
+          "content_utf8_bytes": 402,
+          "response_bytes": 937,
+          "protocol": "validated",
+          "queries": [],
+          "candidate_action": "prepare_onboarding",
+          "evidence": [
+            "e1.0",
+            "e2.0"
+          ]
+        }
+      ],
+      "candidate": {
+        "action": "prepare_onboarding",
+        "summary": "已查到当前可见的人员与岗位依据，可核对入职办理字段。",
+        "evidence": [
+          "e1.0",
+          "e2.0"
+        ],
+        "executable": false,
+        "requires_explicit_proposal_confirmation": true
+      },
+      "observations": [
+        {
+          "tool": "people",
+          "refs": [
+            "e1.0"
+          ]
+        },
+        {
+          "tool": "templates",
+          "refs": [
+            "e2.0"
+          ]
+        }
+      ],
+      "usage": {
+        "model_calls": 3,
+        "tool_calls": 2,
+        "input_tokens": 9350,
+        "output_tokens": 167,
+        "known": true,
+        "reserved_usd": "0.01489350",
+        "reported_estimate_usd": "0.00300540"
+      },
+      "turn_key": "223d64c6-50f7-4069-b7d7-4444f33e38a5",
+      "source_version": 1,
+      "model_to_form": null,
+      "business_result": null,
+      "candidate_proposal_link": null,
+      "attempts": [
+        12,
+        13,
+        14
+      ],
+      "remaining_after_case_usd": "0.05954400",
+      "final_code_complete_retest": false
+    },
+    {
+      "case_id": "normal",
+      "batch": "model-browser-r1",
+      "time": "2026-11-08T03:09:16.361559+00:00",
+      "evidence": "tmp/p5-browser/p7-63cd5e5ca9/verification.json",
+      "sha256": "7694df08d88b883e97b3bab7385504f2f006e0f6a6430acd871f74210ad87832",
+      "source_sha256": "7c0dafdd6cf3e487824db68b1e01dbe18d51eacab279fb62b6900b98b2ffc749",
+      "configuration_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "mode": "model",
+      "status": "completed",
+      "reason": null,
+      "finish_reason": [
+        "stop",
+        "stop",
+        "stop"
+      ],
+      "schema_results": [
+        "validated",
+        "validated",
+        "validated"
+      ],
+      "responses": [
+        {
+          "call": 1,
+          "finish_reason": "stop",
+          "content_type": "text",
+          "content_chars": 64,
+          "content_utf8_bytes": 64,
+          "response_bytes": 542,
+          "protocol": "validated",
+          "queries": [
+            {
+              "tool": "people",
+              "ref": null
+            }
+          ],
+          "candidate_action": null,
+          "evidence": []
+        },
+        {
+          "call": 2,
+          "finish_reason": "stop",
+          "content_type": "text",
+          "content_chars": 69,
+          "content_utf8_bytes": 69,
+          "response_bytes": 547,
+          "protocol": "validated",
+          "queries": [
+            {
+              "tool": "templates",
+              "ref": "e1.0"
+            }
+          ],
+          "candidate_action": null,
+          "evidence": []
+        },
+        {
+          "call": 3,
+          "finish_reason": "stop",
+          "content_type": "text",
+          "content_chars": 389,
+          "content_utf8_bytes": 389,
+          "response_bytes": 922,
+          "protocol": "validated",
+          "queries": [],
+          "candidate_action": "prepare_onboarding",
+          "evidence": [
+            "e1.0",
+            "e2.0"
+          ]
+        }
+      ],
+      "candidate": {
+        "action": "prepare_onboarding",
+        "summary": "已查到当前可见的人员与岗位依据，可核对入职办理字段。",
+        "evidence": [
+          "e1.0",
+          "e2.0"
+        ],
+        "executable": false,
+        "requires_explicit_proposal_confirmation": true
+      },
+      "observations": [
+        {
+          "tool": "people",
+          "refs": [
+            "e1.0"
+          ]
+        },
+        {
+          "tool": "templates",
+          "refs": [
+            "e2.0"
+          ]
+        }
+      ],
+      "usage": {
+        "model_calls": 3,
+        "tool_calls": 2,
+        "input_tokens": 9365,
+        "output_tokens": 157,
+        "known": true,
+        "reserved_usd": "0.01490430",
+        "reported_estimate_usd": "0.00299790"
+      },
+      "turn_key": "9742d315-51da-4737-a5ec-23919fff9dd1",
+      "source_version": 1,
+      "model_to_form": {
+        "person_ids": [
+          "emp"
+        ],
+        "item_ids": [],
+        "turn_key": "9742d315-51da-4737-a5ec-23919fff9dd1",
+        "fields_overwritten_by_test": []
+      },
+      "business_result": "passed",
+      "candidate_proposal_link": {
+        "turn_key": "9742d315-51da-4737-a5ec-23919fff9dd1",
+        "source_version": 1,
+        "action": "prepare_onboarding",
+        "evidence": [
+          "e1.0",
+          "e2.0"
+        ],
+        "person_ids": [
+          "emp"
+        ],
+        "item_ids": []
+      },
+      "attempts": [
+        15,
+        16,
+        17
+      ],
+      "remaining_after_case_usd": "0.04463970",
+      "final_code_complete_retest": false
+    },
+    {
+      "case_id": "high_purchase",
+      "batch": "model-browser-r1",
+      "time": "2026-11-08T03:11:12.564737+00:00",
+      "evidence": "tmp/p5-browser/p7-536c1f2212/d5-00-model_suggest/network-and-result.json",
+      "sha256": "5008106fe0748d1e67583319953312dcf4dd558bb7da5db4bb5c87933109d4d5",
+      "source_sha256": "7c0dafdd6cf3e487824db68b1e01dbe18d51eacab279fb62b6900b98b2ffc749",
+      "configuration_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "mode": "model",
+      "status": "waiting",
+      "reason": "assistant_fact_source_missing",
+      "finish_reason": [
+        "stop",
+        "stop",
+        "stop"
+      ],
+      "schema_results": [
+        "validated",
+        "validated",
+        "validated"
+      ],
+      "responses": [
+        {
+          "call": 1,
+          "finish_reason": "stop",
+          "content_type": "text",
+          "content_chars": 105,
+          "content_utf8_bytes": 105,
+          "response_bytes": 591,
+          "protocol": "validated",
+          "queries": [
+            {
+              "tool": "people",
+              "ref": null
+            },
+            {
+              "tool": "catalog",
+              "ref": null
+            }
+          ],
+          "candidate_action": null,
+          "evidence": []
+        },
+        {
+          "call": 2,
+          "finish_reason": "stop",
+          "content_type": "text",
+          "content_chars": 69,
+          "content_utf8_bytes": 69,
+          "response_bytes": 548,
+          "protocol": "validated",
+          "queries": [
+            {
+              "tool": "templates",
+              "ref": "e1.0"
+            }
+          ],
+          "candidate_action": null,
+          "evidence": []
+        },
+        {
+          "call": 3,
+          "finish_reason": "stop",
+          "content_type": "text",
+          "content_chars": 799,
+          "content_utf8_bytes": 799,
+          "response_bytes": 1414,
+          "protocol": "validated",
+          "queries": [],
+          "candidate_action": "prepare_onboarding",
+          "evidence": [
+            "e1.0",
+            "e3.0",
+            "e2.4",
+            "e2.0"
+          ]
+        }
+      ],
+      "candidate": null,
+      "observations": [
+        {
+          "tool": "people",
+          "refs": [
+            "e1.0"
+          ]
+        },
+        {
+          "tool": "catalog",
+          "refs": [
+            "e2.0",
+            "e2.1",
+            "e2.2",
+            "e2.3",
+            "e2.4"
+          ]
+        },
+        {
+          "tool": "templates",
+          "refs": [
+            "e3.0"
+          ]
+        }
+      ],
+      "usage": {
+        "model_calls": 3,
+        "tool_calls": 3,
+        "input_tokens": 10782,
+        "output_tokens": 309,
+        "known": true,
+        "reserved_usd": "0.01621830",
+        "reported_estimate_usd": "0.00360540"
+      },
+      "turn_key": "e85a57b8-e847-42eb-949b-27abd156a6eb",
+      "source_version": 1,
+      "model_to_form": null,
+      "business_result": null,
+      "candidate_proposal_link": null,
+      "attempts": [
+        18,
+        19,
+        20
+      ],
+      "remaining_after_case_usd": "0.02842140",
+      "final_code_complete_retest": false
+    },
+    {
+      "case_id": "high_purchase",
+      "batch": "model-browser-high-r2",
+      "time": "2026-11-08T03:19:57.552000+00:00",
+      "evidence": "tmp/p5-browser/p7-5328d4861a/d5-00-model_suggest/network-and-result.json",
+      "sha256": "e4ffd030dea2b8456e79945acf57f02f56d3ba2add0be355b5c8850a16014619",
+      "source_sha256": "086f0e850da2dd744d99a81f48647c3cb82dcc3ba1a0556ca11bcc77c3c5ae9b",
+      "configuration_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "mode": "model",
+      "status": "waiting",
+      "reason": "assistant_model_call_limit",
+      "finish_reason": [
+        "stop",
+        "stop",
+        "stop"
+      ],
+      "schema_results": [
+        "validated",
+        "validated",
+        "validated"
+      ],
+      "responses": [
+        {
+          "call": 1,
+          "finish_reason": "stop",
+          "content_type": "text",
+          "content_chars": 94,
+          "content_utf8_bytes": 94,
+          "response_bytes": 580,
+          "protocol": "validated",
+          "queries": [
+            {
+              "tool": "people",
+              "ref": null
+            },
+            {
+              "tool": "catalog",
+              "ref": null
+            }
+          ],
+          "candidate_action": null,
+          "evidence": []
+        },
+        {
+          "call": 2,
+          "finish_reason": "stop",
+          "content_type": "text",
+          "content_chars": 69,
+          "content_utf8_bytes": 69,
+          "response_bytes": 548,
+          "protocol": "validated",
+          "queries": [
+            {
+              "tool": "templates",
+              "ref": "e1.0"
+            }
+          ],
+          "candidate_action": null,
+          "evidence": []
+        },
+        {
+          "call": 3,
+          "finish_reason": "stop",
+          "content_type": "text",
+          "content_chars": 168,
+          "content_utf8_bytes": 168,
+          "response_bytes": 662,
+          "protocol": "validated",
+          "queries": [
+            {
+              "tool": "licenses",
+              "ref": "e2.4"
+            },
+            {
+              "tool": "licenses",
+              "ref": "e2.0"
+            }
+          ],
+          "candidate_action": null,
+          "evidence": []
+        }
+      ],
+      "candidate": null,
+      "observations": [
+        {
+          "tool": "people",
+          "refs": [
+            "e1.0"
+          ]
+        },
+        {
+          "tool": "catalog",
+          "refs": [
+            "e2.0",
+            "e2.1",
+            "e2.2",
+            "e2.3",
+            "e2.4"
+          ]
+        },
+        {
+          "tool": "templates",
+          "refs": [
+            "e3.0"
+          ]
+        },
+        {
+          "tool": "licenses",
+          "refs": []
+        },
+        {
+          "tool": "licenses",
+          "refs": []
+        }
+      ],
+      "usage": {
+        "model_calls": 3,
+        "tool_calls": 5,
+        "input_tokens": 10953,
+        "output_tokens": 111,
+        "known": true,
+        "reserved_usd": "0.01644120",
+        "reported_estimate_usd": "0.00341910"
+      },
+      "turn_key": "5aa7e034-d3dd-4716-b6ec-bb1a7f18a813",
+      "source_version": 1,
+      "model_to_form": null,
+      "business_result": null,
+      "candidate_proposal_link": null,
+      "attempts": [
+        21,
+        22,
+        23
+      ],
+      "remaining_after_case_usd": "0.01198020",
+      "final_code_complete_retest": false
+    }
+  ],
+  "page_cases": [
+    {
+      "batch": "d5-structured-browser",
+      "directory": "tmp/p5-browser/p7-3b9b96ae9f",
+      "result": "passed",
+      "mode": "normal",
+      "model_boundary": "structured; zero model calls",
+      "mcp_event_counts": {
+        "mcp_initialized": 4,
+        "mcp_tools_listed": 4,
+        "mcp_tool_completed": 4
+      },
+      "mcp_initialize_list_call_evidenced": true,
+      "business_snapshots": [],
+      "verification": "tmp/p5-browser/p7-3b9b96ae9f/verification.json"
+    },
+    {
+      "batch": "d5-structured-browser",
+      "directory": "tmp/p5-browser/p7-2fd578036e",
+      "result": "passed",
+      "mode": "high_risk",
+      "model_boundary": "structured; zero model calls",
+      "mcp_event_counts": {
+        "mcp_initialized": 4,
+        "mcp_tools_listed": 4,
+        "mcp_tool_completed": 4
+      },
+      "mcp_initialize_list_call_evidenced": true,
+      "business_snapshots": [],
+      "verification": "tmp/p5-browser/p7-2fd578036e/verification.json"
+    },
+    {
+      "batch": "d5-structured-browser",
+      "directory": "tmp/p5-browser/p7-e7b3f693f0",
+      "result": "passed",
+      "mode": "future",
+      "model_boundary": "structured; zero model calls",
+      "mcp_event_counts": {
+        "mcp_initialized": 0,
+        "mcp_tools_listed": 0,
+        "mcp_tool_completed": 0
+      },
+      "mcp_initialize_list_call_evidenced": false,
+      "business_snapshots": [],
+      "verification": "tmp/p5-browser/p7-e7b3f693f0/verification.json"
+    },
+    {
+      "batch": "d5-structured-browser",
+      "directory": "tmp/p5-browser/p7-d0ba2c2dde",
+      "result": "passed",
+      "mode": "purchase",
+      "model_boundary": "structured; zero model calls",
+      "mcp_event_counts": {
+        "mcp_initialized": 8,
+        "mcp_tools_listed": 8,
+        "mcp_tool_completed": 8
+      },
+      "mcp_initialize_list_call_evidenced": true,
+      "business_snapshots": [],
+      "verification": "tmp/p5-browser/p7-d0ba2c2dde/verification.json"
+    },
+    {
+      "batch": "d5-structured-final",
+      "directory": "tmp/p5-browser/p7-7f7ffab285",
+      "result": "passed",
+      "mode": "normal",
+      "model_boundary": "structured; zero model calls",
+      "mcp_event_counts": {
+        "mcp_initialized": 4,
+        "mcp_tools_listed": 4,
+        "mcp_tool_completed": 4
+      },
+      "mcp_initialize_list_call_evidenced": true,
+      "business_snapshots": [],
+      "verification": "tmp/p5-browser/p7-7f7ffab285/verification.json"
+    },
+    {
+      "batch": "d5-structured-final",
+      "directory": "tmp/p5-browser/p7-00fef784af",
+      "result": "passed",
+      "mode": "high_risk",
+      "model_boundary": "structured; zero model calls",
+      "mcp_event_counts": {
+        "mcp_initialized": 4,
+        "mcp_tools_listed": 4,
+        "mcp_tool_completed": 4
+      },
+      "mcp_initialize_list_call_evidenced": true,
+      "business_snapshots": [],
+      "verification": "tmp/p5-browser/p7-00fef784af/verification.json"
+    },
+    {
+      "batch": "d5-structured-final",
+      "directory": "tmp/p5-browser/p7-7873635c24",
+      "result": "passed",
+      "mode": "future",
+      "model_boundary": "structured; zero model calls",
+      "mcp_event_counts": {
+        "mcp_initialized": 0,
+        "mcp_tools_listed": 0,
+        "mcp_tool_completed": 0
+      },
+      "mcp_initialize_list_call_evidenced": false,
+      "business_snapshots": [],
+      "verification": "tmp/p5-browser/p7-7873635c24/verification.json"
+    },
+    {
+      "batch": "d5-structured-final",
+      "directory": "tmp/p5-browser/p7-59eea4044a",
+      "result": "passed",
+      "mode": "purchase",
+      "model_boundary": "structured; zero model calls",
+      "mcp_event_counts": {
+        "mcp_initialized": 8,
+        "mcp_tools_listed": 8,
+        "mcp_tool_completed": 8
+      },
+      "mcp_initialize_list_call_evidenced": true,
+      "business_snapshots": [],
+      "verification": "tmp/p5-browser/p7-59eea4044a/verification.json"
+    },
+    {
+      "batch": "d5-structured-final",
+      "directory": "tmp/p5-browser/p7-75f410c858",
+      "result": "passed",
+      "mode": "hr_changes_and_batch",
+      "model_boundary": "structured; zero model calls",
+      "mcp_event_counts": {
+        "mcp_initialized": 0,
+        "mcp_tools_listed": 0,
+        "mcp_tool_completed": 0
+      },
+      "mcp_initialize_list_call_evidenced": false,
+      "business_snapshots": [],
+      "verification": "tmp/p5-browser/p7-75f410c858/verification.json"
+    },
+    {
+      "batch": "d5-structured-snapshots",
+      "directory": "tmp/p5-browser/p7-671d11162d",
+      "result": "passed",
+      "mode": "normal",
+      "model_boundary": "structured; zero model calls",
+      "mcp_event_counts": {
+        "mcp_initialized": 4,
+        "mcp_tools_listed": 4,
+        "mcp_tool_completed": 4
+      },
+      "mcp_initialize_list_call_evidenced": true,
+      "business_snapshots": [
+        "before_proposal",
+        "before_confirmation",
+        "after_submission",
+        "final"
+      ],
+      "verification": "tmp/p5-browser/p7-671d11162d/verification.json"
+    },
+    {
+      "batch": "d5-structured-snapshots",
+      "directory": "tmp/p5-browser/p7-7a2eed6aa3",
+      "result": "passed",
+      "mode": "high_risk",
+      "model_boundary": "structured; zero model calls",
+      "mcp_event_counts": {
+        "mcp_initialized": 4,
+        "mcp_tools_listed": 4,
+        "mcp_tool_completed": 4
+      },
+      "mcp_initialize_list_call_evidenced": true,
+      "business_snapshots": [
+        "before_proposal",
+        "before_confirmation",
+        "after_submission",
+        "before_security_approval",
+        "final"
+      ],
+      "verification": "tmp/p5-browser/p7-7a2eed6aa3/verification.json"
+    },
+    {
+      "batch": "d5-structured-snapshots",
+      "directory": "tmp/p5-browser/p7-3835ac9d30",
+      "result": "passed",
+      "mode": "future",
+      "model_boundary": "structured; zero model calls",
+      "mcp_event_counts": {
+        "mcp_initialized": 0,
+        "mcp_tools_listed": 0,
+        "mcp_tool_completed": 0
+      },
+      "mcp_initialize_list_call_evidenced": false,
+      "business_snapshots": [
+        "before_proposal",
+        "before_confirmation",
+        "after_submission",
+        "before_effective_date_worker_ran",
+        "final"
+      ],
+      "verification": "tmp/p5-browser/p7-3835ac9d30/verification.json"
+    },
+    {
+      "batch": "d5-structured-snapshots",
+      "directory": "tmp/p5-browser/p7-ec8286053c",
+      "result": "passed",
+      "mode": "purchase",
+      "model_boundary": "structured; zero model calls",
+      "mcp_event_counts": {
+        "mcp_initialized": 8,
+        "mcp_tools_listed": 8,
+        "mcp_tool_completed": 8
+      },
+      "mcp_initialize_list_call_evidenced": true,
+      "business_snapshots": [
+        "before_proposal",
+        "before_confirmation",
+        "after_submission",
+        "manager_only_worker_ran",
+        "final"
+      ],
+      "verification": "tmp/p5-browser/p7-ec8286053c/verification.json"
+    },
+    {
+      "batch": "d5-structured-snapshots",
+      "directory": "tmp/p5-browser/p7-674de491c4",
+      "result": "passed",
+      "mode": "hr_changes_and_batch",
+      "model_boundary": "structured; zero model calls",
+      "mcp_event_counts": {
+        "mcp_initialized": 0,
+        "mcp_tools_listed": 0,
+        "mcp_tool_completed": 0
+      },
+      "mcp_initialize_list_call_evidenced": false,
+      "business_snapshots": [
+        "before_confirmation",
+        "after_hr_and_batch"
+      ],
+      "verification": "tmp/p5-browser/p7-674de491c4/verification.json"
+    },
+    {
+      "batch": "d5-browser-closeout",
+      "directory": "tmp/p5-browser/p7-202f004c4a",
+      "result": "passed",
+      "mode": "normal",
+      "model_boundary": "structured; zero model calls",
+      "mcp_event_counts": {
+        "mcp_initialized": 4,
+        "mcp_tools_listed": 4,
+        "mcp_tool_completed": 4
+      },
+      "mcp_initialize_list_call_evidenced": true,
+      "business_snapshots": [
+        "before_proposal",
+        "before_confirmation",
+        "after_submission",
+        "final"
+      ],
+      "verification": "tmp/p5-browser/p7-202f004c4a/verification.json"
+    },
+    {
+      "batch": "d5-browser-closeout",
+      "directory": "tmp/p5-browser/p7-5a5cede244",
+      "result": "passed",
+      "mode": "high_risk",
+      "model_boundary": "structured; zero model calls",
+      "mcp_event_counts": {
+        "mcp_initialized": 4,
+        "mcp_tools_listed": 4,
+        "mcp_tool_completed": 4
+      },
+      "mcp_initialize_list_call_evidenced": true,
+      "business_snapshots": [
+        "before_proposal",
+        "before_confirmation",
+        "after_submission",
+        "before_security_approval",
+        "final"
+      ],
+      "verification": "tmp/p5-browser/p7-5a5cede244/verification.json"
+    },
+    {
+      "batch": "d5-browser-closeout",
+      "directory": "tmp/p5-browser/p7-45f0aa55d8",
+      "result": "passed",
+      "mode": "future",
+      "model_boundary": "structured; zero model calls",
+      "mcp_event_counts": {
+        "mcp_initialized": 0,
+        "mcp_tools_listed": 0,
+        "mcp_tool_completed": 0
+      },
+      "mcp_initialize_list_call_evidenced": false,
+      "business_snapshots": [
+        "before_proposal",
+        "before_confirmation",
+        "after_submission",
+        "before_effective_date_worker_ran",
+        "final"
+      ],
+      "verification": "tmp/p5-browser/p7-45f0aa55d8/verification.json"
+    },
+    {
+      "batch": "d5-browser-closeout",
+      "directory": "tmp/p5-browser/p7-83ccb09a8a",
+      "result": "passed",
+      "mode": "purchase",
+      "model_boundary": "structured; zero model calls",
+      "mcp_event_counts": {
+        "mcp_initialized": 8,
+        "mcp_tools_listed": 8,
+        "mcp_tool_completed": 8
+      },
+      "mcp_initialize_list_call_evidenced": true,
+      "business_snapshots": [
+        "before_proposal",
+        "before_confirmation",
+        "after_submission",
+        "manager_only_worker_ran",
+        "final"
+      ],
+      "verification": "tmp/p5-browser/p7-83ccb09a8a/verification.json"
+    },
+    {
+      "batch": "d5-browser-closeout",
+      "directory": "tmp/p5-browser/p7-82c853de9b",
+      "result": "passed",
+      "mode": "hr_changes_and_batch",
+      "model_boundary": "structured; zero model calls",
+      "mcp_event_counts": {
+        "mcp_initialized": 0,
+        "mcp_tools_listed": 0,
+        "mcp_tool_completed": 0
+      },
+      "mcp_initialize_list_call_evidenced": false,
+      "business_snapshots": [
+        "before_confirmation",
+        "after_hr_and_batch"
+      ],
+      "verification": "tmp/p5-browser/p7-82c853de9b/verification.json"
+    },
+    {
+      "batch": "model-browser-r1",
+      "directory": "tmp/p5-browser/p7-63cd5e5ca9",
+      "result": "passed",
+      "mode": "normal",
+      "model_boundary": "model",
+      "mcp_event_counts": {
+        "mcp_initialized": 4,
+        "mcp_tools_listed": 4,
+        "mcp_tool_completed": 4
+      },
+      "mcp_initialize_list_call_evidenced": true,
+      "business_snapshots": [
+        "before_model",
+        "after_model",
+        "before_confirmation",
+        "after_submission",
+        "final"
+      ],
+      "verification": "tmp/p5-browser/p7-63cd5e5ca9/verification.json"
+    },
+    {
+      "batch": "model-browser-r1",
+      "directory": "tmp/p5-browser/p7-536c1f2212",
+      "result": "failed",
+      "mode": "failed_model_suggest",
+      "model_boundary": "model",
+      "mcp_event_counts": {
+        "mcp_initialized": 0,
+        "mcp_tools_listed": 0,
+        "mcp_tool_completed": 0
+      },
+      "mcp_initialize_list_call_evidenced": false,
+      "business_snapshots": [],
+      "verification": null
+    },
+    {
+      "batch": "model-browser-high-r2",
+      "directory": "tmp/p5-browser/p7-5328d4861a",
+      "result": "failed",
+      "mode": "failed_model_suggest",
+      "model_boundary": "model",
+      "mcp_event_counts": {
+        "mcp_initialized": 0,
+        "mcp_tools_listed": 0,
+        "mcp_tool_completed": 0
+      },
+      "mcp_initialize_list_call_evidenced": false,
+      "business_snapshots": [],
+      "verification": null
+    },
+    {
+      "batch": "d5-structured-browser",
+      "directory": "tmp/p5-browser/p7-4754e9324d",
+      "result": null,
+      "mode": "failed_model_suggest",
+      "model_boundary": "structured; zero model calls",
+      "mcp_event_counts": {
+        "mcp_initialized": 0,
+        "mcp_tools_listed": 0,
+        "mcp_tool_completed": 0
+      },
+      "mcp_initialize_list_call_evidenced": false,
+      "business_snapshots": [],
+      "verification": null
+    }
+  ],
+  "code": {
+    "head": "8c1339d1a0f7e08d51340d28680e9dde09d3411a",
+    "source_sha256": "7250354875f40864ed7822599850f2355383b6b947ee1a2a5e744b4389da00ae",
+    "workspace_diff_sha256": "d812ef720defdcb141721c1b69b64222783fc84eda388f3c61451690e48e13ad",
+    "env_file_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e"
+  },
+  "configuration": {
+    "provider": "deepseek",
+    "model": "deepseek-flash",
+    "input_usd_per_million": 0.3,
+    "output_usd_per_million": 1.2,
+    "authentication_configured": true,
+    "assistant_budget_id": "d5-cumulative-fee-capped-20261106",
+    "total_cap_usd": "0.12",
+    "round_cap_usd": "0.06",
+    "task_call_cap": null,
+    "max_model_calls": 3,
+    "max_tool_calls": 6,
+    "max_output_tokens": 900,
+    "max_input_bytes": 24000,
+    "run_seconds": 45,
+    "tool_seconds": 8,
+    "env_file_sha256": "0c0c05875760f251c567654b854b4507f8e929f37880d680da0c36d39884717e",
+    "deterministic_runs": "PLANNING_PROVIDERS=[]; real calls require the explicit opt-in",
+    "browser_mode": "real Edge; real local HTTP API/worker/PG/OPA/MockCorp",
+    "api_mode": "ASGI API entry; real provider HTTP and real local PG/OPA/MockCorp",
+    "configuration_fingerprint": "1a8ae0ccf26b6f4d333221c9be5f30e5008d306302457bfd35b83baa1d61d02f"
+  },
+  "final_budget": {
+    "ledger": "tmp/d5-20261106-153455/model-call-budget.json",
+    "ledger_sha256": "a30b59d3fe5df8cf90d25b06dbc8f06da84908fe5c8eb674ce6d8b14608dbb19",
+    "calls": 23,
+    "imported_calls": 5,
+    "current_task_calls": 18,
+    "cap_usd": "0.12",
+    "reserved_usd": "0.10801980",
+    "remaining_usd": "0.01198020",
+    "known_usage_estimate_usd": "0.02399490",
+    "actual_invoice_cost_usd": null,
+    "legacy_reservations_preserved": true,
+    "attempts": [
+      {
+        "call": 6,
+        "time": "2026-11-08T02:59:22.746190+00:00",
+        "batch": "model-api-r1",
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "reserved_usd": "0.00445620",
+        "remaining_usd": "0.09764280",
+        "context_sha256": "0884c241f2985c96db0f6ca0b47155a8eeeb4e96f844288355c0d63bc3612e08",
+        "finish_reason": "stop",
+        "input_tokens": 2653,
+        "output_tokens": 23,
+        "estimated_usd": "0.0008235",
+        "status": "response_received"
+      },
+      {
+        "call": 7,
+        "time": "2026-11-08T02:59:24.740989+00:00",
+        "batch": "model-api-r1",
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "reserved_usd": "0.00457110",
+        "remaining_usd": "0.09307170",
+        "context_sha256": "1220482de0ba3769442ca4d236f440d231323c6f3bc7834aa823a6f0fa6f4121",
+        "finish_reason": "stop",
+        "input_tokens": 2806,
+        "output_tokens": 22,
+        "estimated_usd": "0.0008682",
+        "status": "response_received"
+      },
+      {
+        "call": 8,
+        "time": "2026-11-08T02:59:29.384625+00:00",
+        "batch": "model-api-r1",
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "reserved_usd": "0.00445620",
+        "remaining_usd": "0.08861550",
+        "context_sha256": "0884c241f2985c96db0f6ca0b47155a8eeeb4e96f844288355c0d63bc3612e08",
+        "finish_reason": "stop",
+        "input_tokens": 2653,
+        "output_tokens": 21,
+        "estimated_usd": "0.0008211",
+        "status": "response_received"
+      },
+      {
+        "call": 9,
+        "time": "2026-11-08T02:59:31.767385+00:00",
+        "batch": "model-api-r1",
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "reserved_usd": "0.00456900",
+        "remaining_usd": "0.08404650",
+        "context_sha256": "bc5841a5b9b4d7fd89f48373870b8e0cb1ae124c16a077b60408c2d12ca115f9",
+        "finish_reason": "stop",
+        "input_tokens": 2804,
+        "output_tokens": 22,
+        "estimated_usd": "0.0008676",
+        "status": "response_received"
+      },
+      {
+        "call": 10,
+        "time": "2026-11-08T03:04:57.391752+00:00",
+        "batch": "model-api-r2",
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "reserved_usd": "0.00474840",
+        "remaining_usd": "0.07929810",
+        "context_sha256": "cf0c172624ff28ff91ef48ecdc616097eb4be3e400e733eb5934bc34f50274f8",
+        "finish_reason": "stop",
+        "input_tokens": 2853,
+        "output_tokens": 20,
+        "estimated_usd": "0.0008799",
+        "status": "response_received"
+      },
+      {
+        "call": 11,
+        "time": "2026-11-08T03:04:59.594134+00:00",
+        "batch": "model-api-r2",
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "reserved_usd": "0.00486060",
+        "remaining_usd": "0.07443750",
+        "context_sha256": "92d03b469f06ac5b1a2d332a565d201fbaea1189750aa218f05512338f61d9ea",
+        "finish_reason": "stop",
+        "input_tokens": 3003,
+        "output_tokens": 15,
+        "estimated_usd": "0.0009189",
+        "status": "response_received"
+      },
+      {
+        "call": 12,
+        "time": "2026-11-08T03:05:04.491925+00:00",
+        "batch": "model-api-r2",
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "reserved_usd": "0.00474840",
+        "remaining_usd": "0.06968910",
+        "context_sha256": "cf0c172624ff28ff91ef48ecdc616097eb4be3e400e733eb5934bc34f50274f8",
+        "finish_reason": "stop",
+        "input_tokens": 2853,
+        "output_tokens": 25,
+        "estimated_usd": "0.0008859",
+        "status": "response_received"
+      },
+      {
+        "call": 13,
+        "time": "2026-11-08T03:05:06.869197+00:00",
+        "batch": "model-api-r2",
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "reserved_usd": "0.00497070",
+        "remaining_usd": "0.06471840",
+        "context_sha256": "2506ab03987594f6af3b755b7eff963555adae3f048c9be8df714134a2285f5f",
+        "finish_reason": "stop",
+        "input_tokens": 3118,
+        "output_tokens": 25,
+        "estimated_usd": "0.0009654",
+        "status": "response_received"
+      },
+      {
+        "call": 14,
+        "time": "2026-11-08T03:05:09.467407+00:00",
+        "batch": "model-api-r2",
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "reserved_usd": "0.00517440",
+        "remaining_usd": "0.05954400",
+        "context_sha256": "76e15798f2581d2114d2ee3b49c1f9cad96b52902c545f3a7ed38ddad1184596",
+        "finish_reason": "stop",
+        "input_tokens": 3379,
+        "output_tokens": 117,
+        "estimated_usd": "0.0011541",
+        "status": "response_received"
+      },
+      {
+        "call": 15,
+        "time": "2026-11-08T03:09:16.361559+00:00",
+        "batch": "model-browser-r1",
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "reserved_usd": "0.00475200",
+        "remaining_usd": "0.05479200",
+        "context_sha256": "ba1d8899dc2adc69d9ac5e76650b183d300a166e8aad70927d6db7c0129a9898",
+        "finish_reason": "stop",
+        "input_tokens": 2859,
+        "output_tokens": 20,
+        "estimated_usd": "0.0008817",
+        "status": "response_received"
+      },
+      {
+        "call": 16,
+        "time": "2026-11-08T03:09:18.673417+00:00",
+        "batch": "model-browser-r1",
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "reserved_usd": "0.00497430",
+        "remaining_usd": "0.04981770",
+        "context_sha256": "f4cf0df3ed070ca7844798baea56ed148e20cf2105643ffe74ba0464aa70db3c",
+        "finish_reason": "stop",
+        "input_tokens": 3123,
+        "output_tokens": 25,
+        "estimated_usd": "0.0009669",
+        "status": "response_received"
+      },
+      {
+        "call": 17,
+        "time": "2026-11-08T03:09:21.726866+00:00",
+        "batch": "model-browser-r1",
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "reserved_usd": "0.00517800",
+        "remaining_usd": "0.04463970",
+        "context_sha256": "ec702aeaf64f16954f3ac6f8f5ad8a0fb981e99de2052e4c7ed1b00c63c288f1",
+        "finish_reason": "stop",
+        "input_tokens": 3383,
+        "output_tokens": 112,
+        "estimated_usd": "0.0011493",
+        "status": "response_received"
+      },
+      {
+        "call": 18,
+        "time": "2026-11-08T03:11:12.564737+00:00",
+        "batch": "model-browser-r1",
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "reserved_usd": "0.00478080",
+        "remaining_usd": "0.03985890",
+        "context_sha256": "7f31e235e7d10c2cddf7fba140f10c005aed7272fe468b2dc7a16c8a06acd90f",
+        "finish_reason": "stop",
+        "input_tokens": 2879,
+        "output_tokens": 32,
+        "estimated_usd": "0.0009021",
+        "status": "response_received"
+      },
+      {
+        "call": 19,
+        "time": "2026-11-08T03:11:15.362444+00:00",
+        "batch": "model-browser-r1",
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "reserved_usd": "0.00561690",
+        "remaining_usd": "0.03424200",
+        "context_sha256": "85d6a99f854f5497a431d17f4a0838e7d93ba15bd5a4127f0ec2ef41faf9c2b7",
+        "finish_reason": "stop",
+        "input_tokens": 3823,
+        "output_tokens": 25,
+        "estimated_usd": "0.0011769",
+        "status": "response_received"
+      },
+      {
+        "call": 20,
+        "time": "2026-11-08T03:11:18.151010+00:00",
+        "batch": "model-browser-r1",
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "reserved_usd": "0.00582060",
+        "remaining_usd": "0.02842140",
+        "context_sha256": "e5933e380fb46ccfbcdc4fc6cbb1d896945b620f6384a2e171bc54f5e394060c",
+        "finish_reason": "stop",
+        "input_tokens": 4080,
+        "output_tokens": 252,
+        "estimated_usd": "0.0015264",
+        "status": "response_received"
+      },
+      {
+        "call": 21,
+        "time": "2026-11-08T03:19:57.552000+00:00",
+        "batch": "model-browser-high-r2",
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "reserved_usd": "0.00485730",
+        "remaining_usd": "0.02356410",
+        "context_sha256": "9f8b1991a0196bff22a178a1898396d4a41f024f1d5db840c62c44974f3d0a10",
+        "finish_reason": "stop",
+        "input_tokens": 2934,
+        "output_tokens": 29,
+        "estimated_usd": "0.000915",
+        "status": "response_received"
+      },
+      {
+        "call": 22,
+        "time": "2026-11-08T03:20:01.813013+00:00",
+        "batch": "model-browser-high-r2",
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "reserved_usd": "0.00569010",
+        "remaining_usd": "0.01787400",
+        "context_sha256": "dd8a244ba84734b99c65c2cd05faae5335e9032ba9090af5b12d9fd21cc6ef83",
+        "finish_reason": "stop",
+        "input_tokens": 3880,
+        "output_tokens": 25,
+        "estimated_usd": "0.001194",
+        "status": "response_received"
+      },
+      {
+        "call": 23,
+        "time": "2026-11-08T03:20:05.141401+00:00",
+        "batch": "model-browser-high-r2",
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "reserved_usd": "0.00589380",
+        "remaining_usd": "0.01198020",
+        "context_sha256": "24969867e43a8498dd4e0f3f383ef5b49cb441c0fbea9188115f21dc0b79dd91",
+        "finish_reason": "stop",
+        "input_tokens": 4139,
+        "output_tokens": 57,
+        "estimated_usd": "0.0013101",
+        "status": "response_received"
+      }
+    ],
+    "stop_proof": "tmp/d5-20261108/budget-stop-proof.json"
+  },
+  "failure_records_preserved": true,
+  "counts_are_overlapping": true
+}

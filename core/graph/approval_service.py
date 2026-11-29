@@ -1034,10 +1034,37 @@ class ApprovalService:
                         break
             return result
 
+    @staticmethod
+    def list_execution(execution: dict | None) -> dict | None:
+        """Scoped execution status and summary for list views; never expose raw journals."""
+        if not isinstance(execution, dict):
+            return None
+        projected: dict[str, object] = {"status": execution.get("status")}
+        if "compensation_executed" in execution:
+            projected["compensation_executed"] = bool(execution["compensation_executed"])
+        summary = execution.get("summary")
+        if isinstance(summary, dict):
+            allowed = (
+                "completed",
+                "failed",
+                "compensated",
+                "retained",
+                "not_started",
+                "unknown",
+                "compensation_unknown",
+                "manual",
+            )
+            projected["summary"] = {
+                key: [str(step_id) for step_id in summary[key]]
+                for key in allowed
+                if isinstance(summary.get(key), list)
+            }
+        return projected
+
     def _list_item(self, row) -> dict:
         return {
             **self.view(row),
-            "execution": row["execution"],
+            "execution": self.list_execution(row["execution"]),
             "summary": self.list_summary(row["snapshot"]),
         }
 

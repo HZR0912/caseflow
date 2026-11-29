@@ -267,7 +267,7 @@ const currentOwner = computed(() => {
     ["blocked", "expired", "cancelled", "rejected"].includes(
       selected.value.status,
     ) &&
-    selected.value.execution?.steps.some((step) => step.attempts || step.key)
+    selected.value.execution?.steps?.some((step) => step.attempts || step.key)
   )
     return `申请人 ${selected.value.requester} 跟进；已发生效果需由有核对权限的处理人确认`;
   return "—";

@@ -204,7 +204,7 @@ export type Approval = ManualClosureFields & {
   routing_status?: string;
   execution?: {
     status: string;
-    steps: any[];
+    steps?: any[];
     compensation_executed?: boolean;
     summary?: Record<string, string[]>;
     saga?: { status: string; group?: string; steps: any[] };

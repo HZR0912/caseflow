@@ -280,7 +280,7 @@ def read_page(store, settings, signer, token, subject, request):
     grant = signer.verify(token, subject, request)
     if not isinstance(store, PostgresStore):
         raise GrantError(503, "inventory_persistent_directory_required")
-    with store._connect() as conn, httpx.Client() as client:
+    with store._connect() as conn, httpx.Client(trust_env=False) as client:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         conn.execute("SET LOCAL statement_timeout='2500ms'")
         if grant.delegation_id:

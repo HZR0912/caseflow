@@ -81,7 +81,7 @@ def snapshot_scope(conn, settings, subject, p, system, request_id):
         raise BusinessError(403, "asset_inventory_authority_revoked")
     from apps.api.auth import subject_from_credential
 
-    with httpx.Client() as client:
+    with httpx.Client(trust_env=False) as client:
         fresh = asyncio.run(
             checked_scope(
                 _ReadConnection(conn),

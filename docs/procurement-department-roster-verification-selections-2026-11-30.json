@@ -1,0 +1,93 @@
+{
+  "scope": "department-employee-design-seat-chat",
+  "date": "2026-11-30",
+  "boundary": "Real browser with local demo supplier and isolated OPA/PostgreSQL; no external purchasing or human sign-off.",
+  "records": [
+    {
+      "name": "http-red",
+      "exit": 1,
+      "log": "tmp/department-roster-b-20261130/api-red.log",
+      "command": "python -m scripts.verify_integration tests/test_procurement_department_roster_conversation_integration.py -q --tb=short",
+      "sha256": "30bf1c61454934d30fb0422616a33843dc4a1a598860af404eadbbe1c0ec4fde"
+    },
+    {
+      "name": "http-first-retest",
+      "exit": 1,
+      "log": "tmp/department-roster-b-20261130/api-first-green.log",
+      "command": "python -m scripts.verify_integration tests/test_procurement_department_roster_conversation_integration.py -q --tb=short",
+      "sha256": "b526399a735e1318c4c773a53df2fe84ed01b01e514957df5bf415274bbc380d"
+    },
+    {
+      "name": "http-ambiguity-red",
+      "exit": 1,
+      "log": "tmp/department-roster-b-20261130/ambiguity-red.log",
+      "command": "python -m scripts.verify_integration tests/test_procurement_department_roster_conversation_integration.py -k \"ambiguous or pending_recipient\" -q --tb=short",
+      "sha256": "dde5a9531faf1aeb8c3e7dcb2d4f877c9a5b8ce235c09c6ad654febfbca67531"
+    },
+    {
+      "name": "http-fix",
+      "exit": 0,
+      "log": "tmp/department-roster-b-20261130/api-four-cases.log",
+      "command": "python -m scripts.verify_integration tests/test_procurement_department_roster_conversation_integration.py -q --tb=short",
+      "sha256": "b284d0a8083488db5e28a026ce2f2dbc950b33ce378a6d8722bf505ed6284d37"
+    },
+    {
+      "name": "edge-red",
+      "exit": 1,
+      "log": "tmp/procurement-department-roster/61277d988786483caa276ca749fe64ad/browser.json",
+      "command": "python -m scripts.procurement_department_roster_demo",
+      "sha256": "da2cbb3b2e135a037a3dd158ee7e61399d3e66967ce80ffcdf5329568fef8625"
+    },
+    {
+      "name": "edge-green",
+      "exit": 0,
+      "log": "tmp/procurement-department-roster/9d98204c2da6453bb6ac32c1627b4586/browser.json",
+      "command": "python -m scripts.procurement_department_roster_demo",
+      "sha256": "7ee67f8644b90f3dac71e057f9ed85eea1b930c93387d05ae4f0d6896cb897aa"
+    },
+    {
+      "name": "edge-teardown",
+      "exit": 0,
+      "log": "tmp/procurement-department-roster/9d98204c2da6453bb6ac32c1627b4586/runner.json",
+      "command": "python -m scripts.procurement_department_roster_demo",
+      "sha256": "0337c1d90c2c85f0582c4eda3ce65ddd9173a862f2df09c3e50b9ff35bb41a63"
+    },
+    {
+      "name": "selected-tests",
+      "exit": 0,
+      "log": "tmp/department-roster-b-20261130/frozen-3.log",
+      "command": "python.exe -m scripts.verify_integration tests/test_procurement_department_roster.py tests/test_procurement_department_roster_conversation_integration.py tests/test_procurement_department_employee_directory_integration.py tests/test_procurement_dialogue.py tests/test_procurement_employee_dialogue.py tests/test_procurement_conversation_readback_integration.py tests/test_procurement_spoken_draft_integration.py tests/test_procurement_recipient_scope_chat.py tests/test_procurement_recipient_scope_chat_budget.py tests/test_procurement_requested_quote_integration.py tests/test_procurement_workspace_multiline_integration.py tests/test_procurement_draft_multiline.py tests/test_procurement_role_routing_integration.py tests/test_batch1_procurement_rules_integration.py tests/test_procurement_company_directory_integration.py -q --tb=short",
+      "sha256": "b435ce2430550dafaff78219ff861b1381c949e53abe1e858be436570112adf5"
+    },
+    {
+      "name": "node-syntax",
+      "exit": 0,
+      "log": "tmp/department-roster-b-20261130/frozen-2.log",
+      "command": "node --check scripts/procurement_department_roster_check.mjs",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "final-lint",
+      "exit": 0,
+      "log": "tmp/department-roster-b-20261130/final-check-0.log",
+      "command": "python.exe -m ruff check apps/api/assistant.py apps/api/procurement.py core/assistant/procurement_conversation.py core/assistant/procurement_dialogue.py core/assistant/procurement_goal.py core/assistant/procurement_draft.py tests/test_procurement_department_roster.py tests/test_procurement_department_employee_directory_integration.py tests/test_procurement_department_roster_conversation_integration.py scripts/procurement_department_roster_demo.py",
+      "sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18"
+    },
+    {
+      "name": "final-format",
+      "exit": 0,
+      "log": "tmp/department-roster-b-20261130/final-check-1.log",
+      "command": "python.exe -m ruff format --check apps/api/assistant.py apps/api/procurement.py core/assistant/procurement_conversation.py core/assistant/procurement_dialogue.py core/assistant/procurement_goal.py core/assistant/procurement_draft.py tests/test_procurement_department_roster.py tests/test_procurement_department_employee_directory_integration.py tests/test_procurement_department_roster_conversation_integration.py scripts/procurement_department_roster_demo.py",
+      "sha256": "5b9f70ad96522f492ef846065642c069b5627379aff2ab3f74acd2e3b9ecfe34"
+    },
+    {
+      "name": "final-http",
+      "exit": 0,
+      "log": "tmp/department-roster-b-20261130/final-check-2.log",
+      "command": "python -m scripts.verify_integration tests/test_procurement_department_roster_conversation_integration.py -q --tb=short",
+      "sha256": "c3a59b924bda27d3df22e7cfc6fe9c4f58ec934bc6e0864f97fc8d97a3001bc6"
+    }
+  ],
+  "frozen_run": "tmp/department-roster-b-20261130/frozen.json",
+  "final_note": "Full selected test input hashes were stable during the run. After import formatting only, the Python AST was identical to the demo snapshot; static checks and four public HTTP cases passed again."
+}

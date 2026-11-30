@@ -1,0 +1,31 @@
+{
+  "scope": "local procurement company roster, login and authorized recipient directory",
+  "runs": [
+    {
+      "command": "python -m pytest tests/test_procurement_company_logins.py -q --tb=short",
+      "exit": 1,
+      "evidence": "tmp/company-logins-53b4d5f4751943ed9b4f3bf4262a3e31/red.log",
+      "sha256": "5eed22748e4ce39998610ea131a70bfc074f9d90c3398b4784b49e683d3bfb0b"
+    },
+    {
+      "command": "python -m scripts.verify_integration -c pyproject.toml tests/test_procurement_company_logins.py tests/test_procurement_company_directory_integration.py tests/test_procurement_chat_demo.py tests/test_p7_procurement_integration.py -q --tb=short",
+      "exit": 0,
+      "passed": 20,
+      "evidence": "tmp/company-logins-53b4d5f4751943ed9b4f3bf4262a3e31/frozen-regression.log",
+      "sha256": "5dcb683d437bdaa9041a522c97912e3fd2bfe67678c590e08ee7bbfc37f72bd0"
+    },
+    {
+      "command": "node scripts/procurement_company_login_check.mjs",
+      "exit": 0,
+      "passed": 8,
+      "evidence": "tmp/procurement-chat-demo/company-login-check-6b7ceb73-75af-45f9-b5d5-c0e03cce28d9.json",
+      "sha256": "9b7940697f4be9eb4e68c84d5ee8d9ce197467910d5384864a5f0d54cef17b90"
+    }
+  ],
+  "source_manifest": "tmp/company-logins-53b4d5f4751943ed9b4f3bf4262a3e31/frozen-sources.json",
+  "source_manifest_sha256": "f131c37180ed01df2420394ed1a82a2b947f445e4d8b0015fb2814cd03afc671",
+  "directory_reproduction": "tmp/procurement-company-directory-red-1wewf0tc.log",
+  "job_role_reproduction": "tmp/procurement-company-directory-role-red-iy68nhfv.log",
+  "directory_recheck": "tmp/procurement-company-directory-final-utfqn85v.log",
+  "boundary": "Real Edge forms and local services on a disposable tenant, simulated supplier, read-only browser run; no model conversation or purchase was initiated."
+}

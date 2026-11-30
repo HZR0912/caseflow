@@ -157,7 +157,32 @@ class ReadTools:
             )
         return values
 
-    async def call(self, query, observations):
+    async def current_draft_quote(self, version, item_id, quantity):
+        from core.assistant.procurement_draft import plan
+
+        async with (
+            self.service.session("assistant:" + self.sid, wait_for_lock=True) as (conn, _),
+            conn.transaction(),
+        ):
+            row = await self.conversations.row(conn, self.subject, self.sid, lock=True)
+            self.conversations.version(row, version)
+            view = await self.conversations.get(self.subject, self.sid)
+            if view["submissions"] or not view["turns"][-1].get("requested_draft_quote"):
+                raise ApprovalError(409, "assistant_procurement_quote_requires_structured_draft")
+            _, _, _, allocation = await plan(
+                self.service.on_connection(conn),
+                self.subject,
+                view["requirement_state"],
+                read_only=True,
+            )
+            if allocation["status"] != "ready" or not any(
+                line["item_id"] == item_id and line["purchase"] == quantity
+                for line in allocation["lines"]
+            ):
+                raise ApprovalError(409, "assistant_procurement_draft_or_inventory_changed")
+            return await self.supplier("quote", item_id, quantity)
+
+    async def call(self, query, observations, *, draft_quote_version=None):
         view = await self.conversations.get(self.subject, self.sid)
         business = view["business_type"]
         check_text(query.model_dump())
@@ -236,13 +261,24 @@ class ReadTools:
                 kind = "license"
                 items = [r for r in raw["items"] if r["item_id"] == item["item_id"]]
             else:
-                if business == "procurement" and view.get("requirement_state", {}).get("intent"):
+                if draft_quote_version is not None:
+                    value = await self.current_draft_quote(
+                        draft_quote_version, item["item_id"], query.quantity
+                    )
+                elif business == "procurement" and view.get("requirement_state", {}).get("intent"):
                     raise ApprovalError(
                         409, "assistant_procurement_quote_requires_structured_draft"
                     )
-                value = await self.supplier("quote", item["item_id"], query.quantity)
+                else:
+                    value = await self.supplier("quote", item["item_id"], query.quantity)
                 if value.tenant != self.subject.tenant:
                     raise ApprovalError(403, "assistant_quote_tenant_mismatch")
+                if (
+                    value.quantity != query.quantity
+                    or value.item_id != item["item_id"]
+                    or value.currency != item["currency"]
+                ):
+                    raise ApprovalError(409, "procurement_quote_binding_mismatch")
                 kind = "quote"
                 items = [value.model_dump(mode="json", exclude={"quote", "tenant"})]
                 expires = min(expires, datetime.fromtimestamp(value.expires_at, UTC))

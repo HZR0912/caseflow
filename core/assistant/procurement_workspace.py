@@ -4,16 +4,25 @@ from contextlib import asynccontextmanager
 from typing import Literal
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
-from core.assistant.procurement_draft import Draft, DraftLine, aligns
+from core.assistant.procurement_draft import (
+    Draft,
+    DraftLine,
+    aligns,
+    allocate,
+    structured_draft,
+    sync_saved_lines,
+    validate_lines,
+)
+from core.assistant.procurement_goal import require_resolved
 from core.errors import ApprovalError
 from core.graph.approval_service import digest
 from core.graph.contracts import StrictModel
 
 
 class Demand(StrictModel):
-    lines: list[DraftLine] = Field(min_length=1, max_length=1)
+    lines: list[DraftLine] = Field(min_length=1, max_length=5)
     purpose: str = Field(max_length=500)
     budget_cents: int | None = Field(strict=True, ge=0)
     assignment_intent: Literal["assign_now", "buy_then_assign"]
@@ -32,8 +41,37 @@ class Save(StrictModel):
 
 class Submit(Save):
     expected_total_cents: int = Field(strict=True, ge=0)
-    quote: str = Field(min_length=1, max_length=8192)
+    quote: str | None = Field(
+        default=None, min_length=1, max_length=8192, exclude_if=lambda v: v is None
+    )
+    quotes: list[str | None] | None = Field(
+        default=None, min_length=1, max_length=5, exclude_if=lambda v: v is None
+    )
+    allocation_digest: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$", exclude_if=lambda v: v is None
+    )
     exception_reason: str | None = Field(default=None, min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def quote_shape(self):
+        if self.quote is not None:
+            valid = (
+                self.quotes is None
+                and self.allocation_digest is None
+                and len(self.draft.lines) == 1
+            )
+        else:
+            valid = (
+                self.quotes is not None
+                and self.allocation_digest is not None
+                and (
+                    len(self.quotes) == len(self.draft.lines)
+                    and all(token is None or 1 <= len(token) <= 8192 for token in self.quotes)
+                )
+            )
+        if not valid:
+            raise ValueError("procurement_workspace_quote_shape_invalid")
+        return self
 
     def fingerprint(self):
         return digest(
@@ -82,16 +120,29 @@ class WorkspaceDraft:
                 yield conn, row, state, ref
 
     @staticmethod
+    def pending_quantities(state):
+        return [line["item_id"] for line in state.get("lines", []) if line.get("quantity") is None]
+
+    @staticmethod
     def demand(state):
-        if any(state.get(key) for key in ("quantity_pending", "budget_pending", "ask")):
+        if WorkspaceDraft.pending_quantities(state) or any(
+            state.get(key)
+            for key in ("quantity_pending", "budget_pending", "condition_pending", "ask")
+        ):
             return None
         raw = state.get("draft")
         if raw:
             draft = Draft.model_validate(raw)
-            if draft.revision_of or len(draft.lines) != 1 or not aligns(state, draft):
+            if (
+                draft.revision_of
+                or not aligns(state, draft)
+                or ("lines" not in state and len(draft.lines) != 1)
+            ):
                 return None
             if state.get("purpose") and state["purpose"] != draft.purpose:
                 return None
+        elif "lines" in state:
+            draft = structured_draft(state)
         elif state.get("item_id") and state.get("quantity"):
             draft = Draft(
                 lines=[
@@ -106,7 +157,12 @@ class WorkspaceDraft:
         else:
             return None
         return Demand(
-            lines=draft.lines,
+            lines=[
+                line.model_copy(update={"reuse": line.reuse or bool(rule.get("reuse"))})
+                for line, rule in zip(draft.lines, state["lines"], strict=True)
+            ]
+            if "lines" in state
+            else draft.lines,
             purpose=draft.purpose,
             budget_cents=state.get("budget_cents"),
             assignment_intent="buy_then_assign"
@@ -116,11 +172,14 @@ class WorkspaceDraft:
 
     def view(self, row, state, ref):
         demand = self.demand(state) if not ref else None
+        pending = self.pending_quantities(state) if not ref else []
         return {
             "version": row["version"],
             "draft": demand.view() if demand else None,
             "request_ref": {"kind": ref["request_kind"], "id": ref["request_id"]} if ref else None,
             "changed_fields": state.get("workspace_changed_fields", []),
+            **({"structured": True} if demand and "lines" in state else {}),
+            **({"pending_quantity_item_ids": pending} if pending else {}),
         }
 
     async def get(self):
@@ -129,34 +188,71 @@ class WorkspaceDraft:
 
     def validate_edit(self, row, state, ref, body):
         self.conversations.version(row, body.expected_version)
+        if not ref and self.pending_quantities(state):
+            raise ApprovalError(409, "assistant_procurement_quantity_unresolved")
         original = self.demand(state)
-        if ref or not original or original.assignment_intent != "buy_then_assign":
+        if (
+            ref
+            or not original
+            or (
+                original.assignment_intent != "buy_then_assign"
+                and ("lines" not in state or len(original.lines) == 1)
+            )
+        ):
             raise ApprovalError(409, "assistant_procurement_workspace_not_editable")
         if (body.draft.assignment_intent, body.draft.budget_cents) != (
             original.assignment_intent,
             original.budget_cents,
         ):
             raise ApprovalError(409, "assistant_procurement_workspace_constraints_changed")
-        line = body.draft.lines[0]
-        if line.reuse != original.lines[0].reuse:
+        validate_lines(body.draft.lines)
+        if "lines" in state:
+            self.edited_state(state, body.draft)
+        elif len(body.draft.lines) != 1 or body.draft.lines[0].reuse != original.lines[0].reuse:
             raise ApprovalError(409, "assistant_procurement_workspace_constraints_changed")
-        if (
-            len(set(line.assignee_ids)) != len(line.assignee_ids)
-            or len(line.assignee_ids) > line.quantity
-        ):
-            raise ApprovalError(422, "assistant_procurement_draft_invalid")
         return original
 
     @staticmethod
-    def validate_purchase(state, draft):
-        line = draft.lines[0]
-        if state.get("reuse") or line.reuse:
+    def edited_state(state, draft):
+        return sync_saved_lines(dict(state), Draft(lines=draft.lines, purpose=draft.purpose))
+
+    async def purchase(self, state, draft, approvals):
+        require_resolved(state)
+        structured = "lines" in state
+        if not structured and (state.get("reuse") or draft.lines[0].reuse):
             raise ApprovalError(409, "assistant_procurement_workspace_reuse_not_supported")
         if not draft.purpose.strip():
             raise ApprovalError(422, "assistant_procurement_purpose_pending")
-        if line.quantity == 1 and not line.assignee_ids:
+        if any(line.quantity == 1 and not line.assignee_ids for line in draft.lines):
             # The original P7 contract assigns a single seat with no recipient to self.
             raise ApprovalError(409, "assistant_procurement_single_unassigned_unsupported")
+        department, lines, counts, condition, topup = await allocate(
+            approvals,
+            self.subject,
+            self.edited_state(state, draft),
+            draft.lines,
+        )
+        if condition:
+            raise ApprovalError(409, "assistant_procurement_condition_not_met")
+        if topup:
+            raise ApprovalError(409, "assistant_procurement_topup_required")
+        if any(
+            len(line.assignee_ids)
+            < (line.quantity if draft.assignment_intent == "assign_now" else count["reuse"])
+            for line, count in zip(draft.lines, counts, strict=True)
+        ):
+            raise ApprovalError(409, "assistant_procurement_assignees_pending")
+        return department, lines, counts
+
+    @staticmethod
+    def allocation_digest(draft, department, lines):
+        return digest({"draft": draft.view(), "department_id": department, "lines": lines})
+
+    @staticmethod
+    def uses_line_quotes(state, draft):
+        return "lines" in state and (
+            len(draft.lines) > 1 or bool(state["lines"][0].get("reuse") or draft.lines[0].reuse)
+        )
 
     async def save(self, body, check):
         async with self.state(write=True) as (conn, row, state, ref):
@@ -170,8 +266,19 @@ class WorkspaceDraft:
     async def quote(self, body, fetch):
         async with self.state(write=True) as (conn, row, state, ref):
             self.validate_edit(row, state, ref, body)
-            self.validate_purchase(state, body.draft)
-            return await fetch(body.draft, self.conversations.approvals.on_connection(conn))
+            approvals = self.conversations.approvals.on_connection(conn)
+            await approvals.require(self.subject, "approval.create")
+            department, lines, counts = await self.purchase(state, body.draft, approvals)
+            quotes = await fetch(body.draft, counts)
+            if not self.uses_line_quotes(state, body.draft):
+                return quotes[0]
+            return {
+                "lines": [
+                    {**count, "quote": quote} for count, quote in zip(counts, quotes, strict=True)
+                ],
+                "total_cents": sum(quote["total_cents"] for quote in quotes if quote is not None),
+                "allocation_digest": self.allocation_digest(body.draft, department, lines),
+            }
 
     @staticmethod
     def require_matching_submit(ref, body, key):
@@ -195,14 +302,31 @@ class WorkspaceDraft:
                 self.require_matching_submit(ref, body, key)
                 return self.view(row, state, ref)
             original = self.validate_edit(row, state, ref, body)
-            self.validate_purchase(state, body.draft)
             service.safe({"purpose": body.draft.purpose, "exception_reason": body.exception_reason})
             if (
                 body.draft.budget_cents is not None
                 and body.expected_total_cents > body.draft.budget_cents
             ):
                 raise ApprovalError(409, "assistant_procurement_over_budget")
-            result = await create(service.approvals.on_connection(conn), action_id)
+            approvals = service.approvals.on_connection(conn)
+            await approvals.require(subject, "approval.create")
+            department, lines, counts = await self.purchase(state, body.draft, approvals)
+            if self.uses_line_quotes(state, body.draft):
+                if body.quotes is None or body.allocation_digest != self.allocation_digest(
+                    body.draft, department, lines
+                ):
+                    raise ApprovalError(409, "assistant_procurement_draft_or_inventory_changed")
+                quotes = body.quotes
+            elif body.quote is not None:
+                quotes = [body.quote]
+            else:
+                raise ApprovalError(422, "procurement_workspace_quote_shape_invalid")
+            for line, count, quote in zip(lines, counts, quotes, strict=True):
+                if bool(count["purchase"]) != bool(quote):
+                    raise ApprovalError(409, "procurement_explicit_quote_confirmation_required")
+                if quote:
+                    line["quote"] = quote
+            result = await create(approvals, action_id, lines)
             if not result.get("id"):
                 raise ApprovalError(409, "assistant_original_submission_blocked")
             if body.draft != original:
@@ -241,14 +365,24 @@ class WorkspaceDraft:
 
     async def persist(self, conn, row, state, draft, original):
         service, subject, sid = self.conversations, self.subject, self.sid
-        line = draft.lines[0]
-        state = {
-            **state,
-            "item_id": line.item_id,
-            "quantity": line.quantity,
-            "purpose": draft.purpose,
-            "draft": Draft(lines=draft.lines, purpose=draft.purpose).model_dump(mode="json"),
-        }
+        saved = Draft(lines=draft.lines, purpose=draft.purpose).model_dump(mode="json")
+        state = self.edited_state(state, draft)
+        if "lines" not in state:
+            line = draft.lines[0]
+            state.update(item_id=line.item_id, quantity=line.quantity)
+        else:
+            saved = {
+                **saved,
+                **(state.get("draft") or {}),
+                "lines": saved["lines"],
+                "purpose": draft.purpose,
+            }
+            if len(draft.lines) == 1:
+                current = state["lines"][0]
+                for key in ("item_id", "quantity", "assignee_ids", "reuse", "topup", "topup_limit"):
+                    if key in state:
+                        state[key] = current.get(key)
+        state.update(purpose=draft.purpose, draft=saved)
         changed = [
             key for key in ("lines", "purpose") if getattr(draft, key) != getattr(original, key)
         ]

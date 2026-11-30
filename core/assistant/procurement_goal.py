@@ -14,11 +14,27 @@ FUZZY = re.compile(
     rf"[一两二三四五六七八九十]\s*[一两二三四五六七八九十]\s*{UNITS}"
     rf"|(?:{NUMBER})\s*(?:到|至|～|~|—|-|、|/|或)\s*(?:{NUMBER})\s*{UNITS}"
     r"|(?:几个|几席|几份|几套|多少席|若干|大概|大约|左右|上下|[一两二三四五六七八九十]来[个席套份])"
+    rf"|(?:{NUMBER})\.[0-9]+\s*{UNITS}|(?:{NUMBER})\s*(?:箱|打)"
+    rf"|(?:[-−]\s*|负\s*)(?:{NUMBER})\s*{UNITS}"
 )
 START = re.compile(
     r"开始办理采购|申请采购|采购申请|(?:给|为|替)[^，。；！？]{1,20}(?:办|买|采购)|"
     r"(?:帮我|替我|请|我要|我想)(?:办理|买|订购|申请|采购)|"
     r"(?:买|订购|购买|新购|采购|办理?)\s*[0-9一两二三四五六七八九十几若干]"
+)
+NAMED_PURCHASE_APPLICATION = re.compile(
+    r"(?:^|[，。；,;！!])\s*(?:(?:请|麻烦|帮我|我要|我想|先|就)\s*)*"
+    r"(?:给|为|替)\s*[^，。；！？,;!?]{1,100}?\s*申请(?:采购)?\s*"
+    rf"(?:{NUMBER})\s*席(?![^，。；！？,;!?]*[？?])"
+)
+_DRAFT_REQUEST = re.compile(
+    r"^(?:那就\s*)?(?:请|帮我|替我|麻烦)\s*(?:帮我\s*)?(?:准备|拟)\s*"
+    r"(?:一份\s*)?采购草稿\s*(?=[:：,，。；;！!]|$)"
+)
+_NEW_SEAT_REQUEST = re.compile(
+    rf"^(?:请\s*)?(?:新建|创建)\s*`?[A-Za-z0-9_-]+-seat`?\s*(?:{NUMBER})\s*席"
+    r"(?=\s*(?:[，,。；;！!]|$))",
+    re.IGNORECASE,
 )
 CONDITIONAL = re.compile(
     r"(?:有|够)[^，。；！？]{0,16}(?:空(?:闲|余|席)|可复用|许可)"
@@ -31,21 +47,34 @@ INQUIRY = re.compile(
     r"(?:吗|么)[？?]?$|先问|查一下|了解|估算|报价"
 )
 NEGATED = re.compile(
-    r"(?:暂不|先不|不用|不要|不必|不想|不打算|不再|不考虑|无需|无须|别|不)"
+    r"(?:暂不|先不|不用|不要|不必|不想|不打算|不再|不考虑|不是|并非|无需|无须|别|不)"
     r"(?:再|先|直接|同意|允许|已经|需要|考虑|用|要|想|必|给|替|帮|为|我|您|你|\s){0,12}"
     r"(?:提交|办理?|采购|购买|订购|新购|补买|补购|买)"
 )
-TOPUP = re.compile(rf"(?:同意|允许|可以|只|最多|就)?\s*(?:补买|补购|买差额)\s*({NUMBER})\s*{UNITS}")
+TOPUP = re.compile(
+    rf"(?:同意|允许|可以|只|最多|就)?\s*(?:补买|补购|买差额)\s*"
+    rf"(?:最多|至多|不超过|不超)?\s*({NUMBER})\s*{UNITS}"
+)
+_TOPUP_BOUND = re.compile(
+    r"(?:最多|至多|不超过|不超)\s*(?:补买|补购)|(?:补买|补购)\s*(?:最多|至多|不超过|不超)"
+)
 FILL = re.compile(
     r"(?:不足|不够|缺口|差额)[^，。；！？]{0,8}(?:补买|补购|新购|买)|"
     r"(?:补买|补购|新购|买)[^，。；！？]{0,6}(?:差额|缺口)"
 )
-BUDGET = re.compile(r"预算|最多(?:花|付|用)|不超过|不超|上限")
+_BUDGET_WORDS = r"上限|最高|最多|不能超过|不超过|不超|是|为|[:：=]"
+_BUDGET_EDIT = r"改[成为到]|调整[为到]|更正[为到]"
 MONEY = re.compile(
     r"(?<![0-9.\-−])(?:人民币|[¥￥])?\s*"
     r"([0-9]+(?:\.[0-9]{1,2})?|[零一两二三四五六七八九十百千万]+)"
     r"\s*(万|千|百)?\s*(?:元|块(?:钱)?|人民币)"
 )
+# An isolated "最多 50 元" is a cap; "最多 2 席" and an original-price remark are not.
+BUDGET = re.compile(
+    rf"预算|最多(?:花|付|用)|不能超过|不超过|不超|上限|"
+    rf"(?<![^，。；！？,;!?\n])\s*最多(?=\s*{MONEY.pattern})"
+)
+SELF_NAMES = ("我自己", "我本人", "本人", "我")
 SELF_RECIPIENT = re.compile(
     r"(?:给|为|替)我(?:自己|本人)?(?:用|使用)|我自己用|"
     rf"(?:其中\s*)?({NUMBER})\s*[席套份]\s*(?:分配)?给我(?:自己|本人)?(?=\s*[,，。；;！!？?]|\s*$)"
@@ -56,23 +85,35 @@ def number(raw):
     return int(raw) if raw.isascii() and raw.isdigit() else NUMBERS[raw]
 
 
+def is_draft_request(text: str) -> bool:
+    """Recognize a direct request to prepare a draft, not a question about it."""
+    return bool(
+        _DRAFT_REQUEST.match(text.strip()) or _NEW_SEAT_REQUEST.match(text.strip())
+    ) and not ("？" in text or "?" in text or INQUIRY.search(text))
+
+
 def budget_cents(text):
     marker = BUDGET.search(text)
     if not marker:
         return False, None
-    fragment = re.split(r"[，。；！？,;!?]", text[marker.end() :], maxsplit=1)[0]
-    amount = MONEY.search(fragment)
+    fragment = re.split(r"[，。；！？,;!?]", text[marker.end() :], maxsplit=1)[0].strip()
+    fragment = re.sub(rf"^(?:(?:{_BUDGET_WORDS})\s*)+", "", fragment)
+    if re.match(r"(?:不是|并非|不要|不用|不变|不(?:再)?(?:改|调整|变更|提高|降低))", fragment):
+        return False, None
+    if correction := re.search(_BUDGET_EDIT, fragment):
+        former = re.sub(r"^(?:从|由)\s*", "", fragment[: correction.start()].strip())
+        if former and not MONEY.fullmatch(former):
+            return True, None
+        fragment = fragment[correction.end() :].strip()
+    amount = MONEY.fullmatch(fragment)
     if not amount:
-        return True, None
-    if re.search(
-        r"(?:负|[-−]\s*|(?:[0-9]|[十百千万])\s*(?:到|至|~|～|或))$",
-        fragment[: amount.start()].rstrip(),
-    ):
         return True, None
     raw, scale = amount.groups()
     if raw.isascii():
         value = Decimal(raw)
     else:
+        if re.search(r"[百千万][一两二三四五六七八九]$", raw):
+            return True, None
         units = {"十": 10, "百": 100, "千": 1000, "万": 10000}
         value = group = digit = 0
         for char in raw:
@@ -105,7 +146,14 @@ def requirement_update(text, previous=None, *, started=False):
         NEGATED.search(clause) and re.search(r"补买|补购|新购|不够|缺口", clause)
         for clause in clauses
     )
-    explicit = conditional or (bool(START.search(affirmative)) and not inquiry)
+    explicit = (
+        conditional
+        or is_draft_request(text)
+        or (
+            not inquiry
+            and bool(START.search(affirmative) or NAMED_PURCHASE_APPLICATION.search(text))
+        )
+    )
     if explicit and (conditional or not old.get("intent")):
         state["intent"] = "conditional" if conditional or unsupported else "start"
     if not (started or explicit or old):
@@ -124,6 +172,8 @@ def requirement_update(text, previous=None, *, started=False):
         state.update(reuse=state.get("reuse") or "preferred", topup="none", topup_limit=None)
     elif topup and state.get("reuse") != "required":
         state.update(reuse="preferred", topup="fixed", topup_limit=number(topup[1]))
+    elif _TOPUP_BOUND.search(affirmative):
+        state.update(reuse=state.get("reuse") or "preferred", topup="none", topup_limit=None)
     elif fill and state.get("reuse") != "required":
         state.update(reuse="preferred", topup="fill", topup_limit=None)
     has_budget, cents = budget_cents(text)
@@ -164,19 +214,23 @@ def requirement_update(text, previous=None, *, started=False):
         state["deferred_assignment"] = True
     elif re.search(r"名单已齐|人员已定|先指定(?:接收人|人员|使用人)|不(?:再)?先买后分配", text):
         state["deferred_assignment"] = False
-    purpose = re.search(r"(?:用途(?:改为|改成|是|[：:])|用于)\s*([^，。；！？]+)", text)
+    purpose = re.search(
+        r"(?:用途(?:改为|改成|是|[：:])|用于|(?<!不)(?<!不是)(?<!并非)用来)"
+        r"\s*([^，。；！？]+)",
+        text,
+    )
     if purpose:
         state["purpose"] = purpose[1].strip()[:500]
     return state
 
 
-def named_recipients(text, directory):
+def _recipient_tokens(directory):
     department = directory["department_id"]
     same_dept = [p for p in directory["items"] if p["department_id"] == department]
     people_by_name = {}
     for person in same_dept:
         name = person.get("display_name")
-        if name:
+        if name and name not in SELF_NAMES:
             people_by_name.setdefault(name, []).append(person["id"])
     tokens = {}
     for name, ids in people_by_name.items():
@@ -184,10 +238,10 @@ def named_recipients(text, directory):
             tokens[name] = (ids[0], False)
     for person in same_dept:
         pid = person["id"]
-        if pid and pid not in tokens:
+        if pid and pid not in tokens and pid not in SELF_NAMES:
             tokens[pid] = (pid, True)
     if not tokens:
-        return []
+        return {}, r"(?!)"
     ordered = sorted(tokens, key=len, reverse=True)
     parts = [
         rf"(?<![A-Za-z0-9_-]){re.escape(tok)}(?![A-Za-z0-9_-]|部门|团队|组)"
@@ -195,13 +249,20 @@ def named_recipients(text, directory):
         else re.escape(tok)
         for tok in ordered
     ]
-    token_pat = f"(?:{'|'.join(parts)})"
+    return {token: pid for token, (pid, _) in tokens.items()}, f"(?:{'|'.join(parts)})"
+
+
+def named_recipients(text, directory):
+    tokens, token_pat = _recipient_tokens(directory)
     token_re = re.compile(token_pat)
     sep = r"(?:\s*(?:和|与|及|跟|还有|、|,|/|\+)\s*|\s+)"
     chain = rf"{token_pat}(?:{sep}{token_pat})*"
-    prefix = rf"(?:分配给|(?:人员|接收人|使用人)(?:是|为)?[：:]?|给|为|供)\s*(?P<list>{chain})"
+    prefix = (
+        rf"(?:分配给|(?:人员|接收人|使用人|名单)\s*(?:是|为|改为|改成)?\s*[：:]?|给|为|供)"
+        rf"\s*(?P<list>{chain})"
+    )
     suffix = rf"(?P<list>{chain})\s*(?:已确定|已确认|使用|来用)"
-    negation = re.compile(r"不|别|暂缓|待定|未定|换掉")
+    negation = re.compile(r"不|(?<!分)别|暂缓|待定|未定|换掉")
     result = []
     for raw_clause in re.split(r"[，。；！？;!?]", text):
         sub_clauses = raw_clause.split(",") if negation.search(raw_clause) else [raw_clause]
@@ -211,11 +272,13 @@ def named_recipients(text, directory):
             for pattern in (prefix, suffix):
                 for match in re.finditer(pattern, clause):
                     for tok_match in token_re.finditer(match.group("list")):
-                        result.append(tokens[tok_match.group(0)][0])
+                        result.append(tokens[tok_match.group(0)])
     return list(dict.fromkeys(result))
 
 
 def requirement_ask(state):
+    if state.get("intent") == "withdrawn":
+        return {"type": "withdrawn", "question": "采购办理已暂停。", "options": []}
     if state.get("condition_pending"):
         return {"type": "condition", "question": "请明确可核验的采购条件。", "options": []}
     if state.get("quantity_pending"):
@@ -226,6 +289,12 @@ def requirement_ask(state):
         }
     if state.get("budget_pending"):
         return {"type": "budget", "question": "本次最多可新增支付多少元？", "options": []}
+    if state.get("assignees_over_quantity"):
+        return {
+            "type": "assignees",
+            "question": "使用人数超过席位数，请调整席位数或名单。",
+            "options": [],
+        }
     return None
 
 
@@ -241,12 +310,20 @@ def catalog_matches(text, catalog):
 
 
 def require_resolved(state):
+    if state.get("intent") == "withdrawn":
+        raise ApprovalError(409, "assistant_procurement_intent_withdrawn")
     if state.get("condition_pending"):
         raise ApprovalError(409, "assistant_procurement_condition_unresolved")
     if state.get("quantity_pending"):
         raise ApprovalError(409, "assistant_procurement_quantity_unresolved")
     if state.get("budget_pending"):
         raise ApprovalError(409, "assistant_procurement_budget_unresolved")
+    if state.get("assignees_over_quantity") or any(
+        line.get("department_roster_issue") for line in state.get("lines", [])
+    ):
+        raise ApprovalError(409, "assistant_procurement_assignees_pending")
+    if state.get("lines") and state.get("pending_line") is not None:
+        raise ApprovalError(409, "assistant_procurement_item_required")
 
 
 def project_goal(goal, business, user, sources, parents=None, history=()):

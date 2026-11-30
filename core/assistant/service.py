@@ -9,8 +9,7 @@ import psycopg
 from cryptography.fernet import InvalidToken
 from psycopg.types.json import Jsonb
 
-from core.assistant import procurement_draft, submitted_procurement
-from core.assistant.procurement_goal import named_recipients, requirement_ask, requirement_update
+from core.assistant import procurement_conversation, procurement_draft, submitted_procurement
 from core.errors import ApprovalError
 from core.graph.approval_service import digest
 from core.graph.workflow import Redactor
@@ -359,15 +358,24 @@ class Conversations:
             if prior:
                 if prior["input_hash"] != fingerprint:
                     raise ApprovalError(409, "assistant_turn_key_payload_mismatch")
+                saved = self.open(subject, sid, prior["content"])
                 return {
                     "turn_key": str(body.turn_key),
                     "version": prior["version"],
                     "replayed": True,
                     **(
                         {
-                            "requirement_state": self.open(subject, sid, prior["content"]).get(
-                                "requirement_state", {}
-                            )
+                            "requirement_state": saved.get("requirement_state", {}),
+                            **(
+                                {"current_revision": saved["current_revision"]}
+                                if "current_revision" in saved
+                                else {}
+                            ),
+                            **(
+                                {"procurement_reply": saved["procurement_reply"]}
+                                if saved.get("procurement_reply")
+                                else {}
+                            ),
                         }
                         if row["business_type"] == "procurement"
                         else {}
@@ -412,7 +420,12 @@ class Conversations:
                     action="create_new_business_conversation",
                 )
             followup = None
-            if row["business_type"] == "procurement" and view["submissions"]:
+            read_only = False
+            if (
+                row["business_type"] == "procurement"
+                and view["submissions"]
+                and "procurement_draft" not in safe["facts"]
+            ):
                 followup = await submitted_procurement.followup(
                     conn,
                     self.approvals.on_connection(conn),
@@ -425,83 +438,16 @@ class Conversations:
                     draft["purpose"] = self.safe(draft["purpose"])
                 safe.update(followup)
                 safe["requirement_state"] = view.get("requirement_state", {})
+                read_only = bool(followup.get("procurement_reply"))
             elif row["business_type"] == "procurement":
-                current = view.get("requirement_state", {})
-                raw_draft = safe["facts"].get("procurement_draft")
-                text = safe.get("selected_content", safe["content"])
-                synthetic = raw_draft is not None and text in {
-                    "保存采购草稿",
-                    "已明确采购使用人、商品与数量，准备新方案",
-                }
-                state = (
-                    dict(current) if synthetic else requirement_update(text, current, started=True)
+                state, reply, read_only = await procurement_conversation.process(
+                    self, subject, view, safe, conn
                 )
-                item_id = safe["facts"].get("procurement_item_id")
-                if isinstance(item_id, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", item_id):
-                    if current.get("item_id") and item_id != current["item_id"]:
-                        state.update(topup="none", topup_limit=None)
-                    state["item_id"] = item_id
-                check_condition = state.get("intent") == "conditional" and (
-                    not current.get("intent")
-                    or current.get("intent") != "conditional"
-                    or current.get("item_id") != state.get("item_id")
-                    or current.get("quantity") != state.get("quantity")
-                    or (current.get("ask") and not requirement_ask(state))
-                )
-                if check_condition and not requirement_ask(state):
-                    if self.adapters:
-                        state["item_id"] = await procurement_draft.resolve_condition_item(
-                            self.adapters.http_request, subject, text, state.get("item_id")
-                        )
-                    inventory = await procurement_draft.check_condition(
-                        self.approvals.on_connection(conn), subject, state
-                    )
-                    if inventory["available"] < inventory["required"]:
-                        raise ApprovalError(409, "assistant_procurement_condition_not_met")
-                if raw_draft is not None:
-                    state["draft"] = procurement_draft.save(state, raw_draft)
-                    state["purpose"] = state["draft"]["purpose"]
-                    if len(state["draft"]["lines"]) == 1:
-                        state["assignee_ids"] = state["draft"]["lines"][0]["assignee_ids"]
-                    if (
-                        state.get("topup") in {"fixed", "fill"}
-                        and len(state["draft"]["lines"]) == 1
-                    ):
-                        line = state["draft"]["lines"][0]
-                        state.setdefault("item_id", line["item_id"])
-                        state.setdefault("quantity", line["quantity"])
-                elif state.get("intent") and not safe.get("business_clarification"):
-                    from apps.api.procurement import people
-
-                    directory = await people(subject, self.approvals.on_connection(conn))
-                    known = named_recipients(text, directory)
-                    if state.get("self_reference") and any(
-                        p["id"] == subject.id for p in directory["items"]
-                    ):
-                        known.append(subject.id)
-                    if known:
-                        merged = list(
-                            dict.fromkeys(
-                                [
-                                    *state.get("assignee_ids", []),
-                                    *known,
-                                ]
-                            )
-                        )
-                        state["assignee_ids"] = merged
-                        draft = state.get("draft")
-                        if (
-                            draft
-                            and not draft.get("revision_of")
-                            and len(draft.get("lines", [])) == 1
-                            and len(merged) <= draft["lines"][0]["quantity"]
-                        ):
-                            state["draft"] = {
-                                **draft,
-                                "lines": [{**draft["lines"][0], "assignee_ids": merged}],
-                            }
-                state["ask"] = requirement_ask(state)
                 safe["requirement_state"] = state
+                if reply:
+                    safe["procurement_reply"] = self.safe(reply)
+            if read_only and row["current_revision"] is not None:
+                safe["current_revision"] = row["current_revision"]
             await conn.execute(
                 "INSERT INTO "
                 "assistant_turns(session_id,turn_key,input_hash,version,content) "
@@ -509,8 +455,8 @@ class Conversations:
                 (sid, str(body.turn_key), fingerprint, version, self.seal(subject, sid, safe)),
             )
             await conn.execute(
-                "UPDATE memory_sessions SET version=%s,current_revision=NULL WHERE id=%s",
-                (version, sid),
+                "UPDATE memory_sessions SET version=%s,current_revision=%s WHERE id=%s",
+                (version, row["current_revision"] if read_only else None, sid),
             )
             await self.event(
                 conn, sid, "turn_saved", {"version": version, "turn_key": str(body.turn_key)}
@@ -520,6 +466,16 @@ class Conversations:
                 "version": version,
                 "replayed": False,
                 "business_clarification": safe.get("business_clarification"),
+                **(
+                    {"current_revision": safe["current_revision"]}
+                    if "current_revision" in safe
+                    else {}
+                ),
+                **(
+                    {"procurement_reply": safe["procurement_reply"]}
+                    if safe.get("procurement_reply")
+                    else {}
+                ),
                 **(
                     {"requirement_state": safe["requirement_state"]}
                     if "requirement_state" in safe

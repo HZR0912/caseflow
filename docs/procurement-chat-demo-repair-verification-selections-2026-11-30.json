@@ -1,0 +1,237 @@
+{
+  "date": "2026-11-30",
+  "session": "92eec20c1a344352bd4bfd03f07f7fcf",
+  "database": "caseflow_verify_5c374452cfd2404fbdacbb2543071713",
+  "source": [
+    {
+      "path": "scripts/procurement_chat_demo.py",
+      "sha256": "12665ee5cfe2f30ecc69f05b3db859883682d74a66fa3289ad7ac9f54a53cc47"
+    },
+    {
+      "path": "tests/test_procurement_chat_demo.py",
+      "sha256": "3c98a35de2910744314a87e6af3c78a22946b8e395572ae633b99d54ef447379"
+    },
+    {
+      "path": "scripts/procurement_conversation_acceptance_browser.mjs",
+      "sha256": "855eddbc74163c9c7371de18909b6a70d56367a1d56c5e1a47315b7f990c9f48"
+    },
+    {
+      "path": "tmp/procurement-chat-demo/92eec20c1a344352bd4bfd03f07f7fcf/src/scripts/procurement_chat_demo.py",
+      "sha256": "12665ee5cfe2f30ecc69f05b3db859883682d74a66fa3289ad7ac9f54a53cc47"
+    },
+    {
+      "path": "tmp/procurement-chat-demo/92eec20c1a344352bd4bfd03f07f7fcf/src/scripts/procurement_conversation_acceptance_browser.mjs",
+      "sha256": "0f5ca4bdb78da54316c2c0115bf3c0860c50ebd12c7f4cc329d0dbed27fbc6f3"
+    }
+  ],
+  "checks": [
+    {
+      "name": "red",
+      "command": "python -m pytest tests/test_procurement_chat_demo.py -q --tb=short",
+      "exit_code": 1,
+      "boundary": "real Settings and Fernet; Popen and Redis boundary fixtures",
+      "evidence": [
+        {
+          "path": "tmp/procurement-chat-demo-repair-20261130-025442/supplier-key-red.log",
+          "sha256": "70168e3cbc0695e2bb993e6b91c40e8bcd9e6841092ed3bd986e6fbd6bd80e67"
+        }
+      ]
+    },
+    {
+      "name": "green",
+      "command": "python -m pytest tests/test_procurement_chat_demo.py -q --tb=short",
+      "exit_code": 0,
+      "boundary": "same targeted fixture",
+      "evidence": [
+        {
+          "path": "tmp/procurement-chat-demo-repair-20261130-025442/supplier-key-final.log",
+          "sha256": "85c90c29aff53bd090e2c453ed1dc58c476e14803063014ce53739f7b97796cc"
+        }
+      ]
+    },
+    {
+      "name": "python compile",
+      "command": "python -m py_compile scripts/procurement_chat_demo.py tests/test_procurement_chat_demo.py",
+      "exit_code": 0
+    },
+    {
+      "name": "ruff lint",
+      "command": "python -m ruff check scripts/procurement_chat_demo.py tests/test_procurement_chat_demo.py",
+      "exit_code": 0
+    },
+    {
+      "name": "ruff formatting",
+      "command": "python -m ruff format --check scripts/procurement_chat_demo.py tests/test_procurement_chat_demo.py",
+      "exit_code": 0
+    },
+    {
+      "name": "launch",
+      "command": "python -m scripts.procurement_chat_demo start --verify-business",
+      "exit_code": 0,
+      "boundary": "real API, worker, Redis, PostgreSQL, OPA and MockCorp; model disabled; vue-tsc and Vite",
+      "evidence": [
+        {
+          "path": "tmp/procurement-chat-demo-repair-20261130-025442/business-launch-final.log",
+          "sha256": "3e17fe392909e293bb7536f46695171e75fa64debc32e5b4741a79f942439d18"
+        },
+        {
+          "path": "tmp/procurement-chat-demo-repair-20261130-025442/live-verifier.log",
+          "sha256": "ae770bd38d480ab5cf8761b481c559dd0de06d7d5ff89ec17a302f4911f1015c"
+        },
+        {
+          "path": "tmp/procurement-chat-demo-repair-20261130-025442/live-api.log",
+          "sha256": "103db204f0d88e1019664776fdc6ddbb3ccea28200c3df31a0e9151a83b49cbc"
+        },
+        {
+          "path": "tmp/procurement-chat-demo-repair-20261130-025442/live-worker.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "tmp/procurement-chat-demo-repair-20261130-025442/live-supplier.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "name": "browser replay 1",
+      "command": "python tmp/procurement-chat-demo-repair-20261130-025442/replay.py <run's session id>",
+      "exit_code": 1,
+      "boundary": "real browser and isolated demo services, no response substitution, read-only database evidence",
+      "evidence": [
+        {
+          "path": "tmp/procurement-chat-demo-repair-20261130-025442/browser-replay-1.log",
+          "sha256": "31487f119c9d30545410547db3553aa7eb6e52b68df208ccb75256da39cb9581"
+        }
+      ]
+    },
+    {
+      "name": "browser replay 2",
+      "command": "python tmp/procurement-chat-demo-repair-20261130-025442/replay.py <run's session id>",
+      "exit_code": 1,
+      "boundary": "real browser and isolated demo services, no response substitution, read-only database evidence",
+      "evidence": [
+        {
+          "path": "tmp/procurement-chat-demo-repair-20261130-025442/browser-replay-2.log",
+          "sha256": "f734186ecc5a5680fae03bcc06e245fcd87713c6b5d036b579a18b41b9565e35"
+        }
+      ]
+    },
+    {
+      "name": "browser replay 3",
+      "command": "python tmp/procurement-chat-demo-repair-20261130-025442/replay.py <run's session id>",
+      "exit_code": 1,
+      "boundary": "real browser and isolated demo services, no response substitution, read-only database evidence",
+      "evidence": [
+        {
+          "path": "tmp/procurement-chat-demo-repair-20261130-025442/browser-replay-3.log",
+          "sha256": "e1111ab5ca598c32f74cc326a1e3d669ed6c52cbbe8593b19390caad5e9c222c"
+        }
+      ]
+    },
+    {
+      "name": "browser replay 4",
+      "command": "python tmp/procurement-chat-demo-repair-20261130-025442/replay.py <run's session id>",
+      "exit_code": 0,
+      "boundary": "real browser and isolated demo services, no response substitution, read-only database evidence",
+      "evidence": [
+        {
+          "path": "tmp/procurement-chat-demo-repair-20261130-025442/browser-replay-4.log",
+          "sha256": "b5cef735c76f2522d0bd1c2ea47ba10403617cf02c3f4278f446cdb5150b18aa"
+        },
+        {
+          "path": "tmp/procurement-chat-demo/92eec20c1a344352bd4bfd03f07f7fcf/records/business-replay-f3087c87/result.json",
+          "sha256": "46d7bef5498173ab9d8f321b4f581d8ae14191e41c52c0bbb5dc3636c0344173"
+        },
+        {
+          "path": "tmp/procurement-chat-demo/92eec20c1a344352bd4bfd03f07f7fcf/records/business-replay-f3087c87/03-budget-blocked.json",
+          "sha256": "fb353d7f1666af7ccf87f497c57251739b971c587affa49cc69415ac3d8e1270"
+        },
+        {
+          "path": "tmp/procurement-chat-demo/92eec20c1a344352bd4bfd03f07f7fcf/records/business-replay-f3087c87/04-budget-readonly.json",
+          "sha256": "313d17f125f7e52d9dfa03fdf2ef8a198d7952601526898244fa43949f4fff65"
+        },
+        {
+          "path": "tmp/procurement-chat-demo/92eec20c1a344352bd4bfd03f07f7fcf/records/business-replay-f3087c87/07-formal-quote.json",
+          "sha256": "1ff9abe2405b6aa8c72c742b4a15e6f5f2503947e4ce7607140ddfc289fc5688"
+        },
+        {
+          "path": "tmp/procurement-chat-demo/92eec20c1a344352bd4bfd03f07f7fcf/records/business-replay-f3087c87/08-before-confirm.json",
+          "sha256": "313d17f125f7e52d9dfa03fdf2ef8a198d7952601526898244fa43949f4fff65"
+        },
+        {
+          "path": "tmp/procurement-chat-demo/92eec20c1a344352bd4bfd03f07f7fcf/records/business-replay-f3087c87/09-confirm-once.json",
+          "sha256": "16a7f67c728b303ec2de34d17bf4f28bf558d1b09eea2775cc3b36eac50a5073"
+        },
+        {
+          "path": "tmp/procurement-chat-demo/92eec20c1a344352bd4bfd03f07f7fcf/records/business-replay-f3087c87/10-after-confirm.json",
+          "sha256": "fccdb0afe847e6b15bd86b08a133c6715923006e93d82687cd6681acc1a38180"
+        },
+        {
+          "path": "tmp/procurement-chat-demo/92eec20c1a344352bd4bfd03f07f7fcf/records/business-replay-f3087c87/11-independent-approval.json",
+          "sha256": "53c2321851f21f16a0aa1c49cdbae7b162b5eee099f73fa05bf31ce6e4a7e900"
+        },
+        {
+          "path": "tmp/procurement-chat-demo/92eec20c1a344352bd4bfd03f07f7fcf/records/business-replay-f3087c87/12-employee-readback.json",
+          "sha256": "0d04eb338d2c5f90072dd87ff535bd1ffdd905c4892690b7e1843ea4e97f1470"
+        },
+        {
+          "path": "tmp/procurement-chat-demo/92eec20c1a344352bd4bfd03f07f7fcf/records/business-replay-f3087c87/13-readonly-receipt-ledger.json",
+          "sha256": "f8c8cf8b1017e852e4e37b2713dc84af364cde46d8722e1331bcb710e9a07d7d"
+        },
+        {
+          "path": "tmp/procurement-chat-demo/92eec20c1a344352bd4bfd03f07f7fcf/records/business-replay-f3087c87/browser-stderr.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "name": "desktop and narrow viewport evidence",
+      "command": "node tmp/procurement-chat-demo-repair-20261130-025442/capture.mjs <session directory> <record directory>",
+      "exit_codes": [
+        1,
+        1,
+        0,
+        0,
+        0
+      ],
+      "evidence": [
+        {
+          "path": "tmp/procurement-chat-demo-repair-20261130-025442/capture-1.log",
+          "sha256": "6cd80ee6e8808450fbd1d3447c889bdeac682a1d81f240cc071b2953bf473bf4"
+        },
+        {
+          "path": "tmp/procurement-chat-demo-repair-20261130-025442/capture-2.log",
+          "sha256": "b1b4da0e27a8fffdf2f262c25c32327229b4df49361c099f476c84c95d75e7e1"
+        },
+        {
+          "path": "tmp/procurement-chat-demo-repair-20261130-025442/capture-3.log",
+          "sha256": "e00557b12d3f9035422260430d7816206e9fedb66ecc7fecadef4b2dcdf5fa78"
+        },
+        {
+          "path": "tmp/procurement-chat-demo-repair-20261130-025442/capture-4.log",
+          "sha256": "bf4c6668c9acafed71e55b2d4a2f5a9761d5f1fdbd2f1f11091ff4ebd23fff3b"
+        },
+        {
+          "path": "tmp/procurement-chat-demo-repair-20261130-025442/capture-5.log",
+          "sha256": "86873caf8be2cdced639234e4f706d85059e53941ea77db19493f5e55d15e049"
+        },
+        {
+          "path": "tmp/procurement-chat-demo/92eec20c1a344352bd4bfd03f07f7fcf/records/business-replay-f3087c87/final-delivery-desktop.png",
+          "sha256": "47141362e103a3fe704069249de5506261dccd09fe5f88d374e4c8f0fd9a9398"
+        },
+        {
+          "path": "tmp/procurement-chat-demo/92eec20c1a344352bd4bfd03f07f7fcf/records/business-replay-f3087c87/final-delivery-mobile.png",
+          "sha256": "fea55e963afef44896fca7473e8fa347cd0f657ff6956446bf25fe5067e896ab"
+        },
+        {
+          "path": "tmp/procurement-chat-demo/92eec20c1a344352bd4bfd03f07f7fcf/records/business-replay-f3087c87/final-budget-desktop.png",
+          "sha256": "09f11748e6892d074adc00b1684e2ffa59775cde17afa596232b0c51f6e1d9b4"
+        },
+        {
+          "path": "tmp/procurement-chat-demo/92eec20c1a344352bd4bfd03f07f7fcf/records/business-replay-f3087c87/budget-warning-mobile-visible.png",
+          "sha256": "b599d90c218dcc6ca4b914406ab648c3270b809e31a74cd63caa1bf36265ca85"
+        }
+      ]
+    }
+  ]
+}

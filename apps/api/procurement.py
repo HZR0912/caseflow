@@ -15,6 +15,7 @@ from typing import Annotated
 import httpx
 from core.errors import ApprovalError
 from core.graph.contracts import StrictModel
+from core.policy.opa_client import PolicySubject
 from core.procurement import intake, refunds, supplier
 from core.procurement import policy as threshold_policy
 from core.tools.payload import PreparedApproval
@@ -139,17 +140,121 @@ async def people(
     service: ApprovalDep,
     include_mapping_version: Annotated[bool, Header()] = False,
 ):
-    from core.tools.preview_auth import digest
-
     async with service.connection() as conn:
         member, rows = await intake.directory_people(conn, subject)
-        items = []
-        for row in rows:
-            mappings = row.pop("mappings")
-            if include_mapping_version:
-                row["mapping_version"] = digest(mappings)
-            items.append({k: v for k, v in row.items() if v is not None})
-        return {"items": items, "department_id": (member or {}).get("department_id")}
+    return _people_view(member, rows, include_mapping_version=include_mapping_version)
+
+
+def _people_view(member, rows, *, include_mapping_version=False):
+    from core.tools.preview_auth import digest
+
+    items = []
+    for row in rows:
+        item = {k: v for k, v in row.items() if k != "mappings" and v is not None}
+        if include_mapping_version:
+            item["mapping_version"] = digest(row["mappings"])
+        items.append(item)
+    return {"items": items, "department_id": (member or {}).get("department_id")}
+
+
+_EMPLOYMENT_PERIOD = (
+    "(now() AT TIME ZONE 'Asia/Shanghai')::date "
+    "BETWEEN h.employment_start AND h.employment_end AS in_employment "
+)
+
+
+def _outside_employment(row):
+    return row["status"] == "inactive" or row["in_employment"] is False
+
+
+async def procurement_chat_directory(subject: SubjectDep, service: ApprovalDep):
+    """Read the people view plus a complete, chat-only own-department employee scope."""
+    identities: dict[str, PolicySubject | None] = {}
+    for record in service.approver_candidates():
+        if record.get("tenant") == subject.tenant:
+            actor = record["id"]
+            identities[actor] = (
+                None if actor in identities else PolicySubject.model_validate(record)
+            )
+
+    current = identities.get(subject.id)
+    if not subject.active or current is None or not current.active:
+        raise ApprovalError(403, "subject_inactive")
+
+    employee_ids = None
+    async with service.connection() as conn:
+        owns_transaction = conn.info.transaction_status == TransactionStatus.IDLE
+        async with conn.transaction():
+            if owns_transaction:
+                await conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            requester = await (
+                await conn.execute(
+                    f"SELECT m.department_id,h.status,{_EMPLOYMENT_PERIOD}"
+                    "FROM org_members m LEFT JOIN hr_personnel_records h "
+                    "ON h.tenant=m.tenant AND h.person_id=m.id WHERE m.tenant=%s AND m.id=%s",
+                    (current.tenant, current.id),
+                )
+            ).fetchone()
+            if requester:
+                if _outside_employment(requester):
+                    raise ApprovalError(403, "subject_inactive")
+                current = current.model_copy(update={"department_id": requester["department_id"]})
+            member, rows = await intake.directory_people(conn, current)
+            if (
+                requester
+                and member
+                and requester["status"] != "pending_confirmation"
+                and current.has_role("hr", "team_lead")
+            ):
+                employee_ids = await _department_employee_ids(conn, current, rows, identities)
+
+    if employee_ids is not None and not await service.permitted(current, "approval.create"):
+        employee_ids = None
+    return {**_people_view(member, rows), "department_employee_ids": employee_ids}
+
+
+async def _department_employee_ids(conn, subject, visible_rows, identities) -> list[str] | None:
+    department = subject.department_id
+    roster = await (
+        await conn.execute(
+            f"SELECT m.id,m.is_lead,h.status,{_EMPLOYMENT_PERIOD}"
+            "FROM org_members m JOIN org_departments d "
+            "ON d.tenant=m.tenant AND d.id=m.department_id AND d.active "
+            "LEFT JOIN hr_personnel_records h ON h.tenant=m.tenant AND h.person_id=m.id "
+            "WHERE m.tenant=%s AND m.department_id=%s AND m.active ORDER BY m.id",
+            (subject.tenant, department),
+        )
+    ).fetchall()
+    if not roster:
+        return None
+
+    accounts = {
+        row["id"]: [mapping[1] for mapping in row["mappings"] if mapping[2] == department]
+        for row in visible_rows
+        if row["department_id"] == department
+    }
+    employees = []
+    assigned_accounts = set()
+    for row in roster:
+        actor = row["id"]
+        if actor == subject.id or row["is_lead"] or _outside_employment(row):
+            continue
+        identity = identities.get(actor)
+        links = accounts.get(actor, [])
+        if identity is None:
+            # A mapped person of unknown role might belong to the requested group.
+            if links:
+                return None
+            continue
+        if not identity.active or identity.all_roles != ("employee",):
+            continue
+        if row["status"] == "pending_confirmation" or len(links) != 1:
+            return None
+        if links[0] in assigned_accounts:
+            return None
+        assigned_accounts.add(links[0])
+        employees.append(actor)
+    return employees
 
 
 @router.get("/requests")

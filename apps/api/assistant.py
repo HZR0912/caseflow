@@ -119,11 +119,17 @@ async def route_input(
 async def procurement_intake(
     body: ProcurementIntake, subject: SubjectDep, service: ConversationDep, request: Request
 ):
+    from core.assistant.procurement_conversation import RECIPIENT_SCOPE_REPLY
+    from core.assistant.procurement_dialogue import (
+        apply_procurement_turn,
+        has_department_roster_request,
+        recipient_scope_blocked,
+    )
     from core.assistant.procurement_draft import check_condition
     from core.assistant.procurement_goal import catalog_matches, requirement_ask, requirement_update
     from core.procurement import supplier
 
-    from apps.api.procurement import get_supplier_access
+    from apps.api.procurement import get_supplier_access, people, procurement_chat_directory
 
     service.safe(body.model_dump())
     previous = {}
@@ -146,10 +152,22 @@ async def procurement_intake(
     if intent == "none":
         return result
     ask = requirement_ask(state)
-    if ask:
-        return {**result, "status": "clarify", "ask": ask}
     try:
         await service.admit(subject, "procurement")
+        group_request = intent == "start" and has_department_roster_request(body.content)
+        directory = await (procurement_chat_directory if group_request else people)(
+            subject, service.approvals
+        )
+        recipient_texts = (body.content, body.context[-1]) if previous else (body.content,)
+        if any(recipient_scope_blocked(text, directory) for text in recipient_texts):
+            return {
+                **result,
+                "status": "forbidden",
+                "requirement": {},
+                "ask": {"type": "assignees", "question": RECIPIENT_SCOPE_REPLY, "options": []},
+            }
+        if ask and not group_request:
+            return {**result, "status": "clarify", "ask": ask}
         async for access in get_supplier_access(request, get_settings_dep(request), subject):
             items = await supplier.catalog(access.client, access.base_url, access.bearer)
         catalog = [item.model_dump(mode="json") for item in items]
@@ -160,6 +178,18 @@ async def procurement_intake(
                 break
         if len(matches) == 1:
             state["item_id"] = matches[0]["item_id"]
+        if group_request:
+            state = apply_procurement_turn(
+                body.content,
+                {**previous, **({"item_id": state["item_id"]} if state.get("item_id") else {})},
+                catalog=catalog,
+                directory=directory,
+                subject_id=subject.id,
+                started=True,
+            )
+            result["requirement"] = state
+            if ask := requirement_ask(state):
+                return {**result, "status": "clarify", "ask": ask}
         if intent == "conditional":
             if len(matches) != 1:
                 return {

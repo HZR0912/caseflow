@@ -496,6 +496,23 @@ async def test_live_stock_loss_requires_new_fixed_permission_but_fill_can_replan
         and stale.json()["detail"] == "assistant_procurement_topup_required"
     )
     updated = ok(await turn(c, sid, first_proposal["version"], "不够的买", "hr"))
+    state = updated["requirement_state"]
+    line = state["lines"][0]
+    assert (line["topup"], line["topup_limit"]) == ("fill", None)
+    assert (line["item_id"], line["quantity"], state["budget_cents"]) == ("ci-seat", 3, 12000)
     again = await prepare(c, sid, updated["version"])
     assert again["status"] == "ready" and again["total_cents"] == 11000
+    assert again["budget_cents"] == 12000
     assert again["lines"] == [{"item_id": "ci-seat", "quantity": 3, "reuse": 1, "purchase": 2}]
+    assert again["previous"] == {
+        "lines": [{"item_id": "ci-seat", "reuse": 2, "purchase": 1}],
+        "total_cents": 5500,
+    }
+    stale_after_fill = await send(
+        c, f"/{sid}/submissions", {"confirmation_id": confirmed["confirmation_id"]}, "hr"
+    )
+    assert stale_after_fill.status_code == 409
+    assert stale_after_fill.json()["detail"] == "assistant_proposal_stale_or_expired"
+    view = ok(await c["client"].get(f"{BASE}/{sid}", headers=auth("hr")))
+    assert view["requirement_state"] == state
+    assert not view["submissions"]

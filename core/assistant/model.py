@@ -194,6 +194,22 @@ class ConfiguredModel:
             refs(schema["properties"])
             schema["$defs"] = {k: v for k, v in schema["$defs"].items() if k in needed}
             schema = compact(schema)
+        if business == "procurement" and "procurement_context" in context:
+            from core.assistant.procurement_conversation import READ_TOPICS
+
+            # Keep $defs at the document root; existing Decision refs remain valid.
+            schema = {
+                "$defs": schema.pop("$defs", {}),
+                "oneOf": [
+                    schema,
+                    {
+                        "type": "object",
+                        "required": ["procurement_read"],
+                        "additionalProperties": False,
+                        "properties": {"procurement_read": {"enum": list(READ_TOPICS)}},
+                    },
+                ],
+            }
         system = SYSTEM + json.dumps(schema)
         if business in {"procurement", "onboarding"}:
             system = (
@@ -276,6 +292,14 @@ class ConfiguredModel:
                 "missing_evidence。先查询后结论，每次只选一种步骤，不混用查询与候选。"
                 "不输出思维链、SQL、URL、代码、执行DAG。"
                 + json.dumps(personnel_schema(stage, blocked=blocked), separators=(",", ":"))
+            )
+        if business == "procurement" and "procurement_context" in context:
+            system += (
+                "用户在问当前草稿、是否已提交、下一步、你能做什么时，可以在任意步只输出"
+                '{"procurement_read":"draft|status|next_step|capabilities|recipient_scope"}，取一个枚举，服务端据实回答。'
+                "员工问谁能选、能否给某人办、为何选不到同事时用recipient_scope，不变更名单。"
+                "procurement_context记录用户已经确定的需求和上一问，仅用于理解，不代表供应方观察或提交授权。"
+                "不要把接收人名单当作用途，不确定的用途请追问。"
             )
         observations = context.get("observations", [])
         if business in {"onboarding", "offboarding", "role_change"} and any(

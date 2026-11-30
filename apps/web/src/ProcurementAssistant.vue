@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, onBeforeUnmount, watch } from "vue";
+import { computed, ref, onBeforeUnmount, watch } from "vue";
 import { ApiError } from "./session";
 import { money } from "./money";
 const props = defineProps<{
@@ -7,6 +7,7 @@ const props = defineProps<{
   conversation: any;
   modelSelection?: any;
   explanation?: any;
+  appendQuestion?: string;
   // false 表示当前环境没有可用模型；页面顶部会提示改用工作台，这里不再提示”查证后给出建议”。
   modelAvailable?: boolean;
   // true 表示最新一次查证失败（status 不是 completed 或 decision 为空，且有 reason）；
@@ -19,6 +20,7 @@ const props = defineProps<{
   initialCorrectionId?: string;
   retainedCount?: number;
   resumeSeq?: number;
+  refreshKey?: number;
   busy?: boolean;
   runWrite?: (action: () => Promise<void>) => Promise<void>;
   sidepane?: boolean;
@@ -26,7 +28,10 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   changed: [];
+  "append-item": [itemId: string];
   "draft-available": [available: boolean];
+  "draft-dirty": [dirty: boolean];
+  "draft-conflict": [];
   conflict: [blocked?: {target: string; reason: string}];
   "version-synced": [
     payload: { conversationId: string; version: number; revision?: number | null },
@@ -35,13 +40,72 @@ const emit = defineEmits<{
 const options = ref<any>(null),
   error = ref(""),
   localBusy = ref(false);
+const optionsVersion = ref<number>();
 const busy = computed(() => Boolean(props.busy) || localBusy.value);
 const purpose = ref(""),
   exception = ref(""),
   revisionOf = ref("");
-const lines = ref<any[]>([
-  { item_id: "", quantity: 1, assignee_ids: [], reuse: true },
-]);
+type DraftLine = { item_id: string; quantity: number | null; assignee_ids: string[]; reuse: boolean };
+const emptyLine = (reuse = true): DraftLine => ({item_id: '', quantity: 1, assignee_ids: [], reuse});
+const lines = ref<DraftLine[]>([emptyLine()]);
+const normalizeLine = (line: any): DraftLine => ({
+  item_id: line.item_id ?? '', quantity: line.quantity_pending ? null : line.quantity ?? null,
+  assignee_ids: [...(line.assignee_ids ?? [])], reuse: Boolean(line.reuse && line.reuse !== 'none'),
+});
+function snapshot() {
+  return {lines: lines.value.map(normalizeLine), purpose: purpose.value, exception: exception.value, revisionOf: revisionOf.value};
+}
+type DraftSnapshot = ReturnType<typeof snapshot>;
+const baseline = ref<DraftSnapshot>();
+const conflictingDraft = ref<{ remote: DraftSnapshot; local: DraftSnapshot }>();
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const dirty = computed(() => !!baseline.value && !same(snapshot(), baseline.value));
+const draftBlocked = computed(() => busy.value || !!conflictingDraft.value);
+watch(dirty, value => emit('draft-dirty', value));
+watch(() => !!conflictingDraft.value, value => { if (value) emit('draft-conflict'); });
+function applySnapshot(draft: DraftSnapshot) {
+  lines.value = draft.lines.map(normalizeLine);
+  purpose.value = draft.purpose;
+  exception.value = draft.exception;
+  revisionOf.value = draft.revisionOf;
+}
+function reconcileDraft(previous: DraftSnapshot, remote: DraftSnapshot, local: DraftSnapshot) {
+  let conflicts = false;
+  function merge<T>(before: T, latest: T, edited: T): T {
+    if (same(edited, before)) return latest;
+    if (!same(latest, before) && !same(edited, latest)) conflicts = true;
+    return edited;
+  }
+  // Structured drafts append products in order. Merge field edits by product while that order is intact.
+  const prefixIntact = previous.lines.every((line, index) => line.item_id &&
+    line.item_id === remote.lines[index]?.item_id && line.item_id === local.lines[index]?.item_id);
+  const mergedLines = prefixIntact ? remote.lines.map((line, index) => {
+    const before = previous.lines[index];
+    if (!before) return merge(undefined, line, local.lines.slice(previous.lines.length).find(edit => edit.item_id === line.item_id)) ?? line;
+    const edit = local.lines[index];
+    return {...line,
+      quantity: merge(before.quantity, line.quantity, edit.quantity),
+      assignee_ids: merge(before.assignee_ids, line.assignee_ids, edit.assignee_ids),
+      reuse: merge(before.reuse, line.reuse, edit.reuse),
+    };
+  }).concat(local.lines.slice(previous.lines.length).filter(edit => !remote.lines.some(line => line.item_id === edit.item_id)))
+    : merge(previous.lines, remote.lines, local.lines);
+  const merged = {
+    lines: mergedLines,
+    purpose: merge(previous.purpose, remote.purpose, local.purpose),
+    exception: merge(previous.exception, remote.exception, local.exception),
+    revisionOf: merge(previous.revisionOf, remote.revisionOf, local.revisionOf),
+  };
+  applySnapshot(merged);
+  conflictingDraft.value = conflicts ? {remote, local: merged} : undefined;
+}
+function resolveDraftConflict(keepLocal: boolean) {
+  const conflict = conflictingDraft.value;
+  if (!conflict || busy.value) return;
+  baseline.value = conflict.remote;
+  applySnapshot(keepLocal ? conflict.local : conflict.remote);
+  conflictingDraft.value = undefined;
+}
 // 建议从哪里来：模型查证或已保存的草稿。按对话文字的关键词匹配只用来预填表单，
 // 不当作建议展示：它没有经过查证，用途也只是整句原话。
 const source = ref<"model" | "draft" | "text">("text");
@@ -53,16 +117,6 @@ const rejectedTarget = ref("");
 const savedPayment = ref<{parent: string; proof: string}>();
 const targetKey = computed(() => JSON.stringify([revisionOf.value, lines.value.map(l => [l.item_id, l.quantity])]));
 const exceedsReviewedCapacity = computed(() => rejectedTarget.value === targetKey.value || props.blockedTarget === targetKey.value);
-watch(
-  [() => props.initialRevisionOf, () => props.resumeSeq],
-  ([rev]) => {
-    if (rev) {
-      revisionOf.value = rev;
-      formOpen.value = true;
-    }
-  },
-  { immediate: true },
-);
 const sourceLabels = {
   model: "模型建议",
   draft: "已保存的草稿",
@@ -72,13 +126,18 @@ const batchMode = computed(() => !!options.value?.onboarding_batch);
 const requirement = computed(() => props.conversation.requirement_state ?? options.value?.requirement_state);
 const ordinary = computed(() => !!requirement.value && !batchMode.value && !revisionOf.value);
 const unresolved = computed(() => ordinary.value && !!requirement.value.ask);
+const structuredLines = computed<DraftLine[]>(() => ordinary.value ? requirement.value.lines ?? [] : []);
+const legacySingleQuantity = computed(() => ordinary.value && !Array.isArray(requirement.value.lines) && requirement.value.quantity != null);
+const incompatibleLines = computed(() => (legacySingleQuantity.value && lines.value.length !== 1) ||
+  structuredLines.value.some((line, index) => line.item_id && line.item_id !== lines.value[index]?.item_id));
 const prepared = ref<any>(null);
 const savedNotice = ref("");
 const seatsPending = computed(() => lines.value.reduce(
   (total, line) => total + Math.max(0, Number(line.quantity || 0) - line.assignee_ids.length), 0,
 ));
-const draftReady = computed(() => !unresolved.value && lines.value.every(
-  line => line.item_id && Number.isInteger(line.quantity) && line.quantity >= 1 && line.quantity <= 10 &&
+const draftReady = computed(() => !unresolved.value && !incompatibleLines.value && lines.value.length > 0 && lines.value.length <= 5 &&
+  new Set(lines.value.map(line => line.item_id)).size === lines.value.length && lines.value.every(
+  line => line.item_id && line.quantity != null && Number.isInteger(line.quantity) && line.quantity >= 1 && line.quantity <= 10 &&
     line.assignee_ids.length <= line.quantity,
 ));
 const generated = computed(() => !!props.conversation.current_revision);
@@ -127,20 +186,37 @@ const askAssignee = computed(
     options.value.people.length > 0 &&
     options.value.people.length <= 6,
 );
+const appendItemChoice = computed(() => {
+  const ask = props.explanation?.ask;
+  const text = props.conversation.turns.at(-1)?.content ?? '';
+  return ask?.type === 'item' && /追加|再(?:加|买|购|采购|购买)|另(?:加|买|购)|顺便/.test(`${ask.question} ${text}`);
+});
+const savedAppendOptions = computed(() => {
+  if (!props.appendQuestion || !options.value || optionsVersion.value !== props.conversation.version) return [];
+  const itemIds = new Set(lines.value.map(line => line.item_id).filter(Boolean));
+  for (const line of structuredLines.value) if (line.item_id) itemIds.add(line.item_id);
+  if (requirement.value?.item_id) itemIds.add(requirement.value.item_id);
+  if (itemIds.size >= 5) return [];
+  return (options.value.catalog as { item_id: string; name: string }[]).filter(item => !itemIds.has(item.item_id));
+});
+function chooseSavedAppend(itemId: string) {
+  if (!draftBlocked.value && savedAppendOptions.value.some(item => item.item_id === itemId)) emit('append-item', itemId);
+}
+const resolvedAppendAsk = ref<unknown>();
 const itemChoiceLine = computed(() =>
   lines.value.find((line) => !line.item_id) ??
-  // An explicit item prompt may correct a prefilled single-item suggestion.
-  (lines.value.length === 1 ? lines.value[0] : undefined),
+  (!appendItemChoice.value && source.value !== 'draft' && lines.value.length === 1 ? lines.value[0] : undefined),
 );
 function sidepaneSelfNeedsChoice() {
   return props.sidepane && !!(requirement.value?.self_reference || props.explanation?.self_reference) &&
     !!options.value?.self_id;
 }
 const localAsk = computed(() => {
-  if (generated.value || batchMode.value) return null;
+  if (generated.value || batchMode.value || props.appendQuestion) return null;
   if (ordinary.value && unresolved.value) return null; // Ordinary turn choices live in the conversation.
   const ask = props.explanation?.ask;
-  if (ask?.type === "item" && !itemChoiceLine.value) return null;
+  if (ask?.type === "item" && (resolvedAppendAsk.value === ask || (!itemChoiceLine.value &&
+    !(appendItemChoice.value && lines.value.length < 5)))) return null;
   const explicitSelf = sidepaneSelfNeedsChoice() &&
     lines.value.length === 1 && lines.value[0].quantity === 1 && !lines.value[0].assignee_ids.length &&
     options.value?.people.some((p: any) => p.id === options.value.self_id);
@@ -160,10 +236,20 @@ const selfNotice = computed(() => selfSelected.value && lines.value.length === 1
   lines.value[0].quantity === 1 && lines.value[0].assignee_ids.length === 1 &&
   lines.value[0].assignee_ids[0] === options.value?.self_id);
 function chooseLocal(value: string | number) {
-  const type = localAsk.value?.type;
-  if (!type) return;
+  const ask = localAsk.value;
+  const type = ask?.type;
+  if (!type || draftBlocked.value) return;
+  if (type === 'item' && appendItemChoice.value) {
+    const id = String(value);
+    if (lines.value.some(line => line.item_id === id)) return;
+    if (itemChoiceLine.value) itemChoiceLine.value.item_id = id;
+    else lines.value.push({...emptyLine(!ordinary.value), item_id: id});
+    resolvedAppendAsk.value = ask;
+    choiceEdited.value = true;
+    return;
+  }
   const line = type === "item" ? itemChoiceLine.value : lines.value.find(
-    (line) => type === "person" && line.assignee_ids.length < line.quantity,
+    (line) => type === "person" && line.assignee_ids.length < (line.quantity ?? 0),
   ) ?? lines.value[0];
   if (!line) return;
   if (type === "item") line.item_id = String(value);
@@ -197,6 +283,9 @@ let attempt: any = null;
 const root = "/v1/assistant/conversations/";
 const post = (body: any) => ({ method: "POST", body: JSON.stringify(body) });
 function restore() {
+  source.value = 'text';
+  choiceEdited.value = selfSelected.value = false;
+  savedPayment.value = undefined;
   if (props.revisionDraft) {
     const draft = props.revisionDraft;
     revisionOf.value = draft.parent_id;
@@ -233,13 +322,13 @@ function restore() {
     choiceEdited.value = !!state.intent;
     purpose.value = state.purpose ?? current?.purpose ?? model?.purpose ?? "";
     exception.value = current?.exception_reason || "";
-    lines.value = current ? current.lines.map((line: any) => ({ ...line, assignee_ids: [...line.assignee_ids] })) : [{
+    lines.value = state.lines?.length ? state.lines.map(normalizeLine) : current?.lines?.length ? current.lines.map(normalizeLine) : [{
       item_id: state.item_id ?? (matched.length === 1 ? matched[0].item_id : model?.item_ids?.[0]) ?? "",
       quantity: state.quantity ?? model?.quantity ?? null,
       assignee_ids: [...new Set([...(state.assignee_ids || []), ...(model?.assignee_ids || []), ...named.map((p: any) => p.id)])],
       reuse: !!state.reuse,
     }];
-    if (lines.value.length === 1) {
+    if (lines.value.length === 1 && !state.lines?.length) {
       const line = lines.value[0];
       if (state.quantity_pending) line.quantity = null;
       else if (state.quantity != null) line.quantity = state.quantity;
@@ -381,17 +470,24 @@ function applyUpdate(text: string) {
   if (changedPurpose) purpose.value = changedPurpose[1].slice(0, 500);
 }
 async function load() {
+  const generation = ++loadGeneration;
+  const version = props.conversation.version;
+  optionsVersion.value = undefined;
   const value = await props.api(
     root + props.conversation.id + "/procurement-options",
   );
-  if (!alive) return;
+  if (!alive || generation !== loadGeneration) return;
+  const previous = baseline.value;
+  const local = snapshot();
+  const open = formOpen.value;
   options.value = value;
+  optionsVersion.value = version;
+  applySnapshot({lines: [emptyLine()], purpose: '', exception: '', revisionOf: props.initialRevisionOf ?? ''});
   restore();
   if (!ordinary.value && source.value === 'model' && sidepaneSelfNeedsChoice() &&
       lines.value.length === 1 && lines.value[0].quantity === 1) {
     lines.value[0].assignee_ids = lines.value[0].assignee_ids.filter((id: string) => id !== value.self_id);
   }
-  if (ordinary.value && value.stock_plan) prepared.value = value.stock_plan;
   if (!props.sidepane && !ordinary.value && props.explanation?.self_reference && lines.value.length === 1 &&
       lines.value[0].quantity === 1 && !lines.value[0].assignee_ids.length &&
       value.people.some((p: any) => p.id === value.self_id)) {
@@ -408,7 +504,15 @@ async function load() {
     }));
   }
   if (props.initialRevisionOf) revisionOf.value = props.initialRevisionOf;
+  const remote = snapshot();
+  if (value.stock_plan || (previous && !same(remote, previous))) prepared.value = value.stock_plan ?? null;
+  if (previous && !same(remote, previous)) savedNotice.value = '';
+  if (previous) {
+    reconcileDraft(previous, remote, local);
+  }
+  if (!conflictingDraft.value) baseline.value = remote;
   formOpen.value =
+    open || !!conflictingDraft.value ||
     !!revisionOf.value ||
     !!props.runFailed ||
     (ordinary.value && !complete.value) ||
@@ -434,7 +538,7 @@ function allocation(line: any) {
   };
 }
 async function prepare(saveOnly = false) {
-  if (busy.value || exceedsReviewedCapacity.value) return;
+  if (draftBlocked.value || exceedsReviewedCapacity.value) return;
   const targetConversationId = props.conversation.id;
   const execute = async () => {
     error.value = "";
@@ -498,6 +602,7 @@ async function prepare(saveOnly = false) {
           if (!alive || props.conversation.id !== targetConversationId) return;
           savedVersion = saved.version;
           attempt.savedVersion = savedVersion;
+          baseline.value = snapshot();
           if (typeof savedVersion === "number") {
             emit("version-synced", {
               conversationId: targetConversationId,
@@ -699,10 +804,15 @@ watch(
   { immediate: true },
 );
 
-onMounted(() =>
-  load().catch((e) => {
-    if (alive) error.value = String(e);
-  }),
+let loadGeneration = 0;
+watch(
+  [() => props.refreshKey ?? props.conversation.version, () => props.resumeSeq],
+  () => {
+    const pending = load();
+    const generation = loadGeneration;
+    void pending.catch((e) => { if (alive && generation === loadGeneration) error.value = String(e); });
+  },
+  {immediate: true},
 );
 onBeforeUnmount(() => {
   alive = false;
@@ -741,11 +851,17 @@ onBeforeUnmount(() => {
         <p v-if="prepared.status === 'inventory_unavailable'" role="status">暂时无法核实可复用席位。</p>
         <p v-if="prepared.status === 'over_budget'" role="status">新增应付 {{ money(prepared.total_cents) }}，超过预算 {{ money(prepared.excess_cents) }}。原需求数量已保留。</p>
       </template>
+      <div v-if="savedAppendOptions.length" class="suggest" data-ask-type="item">
+        <p class="ask">{{ appendQuestion }}</p>
+        <div class="choices">
+          <button v-for="item in savedAppendOptions" :key="item.item_id" type="button" :disabled="draftBlocked" @click="chooseSavedAppend(item.item_id)">{{ item.name }}</button>
+        </div>
+      </div>
       <template v-if="!generated && (hasSuggestion || localAsk)">
         <div v-if="localAsk" class="suggest" :data-ask-type="localAsk.type">
           <p class="ask">{{ localAsk.question }}</p>
           <div class="choices">
-            <button v-for="option in localAsk.options" :key="option.value" type="button" :disabled="busy" @click="chooseLocal(option.value)">{{ option.label }}</button>
+            <button v-for="option in localAsk.options" :key="option.value" type="button" :disabled="draftBlocked || (appendItemChoice && lines.some(line => line.item_id === option.value))" @click="chooseLocal(option.value)">{{ option.label }}</button>
           </div>
         </div>
         <p v-if="selfNotice" class="suggest-note">使用人按"为我"认定为 {{ nameOf(options.self_id) }}，可以改</p>
@@ -766,7 +882,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="step-cta"
-          :disabled="busy || (!conversation.turns.length && !revisionOf)"
+          :disabled="draftBlocked || (!conversation.turns.length && !revisionOf)"
           @click="prepare()"
         >
           按此建议生成办理单
@@ -806,20 +922,26 @@ onBeforeUnmount(() => {
         <p class="suggest-note">
           人员、目录和许可来自当前授权查询。生成办理单前只产生报价记录。
         </p>
-        <label>采购用途<input v-model="purpose" :disabled="busy" /></label>
-        <fieldset v-for="(line, index) in lines" :key="index" :disabled="busy">
+        <div v-if="conflictingDraft" class="suggest" role="group" aria-label="采购草稿冲突">
+          <p role="alert">本地编辑与最新会话有冲突。请核对后选择保留编辑或读取最新草稿。</p>
+          <button type="button" :disabled="busy" @click="resolveDraftConflict(true)">保留我的编辑</button>
+          <button type="button" :disabled="busy" @click="resolveDraftConflict(false)">使用最新草稿</button>
+        </div>
+        <label>采购用途<input v-model="purpose" :disabled="draftBlocked" /></label>
+        <fieldset v-for="(line, index) in lines" :key="index" :disabled="draftBlocked">
           <legend>商品 {{ index + 1 }}</legend>
           <label
             >选择商品<select
               v-model="line.item_id"
               aria-label="选择商品"
-              :disabled="!!options.onboarding_batch || (ordinary && !!requirement.item_id)"
+              :disabled="batchMode || !!structuredLines[index]?.item_id || (ordinary && !structuredLines.length && index === 0 && !!requirement.item_id)"
             >
               <option value="">请选择可信目录商品</option>
               <option
                 v-for="item in options.catalog"
                 :key="item.item_id"
                 :value="item.item_id"
+                :disabled="lines.some((other, otherIndex) => otherIndex !== index && other.item_id === item.item_id)"
               >
                 {{ item.name }} · {{ item.vendor }}
               </option>
@@ -831,7 +953,7 @@ onBeforeUnmount(() => {
               type="number"
               min="1"
               max="10"
-              :disabled="!!options.onboarding_batch || (ordinary && (unresolved || requirement.quantity != null))"
+              :disabled="!!options.onboarding_batch || (ordinary && (unresolved || (!requirement.lines?.length && index === 0 && requirement.quantity != null)))"
           /></label>
           <label
             >确认使用人<select
@@ -854,7 +976,7 @@ onBeforeUnmount(() => {
             ><input
               v-model="line.reuse"
               type="checkbox"
-              :disabled="!!options.onboarding_batch || (ordinary && !!requirement.reuse)"
+            :disabled="batchMode || requirement?.lines?.[index]?.reuse === 'required' || (ordinary && !structuredLines.length && index === 0 && !!requirement.reuse)"
             />优先使用当前合法空闲许可</label
           >
           <p
@@ -866,34 +988,29 @@ onBeforeUnmount(() => {
             来源 {{ license.order_id }} · 可用 {{ license.available }} 席 · 至
             {{ license.valid_until }}
           </p>
-          <p v-if="line.item_id && !ordinary">
+          <p v-if="line.item_id && line.quantity != null && !ordinary">
             拟复用 {{ line.quantity - allocation(line).purchase }} 席；待报价新购
             {{ allocation(line).purchase }} 席。费用以随后供应方报价为准。
           </p>
-          <button v-if="lines.length > 1" @click="lines.splice(index, 1)">
+          <button v-if="lines.length > 1 && !batchMode && index >= structuredLines.length && !(legacySingleQuantity && index === 0)" type="button" @click="lines.splice(index, 1)">
             移除此商品
           </button>
         </fieldset>
         <button
-          :disabled="busy || lines.length >= 5 || (ordinary && !!requirement.intent)"
-          @click="
-            lines.push({
-              item_id: '',
-              quantity: 1,
-              assignee_ids: [],
-              reuse: !ordinary,
-            })
-          "
+          type="button"
+          :disabled="draftBlocked || batchMode || lines.length >= 5 || unresolved || legacySingleQuantity"
+          @click="lines.push(emptyLine(!ordinary))"
         >
           增加方案商品
         </button>
+        <p v-if="legacySingleQuantity" class="suggest-note">要给原单增加商品，请在聊天中说明要追加的商品和席位数。</p>
         <label
           >例外业务说明（原制度要求时填写）<input
             v-model="exception"
-            :disabled="busy"
+            :disabled="draftBlocked"
         /></label>
         <label v-if="conversation.submissions.length || options.requests.length"
-          >原申请后继<select v-model="revisionOf" aria-label="原申请后继">
+          >原申请后继<select v-model="revisionOf" aria-label="原申请后继" :disabled="draftBlocked">
             <option value="">新办事项（已有提交时须选后继）</option>
             <option v-for="s in options.requests" :key="s.id" :value="s.id">
               {{ s.id }} · {{ s.status }}
@@ -906,10 +1023,10 @@ onBeforeUnmount(() => {
         >
           保留已办成的 {{ retainedCount }} 项，本次只办剩余部分
         </p>
-        <button v-if="ordinary" type="button" :disabled="busy || !draftReady || !!conversation.submissions.length" @click="prepare(true)">
+        <button v-if="ordinary" type="button" :disabled="draftBlocked || !draftReady || !!conversation.submissions.length" @click="prepare(true)">
           保存采购草稿
         </button>
-        <button class="step-cta" :disabled="busy || exceedsReviewedCapacity || (!conversation.turns.length && !revisionOf) || (ordinary && (!draftReady || !!seatsPending || !!requirement.deferred_assignment))" @click="prepare()">
+        <button class="step-cta" :disabled="draftBlocked || exceedsReviewedCapacity || (!conversation.turns.length && !revisionOf) || (ordinary && (!draftReady || !!seatsPending || !!requirement.deferred_assignment))" @click="prepare()">
           取得报价并预演新方案
         </button>
       </component>

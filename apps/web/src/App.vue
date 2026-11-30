@@ -39,6 +39,7 @@ import {
 } from "./workflow";
 
 const tokenInput = ref("");
+const credentialInput = ref<HTMLInputElement | null>(null);
 const identity = ref<Identity | null>(null);
 // 后端是 fail-closed：身份接口未明确返回 can_create 时按无权限处理，
 // 不能因为"角色名看起来像管理员"就放开提交入口。
@@ -188,7 +189,7 @@ const mineCompleted = computed(
 const titles: Record<string, string> = {
   assistant: "办事助手",
   home: "首页",
-  requests: "我的申请",
+  requests: "我的事项",
   reviews: "待我审批",
   attention: "需关注",
   new: "发起申请",
@@ -548,6 +549,7 @@ async function run(action: () => Promise<void>, silent = false) {
   }
 }
 async function refresh() {
+  const revalidation = revalidationGeneration;
   let current = sessionGeneration;
   const latestIdentity = await api("/identity");
   if (current !== sessionGeneration || !identity.value) return;
@@ -561,7 +563,9 @@ async function refresh() {
   }
   identity.value = latestIdentity;
   await loadCapabilities();
-  if (!identity.value) return;
+  // Capability changes may legitimately advance sessionGeneration; an old
+  // page check must still stop before reading the list with another login.
+  if (!identity.value || revalidation !== revalidationGeneration) return;
   current = sessionGeneration;
   const result = await api("");
   if (current !== sessionGeneration) return;
@@ -648,6 +652,7 @@ function switchInterface(view: InterfaceView) {
 function connect() {
   void run(async () => {
     connecting = true;
+    revalidationGeneration++;
     revalidating.value = true;
     const current = ++sessionGeneration;
     try {
@@ -838,8 +843,29 @@ const dutyNav = computed(() =>
     .filter(([, allowed]) => allowed)
     .map(([id]) => id as string),
 );
+const sidebarNav = computed(() => {
+  const personal = [
+    { id: "requests", icon: "file", label: titles.requests },
+    ...(canReview.value
+      ? [{ id: "reviews", icon: "review", label: `我的待办 · ${titles.reviews}` }]
+      : []),
+  ];
+  return interfaceView.value === "assistant"
+    ? personal
+    : [
+        { id: "home", icon: "grid", label: titles.home },
+        ...personal,
+        { id: "attention", icon: "alert", label: titles.attention },
+        ...dutyNav.value.map((id) => ({
+          id,
+          icon: id === "assets" ? "shield" : id === "personnel" ? "people" : "file",
+          label: titles[id],
+        })),
+      ];
+});
 function disconnect(force = false) {
   if (busy.value && !force) return;
+  revalidationGeneration++;
   sessionGeneration++;
   token.value = "";
   tokenInput.value = "";
@@ -866,10 +892,15 @@ function disconnect(force = false) {
   personnelHandoff.value = {};
   procurementHandoff.value = {};
   eventAccessDenied.value = false;
+  dutyFilter.value = "";
+  listOrigin.value = "requests";
+  query.value = "";
+  filter.value = "all";
   revalidating.value = false;
   explicitEntry = false;
   route.value = "home";
   history.replaceState(null, "", location.pathname);
+  if (!force) void nextTick(() => credentialInput.value?.focus());
 }
 function select(item: Approval) {
   void run(async () => {
@@ -964,7 +995,7 @@ function submit(input: PlanningInput) {
     listOrigin.value = "requests";
     route.value = "request/" + result.id;
     location.hash = routeHash(route.value);
-    notice.value = "申请已提交，等待主管审批。你可以在“我的申请”查看进度。";
+    notice.value = "申请已提交，等待主管审批。你可以在“我的事项”查看进度。";
     await refresh();
   });
 }
@@ -1075,6 +1106,7 @@ onMounted(() => {
   }, 15000);
 });
 onUnmounted(() => {
+  revalidationGeneration++;
   sessionGeneration++;
   clearInterval(timer);
   window.removeEventListener("hashchange", syncRoute);
@@ -1132,6 +1164,7 @@ function recheckVisible() {
         <label for="credential"
           >工作访问码<input
             id="credential"
+            ref="credentialInput"
             v-model="tokenInput"
             type="password"
             autocomplete="off"
@@ -1204,11 +1237,6 @@ function recheckVisible() {
           >
         </button>
       </div>
-      <div
-        v-show="interfaceView === 'assistant'"
-        ref="assistantSide"
-        class="sidebar-assistant"
-      />
       <button
         v-if="interfaceView === 'workspace'"
         class="sidebar-create"
@@ -1217,30 +1245,16 @@ function recheckVisible() {
       >
         <UiIcon name="plus" :size="19" /> 发起申请
       </button>
-      <nav v-if="interfaceView === 'workspace'" aria-label="主导航">
+      <nav :aria-label="interfaceView === 'workspace' ? '主导航' : '事项与待办'">
         <button
-          v-for="nav in [
-            { id: 'home', icon: 'grid' },
-            { id: 'requests', icon: 'file' },
-            ...(canReview ? [{ id: 'reviews', icon: 'review' }] : []),
-            { id: 'attention', icon: 'alert' },
-            ...dutyNav.map((id) => ({
-              id,
-              icon:
-                id === 'assets'
-                  ? 'shield'
-                  : id === 'personnel'
-                    ? 'people'
-                    : 'file',
-            })),
-          ]"
+          v-for="nav in sidebarNav"
           :key="nav.id"
           :class="{ active: route === nav.id }"
           :aria-current="route === nav.id ? 'page' : undefined"
           :disabled="busy"
           @click="navigate(nav.id)"
         >
-          <UiIcon :name="nav.icon" />{{ titles[nav.id]
+          <UiIcon :name="nav.icon" />{{ nav.label
           }}<span
             v-if="nav.id === 'reviews' && reviewItems.length"
             class="nav-count"
@@ -1251,6 +1265,11 @@ function recheckVisible() {
           />
         </button>
       </nav>
+      <div
+        v-show="interfaceView === 'assistant'"
+        ref="assistantSide"
+        class="sidebar-assistant"
+      />
       <div class="sidebar-bottom">
         <nav aria-label="设置与帮助">
           <button
@@ -1278,7 +1297,7 @@ function recheckVisible() {
           </div>
           <button
             class="account-exit"
-            title="退出登录"
+            title="退出登录，可更换账号"
             aria-label="退出"
             :disabled="busy"
             @click="disconnect()"
@@ -1764,7 +1783,7 @@ function recheckVisible() {
               :disabled="busy"
               @click="navigate('requests')"
             >
-              返回我的申请
+              返回我的事项
             </button>
           </div>
           <AssetInventoryPanel
@@ -1842,11 +1861,11 @@ function recheckVisible() {
             <div class="panel help-content">
               <h2>我是申请人</h2>
               <p>
-                在首页“对话办事”描述需求，点击“生成办事计划”。根据问题补充资料，核对右侧计划、影响和制度依据，再点击“确认计划并提交审批”。也可以使用表单按字段填写。提交后到“我的申请”查看审批进度。
+                在首页“对话办事”描述需求，点击“生成办事计划”。根据问题补充资料，核对右侧计划、影响和制度依据，再点击“确认计划并提交审批”。也可以使用表单按字段填写。提交后到“我的事项”查看审批进度。
               </p>
               <h2>我是审批主管</h2>
               <p>
-                打开“待我审批”，核对人员、权限和影响范围；展开操作记录可以查看预演、回滚限制和制度依据。申请人不能审批自己的申请。未通过时需要填写原因。
+                打开“我的待办”，核对人员、权限和影响范围；展开操作记录可以查看预演、回滚限制和制度依据。申请人不能审批自己的申请。未通过时需要填写原因。
               </p>
               <h2>审批通过了，为什么还没办完？</h2>
               <p>

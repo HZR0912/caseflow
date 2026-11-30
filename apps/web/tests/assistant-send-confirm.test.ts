@@ -15,6 +15,10 @@ afterEach(() => {
 });
 
 type Options = {
+  procurement?: boolean;
+  procurementReply?: string;
+  keepRevision?: boolean;
+  failReadAfterTurn?: boolean;
   proposal?: boolean;
   failRunsOnce?: boolean;
   failSubmissionsOnce?: boolean;
@@ -25,6 +29,7 @@ function fixture(options: Options = {}) {
   const turns: any[] = [];
   let run: any = null;
   let confirmation: string | null = null;
+  let currentRevision = options.proposal ? 1 : null;
   let submitted = false;
   let failRuns = !!options.failRunsOnce;
   let failSubmissions = !!options.failSubmissionsOnce;
@@ -34,8 +39,10 @@ function fixture(options: Options = {}) {
       if (path === root) return { id: sid, business_type: body.business_type };
       if (path.endsWith("/turns")) {
         version++;
-        turns.push({ ...body, version });
-        return { turn_key: body.turn_key, version };
+        const reply = options.procurementReply ? { procurement_reply: options.procurementReply } : {};
+        turns.push({ ...body, version, ...reply });
+        if (options.procurement && !options.keepRevision) currentRevision = null;
+        return { turn_key: body.turn_key, version, ...reply };
       }
       if (path.endsWith("/runs")) {
         if (failRuns) {
@@ -61,6 +68,7 @@ function fixture(options: Options = {}) {
     }
     if (path === root)
       return { items: [{ id: sid, business_type: "offboarding", version }] };
+    if (path.endsWith("/procurement-options")) return {catalog: [], people: [], licenses: [], requests: []};
     if (path.endsWith("/events")) return { items: [] };
     if (path.includes("/runs/"))
       return {
@@ -73,7 +81,7 @@ function fixture(options: Options = {}) {
       };
     if (path.includes("/proposals/"))
       return {
-        revision: 1,
+        revision: Number(path.split('/').at(-1)),
         proposal_digest: "digest-1",
         available: !submitted,
         confirmation_id: confirmation,
@@ -84,14 +92,15 @@ function fixture(options: Options = {}) {
         changed_fields: [],
       };
     if (path.includes("/followup/")) throw new Error("followup not in scope");
+    if (path === base && options.failReadAfterTurn && version > 0) throw Error('重读失败');
     return {
       id: sid,
-      business_type: "offboarding",
+      business_type: options.procurement ? "procurement" : "offboarding",
       version,
       expires_at: "2099-01-01T00:00:00Z",
       turns: [...turns],
-      proposals: options.proposal ? [{ revision: 1 }] : [],
-      current_revision: options.proposal ? 1 : null,
+      proposals: options.proposal ? [{ revision: 1 }, ...(options.procurement ? [{revision: 2}] : [])] : [],
+      current_revision: currentRevision,
       latest_run: run,
       submissions: submitted
         ? [
@@ -166,6 +175,90 @@ it("保存成功但查证失败：重新读取后这一轮仍在，可单独查�
   );
 });
 
+it("采购轮次直接展示服务端的纯文字回复，不调用查证", async () => {
+  const f = fixture({ procurement: true, procurementReply: "这两席用于什么工作？" });
+  const w = open(f);
+  await flushPromises();
+  await w.get("textarea").setValue("我要采购两席");
+  await w.get("form").trigger("submit");
+  await flushPromises();
+  expect(w.get('[aria-label="对话区"]').text()).toContain("这两席用于什么工作？");
+  expect(button(w, "查证本轮需求")!.attributes("disabled")).toBeDefined();
+  expect(f.posts("/runs")).toHaveLength(0);
+});
+
+it.each(["点击", "键入"])("追加商品：%s SKU 走同一版本化轮次，商品行来自服务端读回", async (action) => {
+  const initial = { item_id: "ci-seat", quantity: 2, assignee_ids: ["emp", "hr"] };
+  const added = { item_id: "design-seat", quantity: 1, assignee_ids: [] };
+  const question = "要添加哪款商品？请说商品名或编号。";
+  const turns: any[] = [{ turn_key: "append", version: 4, content: "还能加一份其他商品吗？",
+    procurement_reply: question, append_item_question: { quantity: 1 } }];
+  const lines = [initial];
+  let accept!: () => void;
+  const pending = new Promise<void>(resolve => { accept = resolve; });
+  const api = vi.fn(async (path: string, init?: RequestInit) => {
+    const version = turns.at(-1).version;
+    if (path === base + "/turns" && init?.method === "POST") {
+      const body = JSON.parse(String(init.body));
+      await pending;
+      lines.push(added);
+      const reply = { turn_key: body.turn_key, version: 5, procurement_reply: "还需指定设计席位的使用人。" };
+      turns.push({ ...body, ...reply });
+      return reply;
+    }
+    const draft = { purpose: "夜间构建", lines: [...lines] };
+    if (path === base) return { id: sid, business_type: "procurement", version, turns: [...turns],
+      requirement_state: { intent: "start", ...draft }, proposals: [], submissions: [] };
+    if (path === base + "/procurement-workspace") return { version, draft };
+    if (path === base + "/procurement-options") return { catalog: [
+      { item_id: "ci-seat", name: "持续集成席位" }, { item_id: "design-seat", name: "设计席位" },
+    ], people: [{ id: "emp" }, { id: "hr" }], licenses: [], requests: [] };
+    if (init?.method === "POST") throw Error("unexpected write " + path);
+    return { items: [] };
+  });
+  const w = wrapper = mount(Assistant, { props: { api, conversationId: sid, capabilities: capabilityFixture() } });
+  await flushPromises();
+  const picker = w.get('[data-ask-type="item"]');
+  expect(picker.text()).toContain(question);
+  expect(picker.findAll('button').map(b => b.text())).toEqual(["设计席位"]);
+  expect(api.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
+  if (action === "点击") await picker.get('button').trigger('click');
+  else {
+    await w.get('textarea').setValue('design-seat');
+    await w.get('form').trigger('submit');
+  }
+  const posts = api.mock.calls.filter(([, init]) => init?.method === "POST");
+  expect(posts.map(([path]) => path)).toEqual([base + "/turns"]);
+  expect(JSON.parse(String(posts[0][1]?.body))).toEqual({
+    turn_key: expect.any(String), expected_version: 4, content: "design-seat",
+  });
+  const summary = '[aria-label="已保存采购草稿"]';
+  expect(w.get(summary).text()).not.toContain('design-seat');
+  expect(w.get('[aria-label="采购方案编辑"]').findAll('fieldset')).toHaveLength(1);
+  accept();
+  await flushPromises();
+  expect(w.get(summary).text()).toContain('ci-seat 2 席；已知接收人 2 人');
+  expect(w.get(summary).text()).toContain('design-seat 1 席；已知接收人 0 人');
+  expect(w.get('[aria-label="采购方案编辑"]').findAll('fieldset')).toHaveLength(2);
+  expect(w.find('[data-ask-type="item"]').exists()).toBe(false);
+  expect(api.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+});
+
+it("采购消息保存后查证失败，直接重试同一轮", async () => {
+  const f = fixture({ procurement: true, failRunsOnce: true });
+  const w = open(f);
+  await flushPromises();
+  await w.get("textarea").setValue("采购原话");
+  await w.get("form").trigger("submit");
+  await flushPromises();
+  expect(w.get('.conv-turns').text()).toContain("采购原话");
+  await button(w, "查证本轮需求")!.trigger("click");
+  await flushPromises();
+  expect(f.posts("/turns")).toHaveLength(1);
+  expect(f.posts("/runs")).toHaveLength(2);
+  expect(f.posts("/runs")[1][1]?.body).toBe(f.posts("/runs")[0][1]?.body);
+});
+
 it("确认并提交：先确认，再以确认编号为幂等键提交", async () => {
   const f = fixture({ proposal: true });
   const w = open(f);
@@ -183,6 +276,71 @@ it("确认并提交：先确认，再以确认编号为幂等键提交", async (
   expect((init!.headers as any)["Idempotency-Key"]).toBe("confirmation-1");
   expect(w.get('[aria-label="方案区"]').text()).toContain("已提交");
   expect(w.get('[aria-label="活动区"]').text()).toContain("已关联申请");
+});
+
+it('采购只在聊天内确认一次当前版本；只读查询保持有效，历史版本不可确认', async () => {
+  const f = fixture({procurement: true, proposal: true, procurementReply: '目录价仅供参考。', keepRevision: true});
+  const w = open(f);
+  await flushPromises();
+  await w.get('textarea').setValue('这一席的目录价是多少？');
+  await w.get('form').trigger('submit');
+  await flushPromises();
+  const confirmation = () => w.findAll('button').filter(b => b.text() === '确认并提交版本 1');
+  expect(confirmation()).toHaveLength(1);
+  expect(w.get('[aria-label="对话区"]').find('[aria-label="采购方案确认"]').exists()).toBe(true);
+  expect(w.get('[aria-label="方案区"]').text()).not.toContain('确认并提交');
+  await button(w, '查看版本 2')!.trigger('click');
+  await flushPromises();
+  expect(confirmation()).toHaveLength(0);
+  expect(f.posts('/confirmations')).toHaveLength(0);
+  await button(w, '查看版本 1')!.trigger('click');
+  await flushPromises();
+  await confirmation()[0].trigger('click');
+  await flushPromises();
+  expect(JSON.parse(String(f.posts('/confirmations')[0][1]?.body))).toMatchObject({expected_version: 1, revision: 1});
+  expect(JSON.parse(String(f.posts('/submissions')[0][1]?.body))).toEqual({confirmation_id: 'confirmation-1'});
+});
+
+it('采购写入取消旧确认，即使重新打开历史版本也不能提交', async () => {
+  const f = fixture({procurement: true, proposal: true, procurementReply: '已经更新采购用途。', failSubmissionsOnce: true});
+  const w = open(f);
+  await flushPromises();
+  await button(w, '确认并提交版本 1')!.trigger('click');
+  await flushPromises();
+  await w.get('textarea').setValue('用途改成构建');
+  await w.get('form').trigger('submit');
+  await flushPromises();
+  await button(w, '查看版本 1')!.trigger('click');
+  await flushPromises();
+  expect(w.find('[aria-label="采购方案确认"]').exists()).toBe(false);
+  expect(w.findAll('button').some(b => /提交或恢复原确认申请|确认并提交/.test(b.text()))).toBe(false);
+  expect(f.posts('/submissions')).toHaveLength(1);
+});
+
+it('同一采购会话重读后保留侧栏未保存的编辑，并阻止提交先前的方案', async () => {
+  const f = fixture({procurement: true, proposal: true});
+  const w = open(f);
+  await flushPromises();
+  await button(w, '修改草稿')!.trigger('click');
+  const field = () => w.get<HTMLInputElement>('[aria-label="采购方案编辑"] label input:not([type])');
+  await field().setValue('还没保存的用途');
+  await button(w, '重新读取')!.trigger('click');
+  await flushPromises();
+  expect(field().element.value).toBe('还没保存的用途');
+  expect(button(w, '确认并提交版本 1')!.attributes('disabled')).toBeDefined();
+  expect(f.posts('/confirmations')).toHaveLength(0);
+});
+
+it('采购消息已保存但重读失败时，禁止确认尚未核实的先前版本', async () => {
+  const f = fixture({procurement: true, proposal: true, procurementReply: '已更新。', failReadAfterTurn: true});
+  const w = open(f);
+  await flushPromises();
+  await w.get('textarea').setValue('用途改成构建');
+  await w.get('form').trigger('submit');
+  await flushPromises();
+  expect(w.get('[role="alert"]').text()).toContain('重读失败');
+  expect(button(w, '确认并提交版本 1')!.attributes('disabled')).toBeDefined();
+  expect(f.posts('/confirmations')).toHaveLength(0);
 });
 
 it.each([

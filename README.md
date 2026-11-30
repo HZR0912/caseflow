@@ -5,6 +5,14 @@
 
 [![CI](https://github.com/HZR0912/caseflow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/HZR0912/caseflow/actions/workflows/ci.yml)
 
+### 多人采购演示登录
+
+本机的[公司演示登录名单](tmp/procurement-chat-demo/company-logins.md)列出 10 个可登录账号：4 名员工（`employee_01` 至 `employee_04`）、2 名 HR、2 名部门主管、1 名上级主管和 1 名共享财务。人员 ID 区分同岗位的不同人员。用对应行的访问码登录，退出后可直接换人，不需要重建环境。
+
+首次启动或需要一套空白业务数据时，在项目根目录运行 `.\.venv\Scripts\python.exe -m scripts.procurement_chat_demo start --company`。新实例会生成新码，通过全部身份和采购目录核对后才更新上面的名单。普通重登不用重新启动。名单仅在本机生成，不随仓库分发。
+
+[采购职责与真人验收流程](docs/procurement-role-handoff-acceptance.md)：员工小额单、主管大额单、预算与代办权限拦截；按同一申请编号换人核对。
+
 ### 本地集成回归范围
 
 日常定向验证：`python -m scripts.verify_integration tests/test_t12_revision_integration.py -q`。可指定多个测试文件，或用 `文件.py::测试函数` 只跑一项。

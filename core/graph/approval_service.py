@@ -28,6 +28,7 @@ from core.memory.organization import (
     subordinate_ids_for,
 )
 from core.policy.opa_client import PolicyContext, PolicyQuery, PolicyResource, PolicySubject
+from core.procurement.routing import can_confirm_purchase, uses_manager_routing
 from core.tools.payload import PreparedApproval
 
 __all__ = ["ApprovalError", "ApprovalService", "digest"]
@@ -311,7 +312,7 @@ class ApprovalService:
         managed_depts: list[str] | None = None,
         subordinates: set[str] | None = None,
     ) -> bool:
-        await ensure_active_member(conn, subject)
+        member = await ensure_active_member(conn, subject)
         if row.get("tenant", subject.tenant) != subject.tenant:
             return False
         if row["requester"] == subject.id:
@@ -326,6 +327,10 @@ class ApprovalService:
         if subject.has_role("admin"):
             return True
         snapshot = row.get("snapshot") or {}
+        if uses_manager_routing(row) and await can_confirm_purchase(
+            self, conn, row, subject, member, snapshot["procurement"]["department_id"]
+        ):
+            return True
         lifecycle = snapshot.get("lifecycle") or {}
         if lifecycle.get("personnel") and subject.id in {
             lifecycle["subject_id"],

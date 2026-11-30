@@ -4,7 +4,7 @@ import FollowupPanel from './FollowupPanel.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import EvidenceExcerpt from "./EvidenceExcerpt.vue";
 import ProcurementAssistant from "./ProcurementAssistant.vue";
-import { requestProcurementInquiry, type ProcurementInquiryResult, type ProcurementInquiryTopic } from './procurement-inquiry';
+import { requestProcurementInquiry, requestProcurementIntake, type ProcurementInquiryResult, type ProcurementInquiryTopic, type ProcurementIntakeInput } from './procurement-inquiry';
 import { procurementWorkspacePath, type ProcurementWorkspaceState } from './procurement-workspace-draft';
 import ProcurementOutcome from "./ProcurementOutcome.vue";
 import OnboardingAssistant from "./OnboardingAssistant.vue";
@@ -141,18 +141,43 @@ const modelState = ref<{ available: boolean; reason: string | null } | null>(
 const modelAvailable = computed(() => modelState.value?.available);
 const entryText = ref("");
 const entryNotice = ref("");
-const inquiry = ref<ProcurementInquiryResult | null>(null);
+const inquiryHistory = ref<{text: string; answer: ProcurementInquiryResult}[]>([]);
+const latestInquiry = computed(() => inquiryHistory.value.at(-1)?.answer);
 const inquiryItem = ref('');
 const intakeClarification = ref('');
 const savedWorkspace = ref<ProcurementWorkspaceState | null>(null);
+function inquiryPrices(answer: ProcurementInquiryResult) {
+  if (answer.topic !== 'directory_price' || answer.status !== 'found') return [];
+  return 'items' in answer ? answer.items : [answer];
+}
+const hasInquiryPrices = computed(() => !!latestInquiry.value && !!inquiryPrices(latestInquiry.value).length);
+
+function requestsFormalQuote(text: string) {
+  return text.split(/[，。；！？,;!?\n]/).some(clause => {
+    const quote = /(?:正式\s*(?:供应[商方])?|供应[商方](?:的)?\s*(?:正式)?)\s*的?\s*报价/.exec(clause);
+    if (!quote) return false;
+    const before = clause.slice(0, quote.index);
+    const after = clause.slice(quote.index + quote[0].length);
+    const asksForQuote = /给我|帮我|替我|给一[份个]|[想需]要|要一[份个]|取[得到]?|获取|拿|提供|出具|开具|有没有/.test(before)
+      || /^\s*(?:单\s*)?(?:呢|吗|是?多少(?:钱)?)?\s*$/.test(after);
+    return asksForQuote
+      && !/(?:不要|不用|不必|不需要|不想|无需|无须|别)\s*(?:(?:先|再|要|给我|提供|查询|查|看|取[得]?|获取|出|一[份个])\s*)*$/.test(before)
+      && !/^\s*(?:单\s*)?(?:先|暂时)?\s*(?:不用|不要|不需要|免了)/.test(after)
+      && !/(?:只|仅)(?:想|要|需|用|看|查|问|了解|一下|\s)*(?:目录价|目录单价|估算)/.test(clause);
+  });
+}
 
 function inquiryTopic(text: string): ProcurementInquiryTopic | null {
   if (/差旅|报销|入职|离职|转岗/.test(text)) return null;
-  const procurementScope = inquiryItem.value || /采购|买软件|席位|整单|(?:五千|5[,，]?000)元/.test(text);
+  const procurementScope = inquiryItem.value || /采购|买软件|席位|整单|\b[\w-]+-seat\b|(?:五千|5[,，]?000)元/.test(text);
   if (procurementScope && /谁.{0,4}(批准|审批)|谁来批|谁批|制度|审批规定|财务.{0,3}签字/.test(text)) return 'policy';
-  if (/(?:就|才|再).{0,6}(?:办|申请|用)|优先复用/.test(text)) return null;
+  if (/(?:就|才|再).{0,6}(?:办|申请|用)|优先复用|开始办理采购|申请采购|(?:给我|帮我|我要)(?:办|买|采购)/.test(text)) return null;
   if (/(?:有没有|有无|多少|是否|还有|可有|查询|查一下).{0,12}(?:空席|空闲|空余|可复用)|(?:复用|空席|空闲许可).{0,10}(?:吗|么|多少|几个|几席)/.test(text)) return 'reusable_license';
-  if (/多少钱|什么价|价格|目录价|估算|单价/.test(text) || (inquiryItem.value && /^(?:那|那么)?\s*[\d一二两三四五六七八九十]+\s*席(?:位)?\s*(?:呢|吗)?[？?。\s]*$/.test(text))) return 'directory_price';
+  const seatQuestion = /^(?:那|那么)?\s*[\d,，一二两三四五六七八九十]+\s*席(?:位)?\s*(合计)?\s*(?:呢|吗)?[？?。\s]*$/.exec(text);
+  if (/多少钱|什么价|价格|目录价|估算|单价|采购目录|商品目录|软件目录|目录里|(?:哪些|什么)(?:软件|商品|产品|席位).{0,12}(?:采购|购买|能买|可买)|(?:列出|浏览|看看|查看)(?:全部|所有|可采购|可买)?(?:软件|商品|产品|席位)|比价|差价|哪(?:个|款|种).{0,6}(?:便宜|贵|划算)/.test(text) ||
+      (seatQuestion && (seatQuestion[1] || inquiryItem.value || hasInquiryPrices.value)) ||
+      (hasInquiryPrices.value && /^(?:那)?(?:换成|换个|换一[个款种]|换看|这[个款种]|那[个款种])/.test(text.trim())) ||
+      (procurementScope && /(?:比较|对比|贵多少|便宜多少)/.test(text))) return 'directory_price';
   return null;
 }
 const routingResult = ref<any>(null);
@@ -175,7 +200,6 @@ function clearPolicySearch() {
 watch([entryText, () => props.conversationId], clearPolicySearch, { flush: "sync" });
 watch(entryText, () => {
   entryNotice.value = "";
-  inquiry.value = null;
   routingResult.value = null;
   routingClarification.value = null;
 }, { flush: "sync" });
@@ -444,6 +468,7 @@ function showSheet(event: MouseEvent) {
   openPane('proposal', event);
 }
 const childDraftSignal = ref(false);
+const procurementDraftDirty = ref(false);
 function onDraftAvailable(available: boolean) {
   childDraftSignal.value = available;
   if (available && !proposal.value) openPane('draft');
@@ -475,6 +500,7 @@ watch([
 function resetPane() {
   paneOpen.value = false;
   childDraftSignal.value = false;
+  procurementDraftDirty.value = false;
   returnFocus = null;
   chatScroll = 0;
   target.value = effective.value = department.value = jobRole.value = '';
@@ -497,6 +523,15 @@ const title = computed(() => {
   return props.conversationId ? "办事助手" : "新办理";
 });
 const lastTurn = computed(() => current.value?.turns.at(-1));
+function procurementReply(turn: any): string {
+  return current.value?.business_type === 'procurement' && typeof turn?.procurement_reply === 'string'
+    ? turn.procurement_reply : '';
+}
+const procurementAppendQuestion = computed(() => {
+  const turn = lastTurn.value;
+  return turn?.version === current.value?.version && turn?.append_item_question
+    ? procurementReply(turn) : '';
+});
 const revisionDraft = computed(() => {
   return lastTurn.value?.revision_draft || null;
 });
@@ -508,7 +543,7 @@ watch([procurementRunFailed, () => assistantRun.value?.turn_key, reloadEpoch], (
 });
 // 与原“查证本轮需求”的可用条件一致：最新一轮就是当前会话版本。
 const canInvestigate = computed(
-  () => !!lastTurn.value && lastTurn.value.version === current.value.version,
+  () => !!lastTurn.value && lastTurn.value.version === current.value.version && !procurementReply(lastTurn.value),
 );
 const latestInvestigated = computed(
   () =>
@@ -531,7 +566,11 @@ const thread = computed(() => {
   let placed = false;
   for (const turn of current.value?.turns ?? []) {
     entries.push({ kind: "turn", key: turn.turn_key, turn });
-    if (assistantRun.value && turn.turn_key === key) {
+    const reply = procurementReply(turn);
+    if (reply) {
+      entries.push({ kind: 'summary', key: 'reply:' + turn.turn_key, summary: reply });
+      if (turn.turn_key === (key ?? assistantRun.value?.turn_key)) placed = true;
+    } else if (assistantRun.value && turn.turn_key === key) {
       entries.push({ kind: "run", key: "run:" + key });
       placed = true;
     } else if (turn.turn_key !== key) {
@@ -559,6 +598,11 @@ const sheetState = computed(() => {
   if (p.available) return { tone: "need", text: "待你确认" };
   return { tone: "off", text: "已失效" };
 });
+const procurementConfirmation = computed(() =>
+  current.value?.business_type === 'procurement' && proposal.value && !proposalSubmitted.value &&
+  current.value.current_revision === proposal.value.revision && proposal.value.available ? proposal.value : null);
+const procurementConfirmationBlocked = computed(() =>
+  writeBlocked.value || !!proposalRejection.value || procurementDraftDirty.value || !!content.value.trim());
 // 采购的关口由预演结果里的高额标记决定；其他业务的关口不在方案里，只能如实写“沿原流程”。
 const gates = computed(() => {
   const manifest = proposal.value?.preview?.manifest;
@@ -609,6 +653,9 @@ function clearPrivateView() {
   resetPane();
   items.value = [];
   modelState.value = null;
+  inquiryHistory.value = [];
+  inquiryItem.value = '';
+  intakeClarification.value = '';
 }
 function syncConversationVersion(
   conversationId: string,
@@ -876,12 +923,13 @@ async function load() {
   void nextTick(settle);
 }
 async function create() {
+  if (requestsFormalQuote(entryText.value)) return routeEntry();
   const type = business.value;
   if (!type) return;
   if (routingChoices.value.length) return chooseRouting(type);
   await run(() => startBusiness(type, entryText.value));
 }
-type IntakeStart = { input: { content: string; context: string[] }; turns: string[]; itemId?: string };
+type IntakeStart = { input: ProcurementIntakeInput; turns: string[]; itemId?: string };
 async function startBusiness(type: BusinessType, text: string, routingKey?: string, intake?: IntakeStart) {
   const turns = intake?.turns ?? (text.trim() ? [text] : []);
   const signature = JSON.stringify([type, text, routingKey, intake]);
@@ -905,7 +953,7 @@ async function startBusiness(type: BusinessType, text: string, routingKey?: stri
       });
       if (!alive) return;
       version = saved.version;
-      if (!intake) await write(root + "/" + value.id + "/runs", {
+      if (!intake && !(type === 'procurement' && typeof saved.procurement_reply === 'string' && saved.procurement_reply)) await write(root + "/" + value.id + "/runs", {
         turn_key: turnKey,
         expected_version: saved.version,
       });
@@ -916,10 +964,33 @@ async function startBusiness(type: BusinessType, text: string, routingKey?: stri
   }
   if (alive) emit("select", value.id);
 }
+async function openProcurementIntake(text: string, valid: () => boolean, freshDraft = false) {
+  // An explicit new draft should not inherit a product or unresolved details from a previous inquiry.
+  const clarification = freshDraft ? '' : intakeClarification.value;
+  const context = freshDraft ? [] : [inquiryItem.value, clarification].filter(Boolean);
+  const input = {content: text, context};
+  const response = await requestProcurementIntake(write, input);
+  if (!valid()) return;
+  const demand = response.requirement;
+  const hasProduct = !!(demand?.item_id || demand?.lines?.some(line => line.item_id));
+  if (response.status === 'ready' && !hasProduct && canStart('procurement')) {
+    intakeClarification.value = text;
+    entryNotice.value = '请明确要采购的商品和数量。';
+    return;
+  }
+  if (response.status === 'ready' && canStart('procurement')) {
+    const turns = [clarification, text].filter(Boolean);
+    const itemId = (demand?.lines?.length ?? 0) > 1 ? undefined : demand?.item_id;
+    await startBusiness('procurement', turns.join('；'), undefined, {input, turns, itemId});
+  } else {
+    intakeClarification.value = response.status === 'clarify' ? text : '';
+    entryNotice.value = response.ask?.question || ({ condition_not_met: '可复用席位不足，未开始办理。', unavailable: '暂时无法核实库存或目录，未开始办理。', forbidden: '当前身份无权办理采购。', ready: '当前身份无权办理采购。' } as Record<string,string>)[response.status] || '请明确要办理的采购需求。';
+  }
+}
 async function routeEntry(explicitButton = false) {
   const original = entryText.value;
   const text = explicitButton ? '开始办理采购' : original;
-  if (!text.trim()) return;
+  if (!text.trim() || (explicitButton && !inquiryItem.value)) return;
   if (/^(好[的啊]?|可以|对[的]?|是[的]?|嗯|确认)[。！!\s]*$/.test(text.trim())) {
     entryNotice.value = "请明确要办理的采购需求。单独确认不会开始办理或提交申请。";
     return;
@@ -927,43 +998,49 @@ async function routeEntry(explicitButton = false) {
   await run(async () => {
     clearPolicySearch();
     const generation = policyGeneration;
-    inquiry.value = null;
     entryNotice.value = '';
     if (routingAttempt?.text !== text)
       routingAttempt = { text, key: crypto.randomUUID() };
     routingResult.value = null;
     routingClarification.value = null;
     const valid = () => alive && generation === policyGeneration && entryText.value === original && !props.conversationId;
-    const topic = inquiryTopic(text);
+    if (!explicitButton && requestsFormalQuote(text)) {
+      const selection = inquiryItem.value;
+      entryNotice.value = (selection
+        ? `当前目录已选 ${selection}。请确认要采购的商品并明确数量。`
+        : '请先选择商品并明确数量，可先查询采购目录。')
+        + ' 发送采购需求（如「申请采购 [商品] [数量] 席」）来准备草稿。草稿就绪后，再单独请求当前草稿的正式报价。本轮未取报价或提交申请。';
+      return;
+    }
+    const freshDraft = /^(?:请\s*)?(?:(?:帮|给)我\s*)?(?:准备|起草|新建|创建)\s*(?:一份|一个)?\s*(?:软件)?采购草稿/.test(text.trim());
+    const topic = freshDraft ? null : inquiryTopic(text);
     if (topic && !explicitButton) {
       const answer = await requestProcurementInquiry(write, {topic, text, ...(inquiryItem.value ? { item_id: inquiryItem.value } : {})});
       if (!valid()) return;
-      inquiry.value = answer;
-      if (topic === 'directory_price') inquiryItem.value = answer.topic === 'directory_price' && answer.status === 'found' ? answer.item.item_id : '';
+      inquiryHistory.value.push({text, answer});
+      if (answer.topic === 'directory_price' && answer.status === 'found')
+        inquiryItem.value = 'items' in answer ? '' : answer.item.item_id;
+      else if (topic === 'directory_price' && /换/.test(text)) inquiryItem.value = '';
       intakeClarification.value = '';
+      entryText.value = '';
+      pinned = true;
+      void nextTick(settle);
       return;
     }
-    if ((explicitButton || intakeClarification.value || inquiryItem.value || /采购|席|先买|给我办|办[两三几]|补买/.test(text)) && !/差旅|报销|入职|离职|转岗|退款|取消/.test(text)) {
-      const context = [inquiryItem.value, intakeClarification.value].filter(Boolean);
-      const response = await write('/v1/assistant/procurement-intake', { content: text, context });
-      if (!valid()) return;
-      if (response.status === 'ready' && canStart('procurement')) {
-        const turns = [intakeClarification.value, text].filter(Boolean);
-        await startBusiness('procurement', turns.join('；'), undefined, {input: {content: text, context}, turns, itemId: response.requirement?.item_id});
-      } else {
-        intakeClarification.value = response.status === 'clarify' ? text : '';
-        entryNotice.value = response.ask?.question || ({ condition_not_met: '可复用席位不足，未开始办理。', unavailable: '暂时无法核实库存或目录，未开始办理。', forbidden: '当前身份无权办理采购。', ready: '当前身份无权办理采购。' } as Record<string,string>)[response.status] || '请明确要办理的采购需求。';
-      }
+    if (freshDraft || ((explicitButton || intakeClarification.value || inquiryItem.value || /采购|席|先买|给我办|办[两三几]|补买/.test(text)) && !/差旅|报销|入职|离职|转岗|退款|取消/.test(text))) {
+      await openProcurementIntake(text, valid, freshDraft);
       return;
     }
     if (modelAvailable.value === false) { entryNotice.value = '请明确要办理的采购需求，或选择下方业务。'; return; }
     const result = await write("/v1/assistant/routing", { text }, routingAttempt.key);
-    if (!alive || entryText.value !== text) return;
+    if (!valid()) return;
     routingResult.value = result;
     if (result.kind === "policy" && generation === policyGeneration && !props.conversationId)
       await searchPolicy(text.trim(), generation);
-    else if (result.kind === "business" && !result.second && result.can_start)
-      await startBusiness(result.business, text);
+    else if (result.kind === "business" && !result.second && result.can_start) {
+      if (result.business === 'procurement') await openProcurementIntake(text, valid);
+      else await startBusiness(result.business, text);
+    }
   });
 }
 async function searchPolicy(query: string, generation: number) {
@@ -986,35 +1063,37 @@ async function searchPolicy(query: string, generation: number) {
 function chooseRouting(type: BusinessType) {
   const attempt = routingAttempt;
   if (busy.value || !attempt || entryText.value !== attempt.text || !canStart(type)) return;
-  if (!routingChoices.value.includes(type) || routingResult.value?.can_scope_choice !== true) {
+  if (type === 'procurement' || !routingChoices.value.includes(type) || routingResult.value?.can_scope_choice !== true) {
     routingClarification.value = type;
     return;
   }
   return run(() => startBusiness(type, attempt.text, attempt.key));
 }
 // 保存一轮需求。响应丢失后重试沿用同一 turn_key，由服务端去重。
-async function saveTurn() {
+async function saveTurn(text = content.value) {
   const targetId = current.value.id;
   const convGen = conversationGeneration;
-  const signature = JSON.stringify([targetId, content.value]);
+  const signature = JSON.stringify([targetId, text]);
   if (turnAttempt?.signature !== signature)
     turnAttempt = {
       signature,
       body: {
         turn_key: crypto.randomUUID(),
         expected_version: current.value.version,
-        content: content.value,
+        content: text,
       },
     };
   const body = turnAttempt.body;
   const saved = await write(root + "/" + targetId + "/turns", body);
   if (!alive || convGen !== conversationGeneration) return null;
   if (typeof saved?.version === "number") {
-    syncConversationVersion(targetId, saved.version, undefined, convGen);
+    const revision = current.value.business_type === 'procurement' && saved.current_revision === undefined
+      ? current.value.current_revision : saved.current_revision;
+    syncConversationVersion(targetId, saved.version, revision, convGen);
   }
-  content.value = "";
+  if (content.value === text) content.value = "";
   turnAttempt = null;
-  return { turn_key: body.turn_key as string, version: saved.version as number };
+  return { turn_key: body.turn_key as string, version: saved.version as number, reply: procurementReply(saved) };
 }
 function investigateTurn(turn: { turn_key: string; version: number }) {
   return write(root + "/" + current.value.id + "/runs", {
@@ -1024,28 +1103,33 @@ function investigateTurn(turn: { turn_key: string; version: number }) {
 }
 async function turn() {
   await run(async () => {
-    if (await saveTurn()) await load();
+    if (await saveTurn()) await reloadAfterSavedTurn();
   });
+}
+async function reloadAfterSavedTurn() {
+  // Until the read succeeds, the write receipt alone cannot prove the old proposal is current.
+  if (current.value?.business_type === 'procurement') requiresReload.value = true;
+  await load();
 }
 async function investigate() {
   await run(async () => {
     const last = current.value.turns.at(-1);
-    if (!last || last.version !== current.value.version) return;
+    if (!last || !canInvestigate.value) return;
     await investigateTurn(last);
     await load();
   });
 }
 // 发送并查证：先保存，再对刚保存的这一轮发起查证。两步都由这一次点击触发，
 // 保存成功而查证失败时，重新读取后这一轮仍在，可单独再查证。
-async function send() {
+async function send(text = content.value) {
   await run(async () => {
-    const saved = await saveTurn();
+    const saved = await saveTurn(text);
     if (!saved) return;
-    if (current.value?.business_type === 'procurement' && current.value.submissions?.length) {
+    if (current.value?.business_type === 'procurement') {
       const generation = conversationGeneration;
-      await load();
+      await reloadAfterSavedTurn();
       const latest = current.value?.turns.at(-1);
-      if (!alive || conversationGeneration !== generation || latest?.turn_key !== saved.turn_key) return;
+      if (!alive || conversationGeneration !== generation || latest?.turn_key !== saved.turn_key || !current.value) return;
       if (latest?.separate_demand) {
         const {item_id: itemId, quantity} = latest.separate_demand;
         const text = `申请采购 ${itemId} ${quantity} 席`;
@@ -1053,6 +1137,7 @@ async function send() {
         return;
       }
       if (latest?.revision_draft || latest?.revision_blocked || latest?.separate_blocked) return;
+      if (saved.reply || procurementReply(latest) || !canInvestigate.value) return;
     }
     await investigateTurn(saved);
     await load();
@@ -1099,10 +1184,13 @@ async function prepare() {
 }
 // 确认并提交。已有确认记录时（上次确认成功但提交没完成，或提交后按原确认重放）只发提交。
 async function confirmAndSubmit() {
-  if (proposalRejection.value) return;
+  const isProcurement = current.value?.business_type === 'procurement';
+  if (proposalRejection.value || (isProcurement && (!procurementConfirmation.value || procurementConfirmationBlocked.value))) return;
   await run(async () => {
     const p = proposal.value;
-    const base = root + "/" + current.value.id;
+    const id = current.value.id;
+    const generation = conversationGeneration;
+    const base = root + "/" + id;
     // The persisted confirmation ID is the stable caller key, including after reload.
     const cid: string =
       p.confirmation_id ??
@@ -1114,8 +1202,13 @@ async function confirmAndSubmit() {
           proposal_digest: p.proposal_digest,
         })
       ).confirmation_id;
+    if (isProcurement) {
+      if (!alive || generation !== conversationGeneration || current.value?.id !== id ||
+        current.value.current_revision !== p.revision) return;
+      p.confirmation_id = cid;
+    }
     await write(base + "/submissions", { confirmation_id: cid }, cid);
-    await load();
+    if (alive && generation === conversationGeneration) await load();
   });
 }
 async function forget() {
@@ -1140,10 +1233,11 @@ watch(
   () => props.conversationId,
   (nextId, prevId) => {
     if (nextId === prevId) return;
+    if (current.value?.business_type === 'procurement') content.value = '';
     rejectedPreview.value = undefined;
     rejectedRevision.value = null;
     conversationGeneration++;
-    inquiry.value = null;
+    inquiryHistory.value = [];
     savedWorkspace.value = null;
     inquiryItem.value = '';
     intakeClarification.value = '';
@@ -1539,6 +1633,15 @@ onBeforeUnmount(() => {
               </article>
             </template>
 
+            <article v-if="procurementConfirmation" class="turn" aria-label="采购方案确认">
+              <div class="who"><b>助手</b></div>
+              <div class="say">
+                <p>采购方案版本 {{ procurementConfirmation.revision }} 待{{ procurementConfirmation.confirmation_id ? '提交' : '确认' }}。</p>
+                <button type="button" class="primary-btn" :disabled="procurementConfirmationBlocked" @click="confirmAndSubmit">
+                  {{ procurementConfirmation.confirmation_id ? `提交或恢复版本 ${procurementConfirmation.revision}` : `确认并提交版本 ${procurementConfirmation.revision}` }}
+                </button>
+              </div>
+            </article>
             <article
               class="turn step"
               :data-latest="thread.length ? undefined : ''"
@@ -1595,14 +1698,14 @@ onBeforeUnmount(() => {
                   </Teleport>
                 </template>
                 <ProcurementAssistant
-                  v-else-if="current.business_type === 'procurement' && (!loading || requiresReload)"
-                  :key="
-                    current.id + ':' + reloadEpoch + ':' + assistantRun?.status
-                  "
+                  v-else-if="current.business_type === 'procurement'"
+                  :key="current.id"
                   :api="api"
                   :conversation="businessConversation"
+                  :refresh-key="reloadEpoch"
                   :model-selection="assistantRun?.result?.decision?.procurement_draft"
                   :explanation="procurementExplanation"
+                  :append-question="procurementAppendQuestion"
                   :model-available="modelAvailable"
                   :initial-revision-of="selectedUnfinished?.requestId"
                   :revision-draft="!selectedUnfinished ? revisionDraft : undefined"
@@ -1616,6 +1719,9 @@ onBeforeUnmount(() => {
                   sidepane
                   :draft-target="draftTarget"
                   @draft-available="onDraftAvailable"
+                  @append-item="procurementAppendQuestion && send($event)"
+                  @draft-dirty="procurementDraftDirty = $event"
+                  @draft-conflict="openPane('draft')"
                   :run-write="runChildWrite"
                   @conflict="previewConflict"
                   @version-synced="onChildVersionSynced"
@@ -1662,25 +1768,42 @@ onBeforeUnmount(() => {
           </template>
 
           <div v-else-if="!conversationId" class="start">
+            <section v-if="inquiryHistory.length" aria-label="采购咨询记录">
+              <template v-for="({text, answer}, index) in inquiryHistory" :key="index">
+                <article class="turn me">
+                  <div class="who"><b>我</b></div>
+                  <div class="say"><p>{{ text }}</p></div>
+                </article>
+                <article class="turn" :data-latest="index === inquiryHistory.length - 1 ? '' : undefined">
+                  <div class="who"><b>助手</b></div>
+                  <div class="say" :role="index === inquiryHistory.length - 1 ? 'status' : undefined">
+                    <template v-if="answer.status === 'found'">
+                      <p v-for="row in inquiryPrices(answer)" :key="row.item.item_id">
+                        {{ row.item.name }}（{{ row.item.item_id }}）目录单价 {{ money(row.unit_price_cents) }}；{{ row.quantity }} 席估算 {{ money(row.estimate_cents) }}。
+                        <button v-if="answer === latestInquiry && answer.topic === 'directory_price' && 'items' in answer"
+                          type="button" class="quiet-btn" :disabled="busy" :aria-pressed="inquiryItem === row.item.item_id"
+                          @click="inquiryItem = row.item.item_id">选择{{ row.item.name }}</button>
+                      </p>
+                      <p v-for="row in answer.topic === 'reusable_license' ? answer.items : []" :key="row.item_id">{{ row.item_id }}：可复用 {{ row.available }} 席</p>
+                      <EvidenceExcerpt v-if="answer.topic === 'policy'" :evidence="answer.items" />
+                      <p v-if="answer.topic === 'policy' && answer.approval_threshold">当前生效的采购审批门槛：{{ money(answer.approval_threshold.threshold_cents) }}（{{ answer.approval_threshold.policy_version }}）</p>
+                    </template>
+                    <p v-else-if="answer.status === 'empty'">{{ answer.topic === 'policy' ? '没有检索到相关的制度原文。' : answer.topic === 'reusable_license' ? '当前可见范围内没有可复用席位。' : '没有查到匹配的目录商品。' }}</p>
+                    <p v-else-if="answer.status === 'denied'">当前身份没有查询权限。</p>
+                    <p v-else-if="answer.status === 'incomplete'">查询结果不完整，暂不能确认。请补充商品或数量。</p>
+                    <p v-else>查询服务暂不可用，尚未取得结果。</p>
+                    <button v-if="answer === latestInquiry && hasInquiryPrices" type="button" class="quiet-btn"
+                      :disabled="busy || !canStart('procurement') || !inquiryItem" @click="routeEntry(true)">开始办理采购</button>
+                  </div>
+                </article>
+              </template>
+            </section>
             <form @submit.prevent="routeEntry()">
               <p class="start-intro">{{ modelAvailable === false ? '采购咨询或办理' : '直接说要办的事。也可以先选下面的业务。' }}</p>
               <textarea v-model="entryText" :aria-label="modelAvailable === false ? '采购咨询或办理' : '直接说要办的事'" maxlength="4000" :disabled="busy" />
               <button type="submit" class="primary-btn" :disabled="busy || !entryText.trim()">发送</button>
             </form>
             <p v-if="entryNotice" role="status">{{ entryNotice }}</p>
-            <div v-if="inquiry" role="status">
-              <template v-if="inquiry.status === 'found'">
-                <p v-if="inquiry.topic === 'directory_price'">{{ inquiry.item.name }}（{{ inquiry.item.item_id }}）目录单价 {{ money(inquiry.unit_price_cents) }}；{{ inquiry.quantity }} 席估算 {{ money(inquiry.estimate_cents) }}。</p>
-                <p v-for="row in inquiry.topic === 'reusable_license' ? inquiry.items : []" :key="row.item_id">{{ row.item_id }}：可复用 {{ row.available }} 席</p>
-                <EvidenceExcerpt v-if="inquiry.topic === 'policy'" :evidence="inquiry.items" />
-                <p v-if="inquiry.topic === 'policy' && inquiry.approval_threshold">当前生效的采购审批门槛：{{ money(inquiry.approval_threshold.threshold_cents) }}（{{ inquiry.approval_threshold.policy_version }}）</p>
-              </template>
-              <p v-else-if="inquiry.status === 'empty'">{{ inquiry.topic === 'policy' ? '没有检索到相关的制度原文。' : inquiry.topic === 'reusable_license' ? '当前可见范围内没有可复用席位。' : '没有查到匹配的目录商品。' }}</p>
-              <p v-else-if="inquiry.status === 'denied'">当前身份没有查询权限。</p>
-              <p v-else-if="inquiry.status === 'incomplete'">查询结果不完整，暂不能确认。请补充商品或数量。</p>
-              <p v-else>查询服务暂不可用，尚未取得结果。</p>
-              <button v-if="inquiryItem && inquiry.topic === 'directory_price'" type="button" :disabled="busy || !canStart('procurement')" @click="routeEntry(true)">开始办理采购</button>
-            </div>
             <p v-if="modelAvailable === false" class="start-intro">
               先选业务，开始后再说明要办的事。查证只读数据，提交前由你确认。
             </p>
@@ -1769,7 +1892,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <form v-if="current" class="conv-foot" @submit.prevent="send">
+      <form v-if="current" class="conv-foot" @submit.prevent="send()">
         <div class="col">
           <label class="sr-only" for="assistant-input">描述需求</label>
           <textarea
@@ -2057,6 +2180,7 @@ onBeforeUnmount(() => {
                   >打开申请详情</a
                 >
                 <button
+                  v-if="current.business_type !== 'procurement'"
                   type="button"
                   class="quiet-btn"
                   :disabled="busy || !proposal.confirmation_id"
@@ -2067,6 +2191,7 @@ onBeforeUnmount(() => {
               </template>
               <template v-else>
                 <button
+                  v-if="current.business_type !== 'procurement'"
                   type="button"
                   class="primary-btn"
                   :disabled="
@@ -2081,7 +2206,7 @@ onBeforeUnmount(() => {
                   }}
                 </button>
                 <p
-                  v-if="!proposal.available && !proposal.confirmation_id"
+                  v-if="!proposal.available && (current.business_type === 'procurement' || !proposal.confirmation_id)"
                   class="why"
                 >
                   方案已失效。保存新需求或重新生成方案后才能确认。

@@ -12,6 +12,7 @@ import httpx
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+from core.assistant import procurement_conversation
 from core.assistant.evidence import SCHEMA_VERSION, EvidenceError
 from core.assistant.explain import REASON_KINDS, describe
 from core.assistant.model_diagnostics import (
@@ -26,6 +27,7 @@ from core.assistant.protocol import (
     RUN_SECONDS,
     TOOL_SECONDS,
     Decision,
+    Quote,
     Search,
 )
 from core.assistant.queries import check_text
@@ -277,6 +279,83 @@ class Runs:
                 {"turn_key": key, "mode": mode, "status": status, "reason": payload.get("reason")},
             )
 
+    async def requested_quote(self, subject, sid, key, version, state, observations):
+        from core.assistant.procurement_draft import plan
+
+        _, _, _, allocation = await plan(self.c.approvals, subject, state, read_only=True)
+        if allocation["status"] != "ready":
+            reason = {
+                "topup_required": "可复用席位不足，补买数量尚未获得授权。",
+                "condition_not_met": "现有许可不满足你设的条件。",
+                "assignees_pending": "请先补齐使用人名单。",
+                "deferred_assignment": "使用人尚未确定。",
+                "purpose_pending": "请先说明采购用途。",
+            }[allocation["status"]]
+            return reason + "本轮未取正式报价，申请未提交。"
+
+        async def observe(query):
+            await self.tool_event(subject, sid, key, query)
+            try:
+                kwargs = {"draft_quote_version": version} if query.tool == "quote" else {}
+                value = await self.tools.call(query, observations, **kwargs)
+            except Exception:
+                await self.tool_event(subject, sid, key, query, failed=True)
+                raise
+            value = self.observation(query, value, len(observations) + 1)
+            observations.append(value)
+            await self.tool_event(subject, sid, key, query, value)
+            return value["items"]
+
+        lines = allocation["lines"]
+        catalog = (
+            await observe(Search(tool="catalog", query=""))
+            if any(line["purchase"] for line in lines)
+            else []
+        )
+        refs = {
+            item["data"]["item_id"]: item["ref"]
+            for item in catalog
+            if item["data"]["currency"] == "CNY"
+        }
+        if any(line["purchase"] and line["item_id"] not in refs for line in lines):
+            raise ApprovalError(409, "assistant_catalog_changed")
+        total, details = 0, []
+        for line in lines:
+            item, quantity = line["item_id"], line["purchase"]
+            if not quantity:
+                details.append(f"{item} 复用 {line['reuse']} 席，无需取价")
+                continue
+            issued = await observe(Quote(tool="quote", ref=refs[item], quantity=quantity))
+            quote = issued[0]["data"]
+            cents = quote["total_cents"]
+            until = datetime.fromtimestamp(quote["expires_at"], ZoneInfo("Asia/Shanghai"))
+            total += cents
+            details.append(
+                f"{item} 新购 {quantity} 席 ¥{cents / 100:,.2f}"
+                + (f"，复用 {line['reuse']} 席" if line["reuse"] else "")
+                + f"，报价有效至北京时间 {until:%Y-%m-%d %H:%M}"
+            )
+        cap = state.get("budget_cents")
+        over = f"，超过预算 ¥{(total - cap) / 100:,.2f}" if cap is not None and total > cap else ""
+        label = "供应商正式报价：" if catalog else "无需向供应商取正式报价："
+        return label + "；".join(details) + f"。新增合计 ¥{total / 100:,.2f}{over}。申请未提交。"
+
+    @staticmethod
+    def observation(query, value, ordinal):
+        ref = f"e{ordinal}"
+        result = {
+            **value,
+            "query": query.model_dump(mode="json"),
+            "ref": ref,
+            "items": [
+                {"ref": f"{ref}.{i}", "kind": value["kind"], "data": item}
+                for i, item in enumerate(value["items"])
+            ],
+        }
+        if len(json.dumps(result, ensure_ascii=False).encode()) > 10000:
+            raise ApprovalError(409, "assistant_observation_budget_exhausted")
+        return result
+
     async def start(self, subject, sid, body):
         view = await self.c.get(subject, sid, business_context=True)
         key = str(body.turn_key)
@@ -328,6 +407,7 @@ class Runs:
         status = "waiting"
         mode = self.model.mode
         decision = None
+        direct_answer = None
         history = []
         selected = user.get("selected_content")
         try:
@@ -353,6 +433,8 @@ class Runs:
             check_text(history)
             if user.get("business_clarification"):
                 raise ApprovalError(409, "assistant_business_change_requires_new_conversation")
+            if user.get("procurement_recipient_scope_blocked"):
+                raise ApprovalError(409, "assistant_procurement_recipient_scope_blocked")
             requirement = view.get("requirement_state", {})
             structured_procurement = view["business_type"] == "procurement" and bool(
                 requirement.get("intent")
@@ -360,7 +442,13 @@ class Runs:
             if view["business_type"] == "procurement" and requirement.get("ask"):
                 raise ApprovalError(409, "assistant_procurement_clarification_required")
             reason = self.model.readiness()
-            if not reason:
+            if user.get("requested_draft_quote") and view["business_type"] == "procurement":
+                async with asyncio.timeout(RUN_SECONDS):
+                    direct_answer = await self.requested_quote(
+                        subject, sid, key, body.expected_version, requirement, observations
+                    )
+                status, mode, reason = "completed", "structured", None
+            elif not reason:
                 seen = set()
                 async with asyncio.timeout(RUN_SECONDS):
                     for _ in range(MAX_MODEL_CALLS):
@@ -377,6 +465,18 @@ class Runs:
                         }
                         if structured_procurement:
                             context["procurement_quote_enabled"] = False
+                        if view["business_type"] == "procurement":
+                            procurement_context = procurement_conversation.model_context(view)
+                            if any(
+                                v is not None and v != [] and v is not False
+                                for v in procurement_context.values()
+                            ):
+                                context["procurement_context"] = procurement_context
+                            # The turn stores internal state for readback. Only its bounded
+                            # public projection belongs in a model prompt.
+                            context["user"] = {
+                                k: user[k] for k in ("content", "facts", "provenance") if k in user
+                            }
                         if history:
                             context["history"] = history
                         if view["business_type"] in {"procurement", "onboarding"}:
@@ -423,6 +523,25 @@ class Runs:
                             parsed = json.loads(reply.content)
                         except (json.JSONDecodeError, TypeError):
                             parsed = None
+                        if (
+                            view["business_type"] == "procurement"
+                            and isinstance(parsed, dict)
+                            and set(parsed) == {"procurement_read"}
+                            and parsed["procurement_read"] in procurement_conversation.READ_TOPICS
+                        ):
+                            topic = parsed["procurement_read"]
+                            direct_answer = (
+                                await procurement_conversation.recipient_scope(
+                                    self.c.approvals, subject
+                                )
+                                if topic == "recipient_scope"
+                                else procurement_conversation.semantic_answer(topic, view)
+                            )
+                            model_responses[-1].update(
+                                protocol="validated", queries=[], evidence=[], candidate_action=None
+                            )
+                            status = "completed"
+                            break
                         if (
                             isinstance(parsed, dict)
                             and isinstance(parsed.get("queries"), list)
@@ -505,18 +624,7 @@ class Runs:
                                 await self.tool_event(subject, sid, key, query, failed=True)
                                 raise
                             # Issued only after actual authorized service completion.
-                            ref = "e" + str(len(observations) + 1)
-                            value = {
-                                **value,
-                                "query": query.model_dump(mode="json"),
-                                "ref": ref,
-                                "items": [
-                                    {"ref": f"{ref}.{i}", "kind": value["kind"], "data": item}
-                                    for i, item in enumerate(value["items"])
-                                ],
-                            }
-                            if len(json.dumps(value, ensure_ascii=False).encode()) > 10000:
-                                raise ApprovalError(409, "assistant_observation_budget_exhausted")
+                            value = self.observation(query, value, len(observations) + 1)
                             observations.append(value)
                             await self.tool_event(subject, sid, key, query, value)
                     else:
@@ -618,6 +726,15 @@ class Runs:
         except Exception:
             logging.getLogger(__name__).warning("explanation_failed")
             explanation = None
+        if direct_answer:
+            explanation = {
+                "kind": "procurement_answer",
+                "summary": direct_answer,
+                "headline": direct_answer,
+                "facts": [],
+                "next": "",
+                "self_reference": False,
+            }
         payload = {
             "explanation": explanation,
             "schema_version": SCHEMA_VERSION,
@@ -626,9 +743,12 @@ class Runs:
             "reason": reason,
             "decision": result,
             "observations": observations,
-            "message": "结构化办理模式：可继续明确业务字段；本轮未完成模型查证。"
-            if mode == "structured"
-            else "候选建议仅供核对，生成方案并明确确认前不会提交或执行。",
+            "message": direct_answer
+            or (
+                "结构化办理模式：可继续明确业务字段；本轮未完成模型查证。"
+                if mode == "structured"
+                else "候选建议仅供核对，生成方案并明确确认前不会提交或执行。"
+            ),
         }
         await self.finish(subject, sid, key, payload, status, mode)
         return await self.get(subject, sid, key)

@@ -13,6 +13,7 @@ from core.graph.approval_service import digest
 from core.graph.contracts import QuoteVersionBinding, ResourceVersionBinding
 from core.memory.organization import ensure_active_member, managed_departments_for
 from core.policy.opa_client import PolicyContext, PolicyQuery, PolicyResource
+from core.procurement.routing import can_confirm_purchase, uses_manager_routing
 from core.tools.grant import GrantError
 from core.tools.payload import ConstrainedExecutionGrant
 from core.tools.preview_auth import step_bindings
@@ -388,13 +389,22 @@ async def context(service, conn, row, gate, subject, *, replay=False):
         if g["ordinal"] < gate["ordinal"] and g["decision"]
     ]
     eligible = bool(member and department in depts)
-    if subject.id in set(contract["candidate_scope"].get("target_person_ids", [])):
+    is_target = subject.id in set(contract["candidate_scope"].get("target_person_ids", []))
+    if is_target:
         eligible = False
     if gate["gate_id"] == "foundation":
         eligible = eligible and bool(member and member["is_lead"])
     if row["snapshot"].get("procurement") and gate["gate_id"] in {"procurement", "finance"}:
         if gate["gate_id"] == "procurement":
-            eligible = eligible and bool(member and member["is_lead"])
+            if uses_manager_routing(row):
+                eligible = not is_target and await can_confirm_purchase(
+                    service, conn, row, subject, member, department
+                )
+                if eligible and department not in depts:
+                    # An explicit reporting line covers this request, not the department tree.
+                    depts = [*depts, department]
+            else:
+                eligible = eligible and bool(member and member["is_lead"])
         prior = [
             g["decision"]["actor"]
             for g in await gates(conn, row["id"])
@@ -402,9 +412,7 @@ async def context(service, conn, row, gate, subject, *, replay=False):
             and g["gate_id"] in {"procurement", "finance"}
             and g["decision"]
         ]
-        return _procurement_context(
-            row, gate, subject, member, depts, prior, eligible, replay=replay
-        )
+        return _procurement_context(row, gate, depts, prior, eligible, replay=replay)
     return PolicyContext(
         gate_id=gate["gate_id"],
         required_capabilities=contract["required_capabilities"],
@@ -420,7 +428,7 @@ async def context(service, conn, row, gate, subject, *, replay=False):
     )
 
 
-def _procurement_context(row, gate, subject, member, depts, prior, eligible, *, replay):
+def _procurement_context(row, gate, depts, prior, eligible, *, replay):
     """Same policy inputs as every other stage, plus the frozen amount and rule.
 
     `high_amount` and `amount_cents` come from the snapshot, so a later threshold

@@ -31,6 +31,10 @@ async def verify_demand(draft, access, subject, approvals):
     }
     if any(not set(line.assignee_ids) <= allowed for line in draft.lines):
         raise ApprovalError(403, "procurement_assignee_forbidden")
+    await verify_catalog(draft, access)
+
+
+async def verify_catalog(draft, access):
     catalog = await supplier.catalog(access.client, access.base_url, access.bearer)
     if not {line.item_id for line in draft.lines} <= {item.item_id for item in catalog}:
         raise ApprovalError(422, "procurement_item_unknown")
@@ -58,22 +62,27 @@ async def quote(
     service: ConversationDep,
     access: SupplierDep,
 ):
-    async def fetch(draft, approvals):
-        await approvals.require(subject, "approval.create")
-        await verify_demand(draft, access, subject, approvals)
-        line = draft.lines[0]
-        current = await supplier.quote(
-            access.client,
-            access.base_url,
-            access.bearer,
-            line.item_id,
-            line.quantity,
-        )
-        if current.tenant != subject.tenant:
-            raise ApprovalError(403, "procurement_quote_tenant_mismatch")
-        if current.available_seats < line.quantity:
-            raise ApprovalError(409, "procurement_insufficient_available_seats")
-        return current.model_dump(mode="json")
+    async def fetch(draft, counts):
+        await verify_catalog(draft, access)
+        quotes = []
+        for count in counts:
+            quantity = count["purchase"]
+            if not quantity:
+                quotes.append(None)
+                continue
+            current = await supplier.quote(
+                access.client,
+                access.base_url,
+                access.bearer,
+                count["item_id"],
+                quantity,
+            )
+            if current.tenant != subject.tenant:
+                raise ApprovalError(403, "procurement_quote_tenant_mismatch")
+            if current.available_seats < quantity:
+                raise ApprovalError(409, "procurement_insufficient_available_seats")
+            quotes.append(current.model_dump(mode="json"))
+        return quotes
 
     return await WorkspaceDraft(service, subject, str(sid)).quote(body, fetch)
 
@@ -87,21 +96,13 @@ async def submit(
     service: ConversationDep,
     access: SupplierDep,
 ):
-    async def create(approvals, original_key):
-        line = body.draft.lines[0]
+    async def create(approvals, original_key, lines):
         request = intake.ProcurementRequest(
             text="软件采购",
             purpose=body.draft.purpose,
             expected_total_cents=body.expected_total_cents,
             exception_reason=body.exception_reason,
-            lines=[
-                intake.ProcurementLine(
-                    item_id=line.item_id,
-                    quantity=line.quantity,
-                    assignee_ids=line.assignee_ids,
-                    quote=body.quote,
-                )
-            ],
+            lines=lines,
         )
         return await submit_original(request, access, subject, approvals, original_key)
 

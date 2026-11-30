@@ -8,6 +8,7 @@ import { capabilityFixture, employeeBusinesses } from "./capability-fixture";
 
 const root = "/v1/assistant/conversations";
 const routing = "/v1/assistant/routing";
+const procurementIntake = "/v1/assistant/procurement-intake";
 const policySearch = "/v1/policies/search";
 const sid = "00000000-0000-4000-8000-000000000001";
 const text = "想给团队配监控";
@@ -45,8 +46,8 @@ async function input(w: any, value = text) {
   await w.get('[aria-label="直接说要办的事"]').setValue(value);
 }
 
-it("routes, creates, saves and investigates in order before selecting the conversation", async () => {
-  const { api, w } = fixture();
+it("routes, creates, saves and investigates a non-procurement conversation in order", async () => {
+  const { api, w } = fixture({ ...businessResult, business: 'offboarding' });
   await input(w);
   await w.get("form").trigger("submit");
   await flushPromises();
@@ -57,6 +58,29 @@ it("routes, creates, saves and investigates in order before selecting the conver
   expect(JSON.parse(String(writes[3][1]?.body))).toEqual({ turn_key: turn.turn_key, expected_version: 1 });
   expect(w.emitted("select")).toEqual([[sid]]);
   w.unmount();
+});
+
+it.each([
+  [{status: 'clarify', ask: {question: '请说明要采购的商品和数量。'}}, '请说明要采购的商品和数量。'],
+  [{status: 'ready', requirement: {intent: 'start'}}, '请明确要采购的商品和数量。'],
+])('does not silently open a procurement conversation without a product: %j', async (response, intakeQuestion) => {
+  const api = vi.fn(async (path: string, init?: RequestInit) => {
+    if (!init?.method) return {items: [], assistant_model: {available: true}};
+    if (path === routing) return {...businessResult, mode: 'test_model'};
+    if (path === procurementIntake) return response;
+    throw Error('unexpected write ' + path);
+  });
+  const w = mount(Assistant, {props: {api, capabilities: capabilityFixture({businesses: employeeBusinesses})}});
+  try {
+    await input(w);
+    await w.get('form').trigger('submit');
+    await flushPromises();
+    const writes = api.mock.calls.filter(([, init]) => init?.method === 'POST');
+    expect(writes.map(([path]) => path)).toEqual([routing, procurementIntake]);
+    expect(JSON.parse(String(writes[1][1]?.body))).toEqual({content: text, context: []});
+    expect(w.text()).toContain(intakeQuestion);
+    expect(w.emitted('select')).toBeUndefined();
+  } finally { w.unmount(); }
 });
 
 it.each([
@@ -275,7 +299,7 @@ it("manual selection with input saves and investigates without routing", async (
 });
 
 it.each([`${root}/${sid}/turns`, `${root}/${sid}/runs`])("opens the created conversation after a later failure: %s", async (fail) => {
-  const { w } = fixture(businessResult, true, fail);
+  const { w } = fixture({...businessResult, business: 'offboarding'}, true, fail);
   await input(w);
   await w.get("form").trigger("submit");
   await flushPromises();
@@ -284,7 +308,7 @@ it.each([`${root}/${sid}/turns`, `${root}/${sid}/runs`])("opens the created conv
 });
 
 it("reuses routing and creation keys after lost responses", async () => {
-  const { api, w } = fixture(businessResult, true, root);
+  const { api, w } = fixture({...businessResult, business: 'offboarding'}, true, root);
   await input(w);
   await w.get("form").trigger("submit");
   await flushPromises();

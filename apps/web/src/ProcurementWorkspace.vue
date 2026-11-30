@@ -34,14 +34,25 @@ const props = defineProps<{
   mode?: 'procurement' | 'ledger' | 'rules';
 }>();
 const emit = defineEmits<{ returnToConversation: [conversationId: string] }>();
-const workspaceState = ref<ProcurementWorkspaceState>();
+const workspaceState = ref<ProcurementWorkspaceState & {
+  structured?: true;
+  pending_quantity_item_ids?: string[];
+}>();
 const workspacePath = computed(() =>
   props.conversationId ? procurementWorkspacePath(props.conversationId) : undefined,
 );
 const editableWorkspace = computed(() =>
-  workspaceState.value?.draft?.assignment_intent === "buy_then_assign" &&
-  !workspaceState.value.request_ref,
+  !!workspaceState.value?.draft && !workspaceState.value.request_ref &&
+  (workspaceState.value.draft.assignment_intent === "buy_then_assign" ||
+    (workspaceState.value.structured && workspaceState.value.draft.lines.length > 1)),
 );
+const structuredWorkspaceEdit = computed(() => !!workspaceState.value?.structured && !revisedFrom.value);
+type StructuredQuote = {
+  lines: { item_id: string; quantity: number; reuse: number; purchase: number; quote: { quote: string; total_cents: number } | null }[];
+  total_cents: number;
+  allocation_digest: string;
+};
+const structuredQuote = ref<StructuredQuote>();
 const workspaceQuoteSignature = ref("");
 const workspaceWriteFenced = ref(false);
 const workspaceRetryAvailable = ref(false);
@@ -66,6 +77,11 @@ const items = ref<any[]>([]),
   people = ref<any[]>([]),
   requests = ref<any[]>([]),
   selected = ref<any>(null);
+const pendingQuantityItems = computed(() =>
+  (workspaceState.value?.pending_quantity_item_ids ?? []).map((id) =>
+    items.value.find((item) => item.item_id === id)?.name || id,
+  ),
+);
 const activeRequests = computed(() => requests.value.filter(row => !isProcurementClosed(row)));
 const closedRequests = computed(() => requests.value.filter(row => row.manual_closure));
 const selectedClosed = computed(() => isProcurementClosed(selected.value));
@@ -445,6 +461,16 @@ function editedDemand() {
     })),
   };
 }
+watch(
+  () => workspaceState.value?.draft ? JSON.stringify(editedDemand()) : "",
+  (value) => {
+    if (workspaceQuoteSignature.value && workspaceQuoteSignature.value !== value) {
+      workspaceQuoteSignature.value = "";
+      structuredQuote.value = undefined;
+    }
+  },
+  { flush: "sync" },
+);
 async function saveAndReturn() {
   const ticket = generation;
   const state = workspaceState.value;
@@ -457,10 +483,12 @@ async function saveAndReturn() {
   if (ticket === generation) returnToConversation();
 }
 const total = computed(() =>
-  editingLines.value.reduce((sum, line) => sum + (line.quote?.total_cents || 0), 0),
+  structuredWorkspaceEdit.value && structuredQuote.value
+    ? structuredQuote.value.total_cents
+    : editingLines.value.reduce((sum, line) => sum + (line.quote?.total_cents || 0), 0),
 );
 const confirmed = computed(() =>
-  editingLines.value.every(
+  structuredWorkspaceEdit.value && structuredQuote.value ? workspaceQuoteSignature.value !== "" : editingLines.value.every(
     (line) =>
       line.quote &&
       line.quote.item_id === line.item_id &&
@@ -827,6 +855,7 @@ async function load() {
   const ticket = ++generation;
   workspaceState.value = undefined;
   workspaceQuoteSignature.value = "";
+  structuredQuote.value = undefined;
   workspaceWriteFenced.value = false;
   workspaceRetryAvailable.value = false;
   workspaceAttempt = undefined;
@@ -893,7 +922,7 @@ async function load() {
     await showWorkspaceState(state);
   }
 }
-async function showWorkspaceState(state: ProcurementWorkspaceState) {
+async function showWorkspaceState(state: NonNullable<typeof workspaceState.value>) {
   workspaceState.value = state;
   if (state.request_ref) await open(state.request_ref.id);
   else if (state.draft) {
@@ -920,6 +949,7 @@ async function reloadWorkspace() {
   workspaceRetryAvailable.value = false;
   workspaceAttempt = undefined;
   workspaceQuoteSignature.value = "";
+  structuredQuote.value = undefined;
   await showWorkspaceState(state);
 }
 async function resumeCorrection(entry: any) {
@@ -957,14 +987,28 @@ async function getQuotes() {
   if (workspacePath.value && !revisedFrom.value) {
     if (!editableWorkspace.value || !workspaceState.value || workspaceWriteFenced.value) return;
     workspaceQuoteSignature.value = "";
-    lines.value[0].quote = null;
+    structuredQuote.value = undefined;
+    for (const line of lines.value) line.quote = null;
     const draft = editedDemand();
+    const signature = JSON.stringify(draft);
     const quote = await props.api(workspacePath.value + "/quote", post({
       expected_version: workspaceState.value.version, draft,
     }));
-    if (ticket !== generation) return;
-    lines.value[0].quote = quote;
-    workspaceQuoteSignature.value = JSON.stringify(draft);
+    if (ticket !== generation || signature !== JSON.stringify(editedDemand())) return;
+    if (structuredWorkspaceEdit.value && (draft.lines.length > 1 || draft.lines[0].reuse)) {
+      const reviewed: StructuredQuote = quote;
+      if (!reviewed.allocation_digest || reviewed.lines?.length !== draft.lines.length ||
+          reviewed.lines.some((row, index) => row.item_id !== draft.lines[index].item_id ||
+            row.quantity !== draft.lines[index].quantity || row.reuse + row.purchase !== row.quantity ||
+            (row.purchase > 0) !== Boolean(row.quote?.quote))) {
+        throw new Error("逐行报价与当前草稿不一致，请重新报价。");
+      }
+      structuredQuote.value = reviewed;
+      reviewed.lines.forEach((row, index) => { lines.value[index].quote = row.quote; });
+    } else {
+      lines.value[0].quote = quote;
+    }
+    workspaceQuoteSignature.value = signature;
     notice.value = workspaceReady.value ? "请核对席位、分配意图和整单应付。" : "新增应付已超过本次预算上限。";
     return;
   }
@@ -1004,7 +1048,10 @@ async function submit() {
       expected_version: workspaceState.value.version,
       draft: editedDemand(),
       expected_total_cents: total.value,
-      quote: editingLines.value[0].quote.quote,
+      ...(structuredQuote.value ? {
+        quotes: structuredQuote.value.lines.map((line) => line.quote?.quote ?? null),
+        allocation_digest: structuredQuote.value.allocation_digest,
+      } : { quote: editingLines.value[0].quote.quote }),
       exception_reason: editingExceptionReason.value || null,
     });
     workspaceAttempt = {
@@ -1356,10 +1403,11 @@ onUnmounted(() => {
       <h2>对话采购草稿</h2>
       <p v-if="workspaceState?.request_ref">原申请编号 {{ workspaceState.request_ref.id }}</p>
       <template v-else-if="workspaceState?.draft">
-        <p>已保存版本 {{ workspaceState.version }} · {{ workspaceState.draft.assignment_intent === 'buy_then_assign' ? '先买后分配' : '接收人待核对' }}</p>
+        <p>已保存版本 {{ workspaceState.version }} · {{ workspaceState.draft.assignment_intent === 'buy_then_assign' ? '先买后分配' : '提交前指定接收人' }}</p>
         <p v-if="workspaceState.draft.budget_cents !== null">本次预算上限 {{ money(workspaceState.draft.budget_cents) }}</p>
       </template>
       <button v-if="workspaceRetryAvailable" type="button" :disabled="busy" @click="act(retryWorkspaceAttempt)">重试原提交</button>
+      <p v-else-if="pendingQuantityItems.length">尚待填写数量：{{ pendingQuantityItems.join('、') }}</p>
       <p v-else-if="!busy && !error">当前没有可在工作台继续的草稿。</p>
       <button v-if="!editableWorkspace" type="button" :disabled="busy" @click="returnToConversation">返回原会话</button>
     </section>
@@ -1476,6 +1524,7 @@ onUnmounted(() => {
             aria-label="商品"
             v-model="line.item_id"
             :name="`lines.${index}.item_id`"
+            :disabled="structuredWorkspaceEdit && index < (workspaceState?.draft?.lines.length ?? 0)"
             required
             @change="line.quote = null"
           >
@@ -1534,7 +1583,10 @@ onUnmounted(() => {
           </select></label
         >
         <p v-if="workspacePath">待指定接收人：{{ Math.max(0, Number(line.quantity) - line.assignee_ids.length) }} 席</p>
-        <p v-if="line.quote && (!workspacePath || workspaceQuoteSignature === JSON.stringify(editedDemand()))">
+        <p v-if="structuredWorkspaceEdit && confirmed && structuredQuote?.lines[index]">
+          复用 {{ structuredQuote.lines[index].reuse }} 席 · 新购 {{ structuredQuote.lines[index].purchase }} 席
+        </p>
+        <p v-if="line.quote && (!workspacePath || revisedFrom || workspaceQuoteSignature === JSON.stringify(editedDemand()))">
           报价 {{ line.quote.quote_id }} · {{ line.quote.catalog_version }} ·
           {{ money(line.quote.total_cents) }}；税费
           {{ money(line.quote.tax_cents) }}，费用
@@ -1547,15 +1599,15 @@ onUnmounted(() => {
           </span>
         </p>
         <button
-          v-if="lines.length > 1"
+          v-if="editingLines.length > 1 && (!workspacePath || revisedFrom || (structuredWorkspaceEdit && index >= (workspaceState?.draft?.lines.length ?? 0)))"
           type="button"
-          @click="lines.splice(index, 1)"
+          @click="editingLines.splice(index, 1)"
         >
           删除此行
         </button>
       </fieldset>
       <button
-        v-if="!workspacePath"
+        v-if="!workspacePath || structuredWorkspaceEdit"
         type="button"
         :disabled="busy || lines.length >= 5"
         @click="
@@ -1571,7 +1623,7 @@ onUnmounted(() => {
       ><button type="button" :disabled="busy || workspaceWriteFenced || exceedsPaidQuantity" @click="act(getQuotes)">
         获取可信报价
       </button>
-      <p>整单应付 {{ workspacePath && (!confirmed || workspaceQuoteSignature !== JSON.stringify(editedDemand())) ? '待报价' : money(total) }}</p>
+      <p>整单应付 {{ workspacePath && !revisedFrom && (!confirmed || !workspaceQuoteSignature) ? '待报价' : money(total) }}</p>
       <section v-if="revisedFrom && reviewedScope?.available" aria-label="修订金额核对">
         <p><span>原单已付</span> {{ money(reviewedScope.paid_cents) }}</p>
         <p><span>剩余应付</span> {{ confirmed ? money(total) : '待重新报价' }}</p>

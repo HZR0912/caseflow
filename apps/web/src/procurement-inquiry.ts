@@ -6,6 +6,13 @@ export type ProcurementInquiryInput = {
 };
 
 export type ProcurementInquiryItem = { item_id: string; name: string };
+export type ProcurementInquiryPrice = {
+  item: ProcurementInquiryItem;
+  quantity: number;
+  unit_price_cents: number;
+  estimate_cents: number;
+  currency: string;
+};
 export type ProcurementPolicyExcerpt = {
   chunk_id: string;
   version: string;
@@ -17,14 +24,8 @@ export type ProcurementPolicyExcerpt = {
 
 type Found = { status: "found"; next_action: "none" };
 export type ProcurementInquiryResult =
-  | (Found & {
-      topic: "directory_price";
-      item: ProcurementInquiryItem;
-      quantity: number;
-      unit_price_cents: number;
-      estimate_cents: number;
-      currency: string;
-    })
+  | (Found & { topic: "directory_price" } & ProcurementInquiryPrice)
+  | (Found & { topic: "directory_price"; items: ProcurementInquiryPrice[] })
   | (Found & { topic: "reusable_license"; items: { item_id: string; available: number }[] })
   | (Found & {
       topic: "policy";
@@ -43,4 +44,17 @@ export function requestProcurementInquiry(
   input: ProcurementInquiryInput,
 ): Promise<ProcurementInquiryResult> {
   return write("/v1/assistant/inquiries", input);
+}
+
+export type ProcurementIntakeInput = { content: string; context: string[] };
+type ProcurementIntakeResult = {
+  status: 'ready' | 'clarify' | 'condition_not_met' | 'unavailable' | 'forbidden' | 'not_handled';
+  requirement?: { item_id?: string; lines?: { item_id: string }[] };
+  ask?: { question: string } | null;
+};
+export function requestProcurementIntake(
+  write: (path: string, body: ProcurementIntakeInput) => Promise<ProcurementIntakeResult>,
+  input: ProcurementIntakeInput,
+): Promise<ProcurementIntakeResult> {
+  return write('/v1/assistant/procurement-intake', input);
 }

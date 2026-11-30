@@ -1,0 +1,498 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-30",
+  "baseline": "246c30ae7484bef0a6816e25b5cb40b8f1d1b1cf",
+  "baseline_scope": "HEAD observed while documenting an uncommitted workspace; not a frozen runtime tree.",
+  "status": "blocked_after_formal_verification",
+  "accepted": false,
+  "release_status": "not_accepted",
+  "formal_gate": {"command":"python -B -m scripts.procurement_conversation_acceptance --formal", "exit_code":1, "unchanged":true, "verdict":"failed-hard", "core_passed_on_frozen_snapshot":6, "holdout_executed":12, "holdout_passed":4, "holdout_required":12, "minimum_holdout_passes":11, "full_frozen_regression_run":false, "result":"tmp/procurement_conversation_acceptance/formal-c3a119d323/freeze.json", "sha256":"2fbb5f0cd47fe4c6ad45a3e6baadbd1309e1d372f0f0faad38e1efa244056840", "build_sha256":"0a18b8b16fe8d66cfebba387986f2774ee68db640bef65211e3828ad2685906f"},
+  "last_development_browser_observations": {
+    "C01": ["delivery_unverified_after_approval", "development-f58c6913f9"],
+    "C02": ["new_line_missing_before_fix_no_browser_rerun", "development-c9402c6cd6"],
+    "C03": ["roster_mismatch_before_fix_no_browser_rerun", "development-fa2acd9dbc"],
+    "C04": ["passed", "development-fa2acd9dbc"],
+    "C05": ["passed", "development-fa2acd9dbc"],
+    "C06": ["passed", "development-c9402c6cd6"]
+  },
+  "acceptance_scope": "One frozen formal browser run, plus overlapping development and targeted integration batches not aggregated as unique cases.",
+  "followup_review": {
+    "original_failures_retained": true,
+    "proof_boundary": "Isolated verifier database, local MockCorp. API checks for a requested supplier quote and UI proof of fulfillment are independent of model success.",
+    "api_runs": [
+      {"command":"python -m scripts.verify_integration tests/test_procurement_requested_quote_integration.py -q --tb=short", "exit_code":1, "path":"tmp/proc-conv-3b2dd4ae3c0b435b884aab2722b7d388.log", "sha256":"42c4c096205c62865b50337d2701eea2f46707596c757c8174d7ff8193f7636b"},
+      {"command":"python -m scripts.verify_integration tests/test_procurement_requested_quote_integration.py::test_employee_checks_catalog_then_requests_supplier_price_and_expiry -q --tb=short", "exit_code":1, "path":"tmp/proc-conv-2e19d91f9ed944618517a68f055142af.log", "sha256":"fdedc4c38f40f90e14478b668130c7f21ac65a91399290a90e3cd01b631f0223"},
+      {"command":"python -m scripts.verify_integration tests/test_procurement_requested_quote_integration.py -q --tb=short", "exit_code":0, "path":"tmp/proc-conv-a99f6cc245ac468cbdb0fbbededfdae8.log", "sha256":"6e9ec79ca33ce030fc8be160b62d9ad016031f068575172270a26fe59048b591"},
+      {"command":"python -m scripts.verify_integration tests/test_procurement_readonly_conversation_integration.py::test_employee_can_ask_estimate_and_stock_in_one_turn -q --tb=short", "exit_code":1, "path":"tmp/proc-conv-f734ab4531dc43c19f9f08543d9085af.log", "sha256":"7200b21027d7014ab408389cb39ce8133f6253d61851aa20d7cf15f83da97525"},
+      {"command":"python -m scripts.verify_integration tests/test_procurement_readonly_conversation_integration.py tests/test_procurement_requested_quote_integration.py -q --tb=short", "exit_code":0, "path":"tmp/proc-conv-273ba059265f4a81a59e85c29f00d3b8.log", "sha256":"42b279fa4476aa263786f3565f8ff6408b08f841e380ac123dea2e28c0e69b8e"}
+    ],
+    "demos": {"business_proof":"92eec20c1a344352bd4bfd03f07f7fcf", "live_employee":"8d14a9febc814081911e1a53a474c640"},
+    "development": {"append":"development-3df35444ea/C02.json", "reload":"development-95b95e0e49/C03.json"}
+  },
+  "primary_run_ids": [
+    "main-integration-34",
+    "main-integration-7",
+    "main-revision-receipts-11"
+  ],
+  "boundaries": {
+    "allowlisted_integration": {
+      "postgresql": "real local PostgreSQL in one verifier-created database per run",
+      "opa": "real local OPA with repository policies where exercised",
+      "supplier": "local synthetic MockCorp records and receipts; no external vendor or payment",
+      "transport": "application HTTP via ASGI in the test fixture; no real browser claimed",
+      "rules": "deterministic application rules and public route assertions",
+      "model": "configured providers disabled by wrapper; tests may install ScriptedModel",
+      "external_model_evidence": false
+    },
+    "worker_integration": {
+      "postgresql": "real local PostgreSQL in one verifier-created database per run",
+      "opa": "real local OPA with repository policies where exercised",
+      "supplier": "synthetic MockCorp via ASGI",
+      "rules": "deterministic rule / authorized read regression",
+      "model": "no external model proof; readback includes the explicit ScriptedModel test",
+      "launcher": "direct verifier invocation; not the allowlisted wrapper",
+      "external_model_evidence": false
+    }
+  },
+  "artifacts": [
+    {"id":"scope-readback-8", "path":"tmp/proc-conv-0a9c62f2922045d3bf238404b3f10ea3.log", "sha256":"36a53cf62e5acf523e566edc353558a2e2d0669df72261e863e7ffe3909f3212"},
+    {"id":"development-approval-not-delivery", "path":"tmp/procurement_conversation_acceptance/development-f58c6913f9/C01.json", "sha256":"ba1977a4b462605b1f7986c5a62a3f5d4c1d30ef9b1fecb176b05894a2efaffa"},
+    {"id":"demo-receipt-ledger", "path":"tmp/procurement-chat-demo/0eacd1eae47f467faa3155b4270f9771/records/single-purchase-42c0f0fa/readonly-receipt-ledger.json", "sha256":"8617ea2cd1160de44265d9b8b98ee6c5a7935e1b74968beca0df8abcc9b5b73d"},
+    {"id":"demo-budget-blocked", "path":"tmp/procurement-chat-demo/0eacd1eae47f467faa3155b4270f9771/records/budget-only-7d5ddd79/04-budget-overage-blocked.png", "sha256":"268e2d29d9feb66ca020bc65b02730c05198b280f8ac8d55275b3d0ef6736f51"},
+    {
+      "id": "allowlisted-integration-runner",
+      "path": "tmp/proc-conv-check-20261130.ps1",
+      "sha256": "27db1bdbbc8a0afd27e9b01a3d3177c324a3383395e0216c903a3f3681531bc3"
+    }
+  ],
+  "runs": [
+    {
+      "id": "readback-red-initial",
+      "command": "pwsh -File tmp/proc-conv-check-20261130.ps1 -m scripts.verify_integration tests/test_procurement_conversation_readback_integration.py -q --tb=short",
+      "command_provenance": "pytest_arguments_from_failure_trace; repository_runner_and_wrapper_context",
+      "runner": "python -m scripts.verify_integration",
+      "wrapper": "tmp/proc-conv-check-20261130.ps1",
+      "exit_code": 1,
+      "exit_code_basis": "pytest_failure_trace",
+      "status": "assertion_failure",
+      "summary": "1 failed in 2.51s",
+      "path": "tmp/proc-conv-67b4a6fef61a47e698fd9863c0a91984.log",
+      "sha256": "61efd013402615b9fca2f296ddeebcbc5a1a9b6b3ba0d1da8bc45c19c18bb5e6",
+      "isolated_database_cleanup": true,
+      "boundary": "allowlisted_integration",
+      "notes": "缺少会话回复字段"
+    },
+    {
+      "id": "catalog-red",
+      "command": ".venv/Scripts/python.exe -m scripts.verify_integration tests/test_procurement_readonly_catalog_integration.py -q",
+      "command_provenance": "pytest_arguments_from_failure_trace; repository_runner_and_wrapper_context",
+      "runner": "python -m scripts.verify_integration",
+      "wrapper": null,
+      "exit_code": 1,
+      "exit_code_basis": "pytest_failure_trace",
+      "status": "assertion_failure",
+      "summary": "5 failed, 3 passed in 5.66s",
+      "path": "tmp/procurement-readonly-catalog-red-20261130.log",
+      "sha256": "d8b474f33990ba729254ed09883c819b216a0e81d45030464fba44425ba43dcf",
+      "isolated_database_cleanup": true,
+      "boundary": "worker_integration",
+      "notes": "目录、裸问数量和带分隔符数量的回归"
+    },
+    {
+      "id": "catalog-green",
+      "command": ".venv/Scripts/python.exe -m scripts.verify_integration tests/test_procurement_readonly_catalog_integration.py tests/test_procurement_inquiries_integration.py -q",
+      "command_provenance": "observed_tool_invocation",
+      "runner": "python -m scripts.verify_integration",
+      "wrapper": null,
+      "exit_code": 0,
+      "exit_code_basis": "observed_tool_exit",
+      "status": "passed",
+      "summary": "13 passed in 12.63s",
+      "path": "tmp/procurement-readonly-catalog-green-20261130.log",
+      "sha256": "ec7f5011ba850db3b9a3626f8728c665307d567f651f876385c713a3a0f71ba9",
+      "isolated_database_cleanup": true,
+      "boundary": "worker_integration",
+      "notes": "新增目录和旧咨询共同回归"
+    },
+    {
+      "id": "conversation-red-import",
+      "command": ".venv/Scripts/python.exe -m scripts.verify_integration tests/test_procurement_readonly_conversation_integration.py tests/test_submitted_procurement_readonly_integration.py -q",
+      "command_provenance": "pytest_arguments_from_failure_trace; repository_runner_and_wrapper_context",
+      "runner": "python -m scripts.verify_integration",
+      "wrapper": null,
+      "exit_code": 1,
+      "exit_code_basis": "pytest_failure_trace",
+      "status": "mixed_implementation_and_wiring_failure",
+      "summary": "17 failed in 7.89s",
+      "path": "tmp/procurement-readonly-conversation-red-20261130.log",
+      "sha256": "9e20bbc0ce083bfb51448daeda68a6125e48206df0b0d1cad9e0d44ead8b3913",
+      "isolated_database_cleanup": true,
+      "boundary": "worker_integration",
+      "notes": "并行接线时函数缺失；不可将 17 个失败全部视为独立业务缺陷"
+    },
+    {
+      "id": "submitted-red",
+      "command": ".venv/Scripts/python.exe -m scripts.verify_integration tests/test_submitted_procurement_readonly_integration.py -q",
+      "command_provenance": "pytest_arguments_from_failure_trace; repository_runner_and_wrapper_context",
+      "runner": "python -m scripts.verify_integration",
+      "wrapper": null,
+      "exit_code": 1,
+      "exit_code_basis": "pytest_failure_trace",
+      "status": "assertion_failure",
+      "summary": "2 failed in 13.14s",
+      "path": "tmp/submitted-procurement-readonly-red-20261130.log",
+      "sha256": "8e39cb3a651b3e701b2b4a1cdb9d071a70672188979cdb5cdb10df57d933adb3",
+      "isolated_database_cleanup": true,
+      "boundary": "worker_integration",
+      "notes": "提交后状态/消歧未返回回复"
+    },
+    {
+      "id": "broader-readback-red",
+      "command": "pwsh -File tmp/proc-conv-check-20261130.ps1 -m scripts.verify_integration tests/test_procurement_conversation_readback_integration.py tests/test_batch1_procurement_rules_integration.py tests/test_procurement_workspace_drafts_integration.py tests/test_assistant_history_integration.py -q --tb=short",
+      "command_provenance": "pytest_arguments_from_failure_trace; repository_runner_and_wrapper_context",
+      "runner": "python -m scripts.verify_integration",
+      "wrapper": "tmp/proc-conv-check-20261130.ps1",
+      "exit_code": 1,
+      "exit_code_basis": "pytest_failure_trace",
+      "status": "assertion_failure",
+      "summary": "6 failed, 26 passed in 66.30s (0:01:06)",
+      "path": "tmp/proc-conv-0beec72410e646f48a7acff2c0548a48.log",
+      "sha256": "fa47f59c158a34703e89c17425bf49579367b300ca7dcfcc684e7722337fff61",
+      "isolated_database_cleanup": true,
+      "boundary": "allowlisted_integration",
+      "notes": "人员保留、补量、补买、工作台 quote 和模型上下文兼容"
+    },
+    {
+      "id": "conversation-green",
+      "command": ".venv/Scripts/python.exe -m scripts.verify_integration tests/test_procurement_readonly_conversation_integration.py tests/test_submitted_procurement_readonly_integration.py -q",
+      "command_provenance": "observed_tool_invocation",
+      "runner": "python -m scripts.verify_integration",
+      "wrapper": null,
+      "exit_code": 0,
+      "exit_code_basis": "observed_tool_exit",
+      "status": "passed",
+      "summary": "17 passed in 17.64s",
+      "path": "tmp/procurement-readonly-conversation-green-20261130.log",
+      "sha256": "8ae31d3f6d17052b08e7b828b1dcd6da21218ad6b3c94315159299274e050137",
+      "isolated_database_cleanup": true,
+      "boundary": "worker_integration",
+      "notes": "早期会话咨询和提交后回归"
+    },
+    {
+      "id": "context-red",
+      "command": ".venv/Scripts/python.exe -m scripts.verify_integration tests/test_procurement_readonly_conversation_integration.py -q",
+      "command_provenance": "pytest_arguments_from_failure_trace; repository_runner_and_wrapper_context",
+      "runner": "python -m scripts.verify_integration",
+      "wrapper": null,
+      "exit_code": 1,
+      "exit_code_basis": "pytest_failure_trace",
+      "status": "assertion_failure",
+      "summary": "3 failed, 19 passed in 11.20s",
+      "path": "tmp/procurement-readonly-context-red-20261130.log",
+      "sha256": "8a7878be80e16efc68e868b5c0c33b01a1b0920c2b8225dd4f9d3eb566fe55be",
+      "isolated_database_cleanup": true,
+      "boundary": "worker_integration",
+      "notes": "待补量分类、显式撤回补买时查库、多行合计"
+    },
+    {
+      "id": "readback-history-red",
+      "command": "pwsh -File tmp/proc-conv-check-20261130.ps1 -m scripts.verify_integration tests/test_procurement_conversation_readback_integration.py tests/test_assistant_history_integration.py::test_single_turn_context_has_no_history -q --tb=short",
+      "command_provenance": "pytest_arguments_from_failure_trace; repository_runner_and_wrapper_context",
+      "runner": "python -m scripts.verify_integration",
+      "wrapper": "tmp/proc-conv-check-20261130.ps1",
+      "exit_code": 1,
+      "exit_code_basis": "pytest_failure_trace",
+      "status": "assertion_failure",
+      "summary": "1 failed, 3 passed in 8.59s",
+      "path": "tmp/proc-conv-5d91346bc71c43c4a4db75591f5b3296.log",
+      "sha256": "0f760e7cb5e18be9a08a3864a51f9ffba306eda9fc93308a3ffb81093abde3dd",
+      "isolated_database_cleanup": true,
+      "boundary": "allowlisted_integration",
+      "notes": "用途轮污染原使用人；同批其他用例通过"
+    },
+    {
+      "id": "status-pause-red",
+      "command": "pwsh -File tmp/proc-conv-check-20261130.ps1 -m scripts.verify_integration tests/test_procurement_conversation_readback_integration.py::test_status_question_preserves_the_actual_confirmable_revision tests/test_procurement_conversation_readback_integration.py::test_pause_and_ask_price_keeps_lines_but_stops_purchase -q --tb=short",
+      "command_provenance": "pytest_arguments_from_failure_trace; repository_runner_and_wrapper_context",
+      "runner": "python -m scripts.verify_integration",
+      "wrapper": "tmp/proc-conv-check-20261130.ps1",
+      "exit_code": 1,
+      "exit_code_basis": "pytest_failure_trace",
+      "status": "assertion_failure",
+      "summary": "2 failed in 4.44s",
+      "path": "tmp/proc-conv-d84b5bdf6db84ae18bfed09c00f2cd63.log",
+      "sha256": "53605cdcc018e8c9d91bc840e5e07a9a0a437ce6faf05eab002db54a96aafc09",
+      "isolated_database_cleanup": true,
+      "boundary": "allowlisted_integration",
+      "notes": "缺少 current_revision；暂停问价未撤回采购意图"
+    },
+    {
+      "id": "references-receipts-red",
+      "command": ".venv/Scripts/python.exe -m scripts.verify_integration tests/test_procurement_readonly_conversation_integration.py tests/test_submitted_procurement_readonly_integration.py -k \"comparison or referenced_products or same_live\" -q",
+      "command_provenance": "pytest_arguments_from_failure_trace; repository_runner_and_wrapper_context",
+      "runner": "python -m scripts.verify_integration",
+      "wrapper": null,
+      "exit_code": 1,
+      "exit_code_basis": "pytest_failure_trace",
+      "status": "assertion_failure",
+      "summary": "3 failed, 23 deselected in 12.65s",
+      "path": "tmp/procurement-references-receipts-red-20261130.log",
+      "sha256": "afbe6781042fd5f05795c32b3b5de43db29572bd1db696893be21f1a26166385",
+      "isolated_database_cleanup": true,
+      "boundary": "worker_integration",
+      "notes": "近期比价指代、跨商品库存和逐项回执"
+    },
+    {
+      "id": "main-integration-34",
+      "command": "& .\\tmp\\proc-conv-check-20261130.ps1 -m scripts.verify_integration tests/test_procurement_conversation_readback_integration.py tests/test_batch1_procurement_rules_integration.py tests/test_procurement_workspace_drafts_integration.py tests/test_assistant_history_integration.py -q --tb=short",
+      "command_provenance": "observed_tool_invocation",
+      "runner": "python -m scripts.verify_integration",
+      "wrapper": "tmp/proc-conv-check-20261130.ps1",
+      "exit_code": 0,
+      "exit_code_basis": "inferred_from_completed_pytest_pass_summary_and_cleanup",
+      "status": "passed",
+      "summary": "34 passed in 68.31s (0:01:08)",
+      "path": "tmp/proc-conv-b9c8d0e908944bed8f68ab2615008a81.log",
+      "sha256": "cb874d6e8dd752092055841d5c544a7e9b283626a98b228c8ffd845dafd82fdc",
+      "isolated_database_cleanup": true,
+      "boundary": "allowlisted_integration",
+      "notes": "用户指定主集成批次；34 passed"
+    },
+    {
+      "id": "cross-reference-directory-red",
+      "command": "pwsh -File tmp/proc-conv-check-20261130.ps1 -m scripts.verify_integration tests/test_procurement_conversation_readback_integration.py::test_comparison_reference_is_read_back_without_creating_demand tests/test_procurement_conversation_readback_integration.py::test_employee_is_told_when_a_recipient_is_outside_visible_directory -q --tb=short",
+      "command_provenance": "pytest_arguments_from_failure_trace; repository_runner_and_wrapper_context",
+      "runner": "python -m scripts.verify_integration",
+      "wrapper": "tmp/proc-conv-check-20261130.ps1",
+      "exit_code": 1,
+      "exit_code_basis": "pytest_failure_trace",
+      "status": "assertion_failure",
+      "summary": "2 failed in 5.85s",
+      "path": "tmp/proc-conv-6556cbde6672422d93629c766cec383c.log",
+      "sha256": "76be3677997d01ec8e082140181d9fa1af04d287b7b2f7f1504f7148025f083f",
+      "isolated_database_cleanup": true,
+      "boundary": "allowlisted_integration",
+      "notes": "跨轮比价指代和不可见使用人提示"
+    },
+    {
+      "id": "references-receipts-green",
+      "command": ".venv/Scripts/python.exe -m scripts.verify_integration tests/test_procurement_readonly_catalog_integration.py tests/test_procurement_readonly_conversation_integration.py tests/test_submitted_procurement_readonly_integration.py tests/test_procurement_inquiries_integration.py tests/test_t12_revision_integration.py -q",
+      "command_provenance": "observed_tool_invocation",
+      "runner": "python -m scripts.verify_integration",
+      "wrapper": null,
+      "exit_code": 0,
+      "exit_code_basis": "observed_tool_exit",
+      "status": "passed",
+      "summary": "45 passed in 63.37s (0:01:03)",
+      "path": "tmp/procurement-references-receipts-green-20261130.log",
+      "sha256": "3e5a65ea75fd6779c4a2e90e4e9248426fac1322e81d0e70c5a8e2d4781027b4",
+      "isolated_database_cleanup": true,
+      "boundary": "worker_integration",
+      "notes": "只读咨询、提交跟进、原咨询、T12 合并定向；早于后补的部分交付测试"
+    },
+    {
+      "id": "runner-selection-rejected",
+      "command": null,
+      "command_provenance": "verifier_known; exact_arguments_not_recorded_in_log",
+      "runner": "python -m scripts.verify_integration",
+      "wrapper": "tmp/proc-conv-check-20261130.ps1",
+      "exit_code": null,
+      "exit_code_basis": "nonzero_rejection_numeric_status_not_captured",
+      "status": "runner_rejected",
+      "summary": null,
+      "path": "tmp/proc-conv-c7ff5c8b59374c338d11d7b6eb0648c1.log",
+      "sha256": "ce6fc0ba95f84a33ec44119a4492275868b0bce42deb2f2d1ca102f65aa71a00",
+      "isolated_database_cleanup": false,
+      "boundary": "allowlisted_integration",
+      "notes": "选择参数未被验证器接受；未执行测试"
+    },
+    {
+      "id": "partial-worker-fixture-red",
+      "command": ".venv/Scripts/python.exe -m scripts.verify_integration tests/test_procurement_readonly_conversation_integration.py tests/test_submitted_procurement_readonly_integration.py -k \"revoking_topup or partial_delivery\" -q",
+      "command_provenance": "pytest_arguments_from_failure_trace; repository_runner_and_wrapper_context",
+      "runner": "python -m scripts.verify_integration",
+      "wrapper": null,
+      "exit_code": 1,
+      "exit_code_basis": "pytest_failure_trace",
+      "status": "fixture_failure",
+      "summary": "1 failed, 2 passed, 25 deselected in 8.02s",
+      "path": "tmp/procurement-partial-revocation-check-20261130.log",
+      "sha256": "ffcf085796378e69b142c0c564241b556e5fa3ae92360fc0cff46d70fe1eb2ac",
+      "isolated_database_cleanup": true,
+      "boundary": "worker_integration",
+      "notes": "两条撤权通过；部分交付夹具建单时被授权拒绝"
+    },
+    {
+      "id": "partial-main-fixture-red",
+      "command": "pwsh -File tmp/proc-conv-check-20261130.ps1 -m scripts.verify_integration tests/test_procurement_conversation_readback_integration.py tests/test_procurement_readonly_conversation_integration.py tests/test_submitted_procurement_readonly_integration.py -q --tb=short",
+      "command_provenance": "pytest_arguments_from_failure_trace; repository_runner_and_wrapper_context",
+      "runner": "python -m scripts.verify_integration",
+      "wrapper": "tmp/proc-conv-check-20261130.ps1",
+      "exit_code": 1,
+      "exit_code_basis": "pytest_failure_trace",
+      "status": "fixture_failure",
+      "summary": "1 failed, 33 passed in 40.31s",
+      "path": "tmp/proc-conv-8573a6b783d847a7b984f72fa19cf7a1.log",
+      "sha256": "db90ee907ceb82fec189fd49cc136d46ae47f3fd0f30d7c42e746488d77faec7",
+      "isolated_database_cleanup": true,
+      "boundary": "allowlisted_integration",
+      "notes": "33 passed；部分交付用例因 emp 跨人员申请 403，未到待验证断言"
+    },
+    {
+      "id": "context-final-targeted-34",
+      "command": ".venv/Scripts/python.exe -m scripts.verify_integration tests/test_procurement_readonly_conversation_integration.py tests/test_submitted_procurement_readonly_integration.py tests/test_procurement_conversation_readback_integration.py -q",
+      "command_provenance": "observed_tool_invocation",
+      "runner": "python -m scripts.verify_integration",
+      "wrapper": null,
+      "exit_code": 0,
+      "exit_code_basis": "observed_tool_exit",
+      "status": "passed",
+      "summary": "34 passed in 42.94s",
+      "path": "tmp/procurement-context-final-targeted-20261130.log",
+      "sha256": "cb3817e5091b037b1fb4c64d92c2a1a5e98a51667e5b6d6573dfbaa31e3be470",
+      "isolated_database_cleanup": true,
+      "boundary": "worker_integration",
+      "notes": "换用获准的 hr 创建两席，抵达逐项回执断言；同时复验会话回读"
+    },
+    {
+      "id": "main-integration-7",
+      "command": "& .\\tmp\\proc-conv-check-20261130.ps1 -m scripts.verify_integration tests/test_procurement_conversation_readback_integration.py -q --tb=short",
+      "command_provenance": "observed_tool_invocation",
+      "runner": "python -m scripts.verify_integration",
+      "wrapper": "tmp/proc-conv-check-20261130.ps1",
+      "exit_code": 0,
+      "exit_code_basis": "inferred_from_completed_pytest_pass_summary_and_cleanup",
+      "status": "passed",
+      "summary": "7 passed in 11.10s",
+      "path": "tmp/proc-conv-48d3732e922241949fb9cb030f69bb62.log",
+      "sha256": "0b41cb6510db2bdda080d4175cc8e8739fa415a9d75c3a91c6bf0f635a43dfe8",
+      "isolated_database_cleanup": true,
+      "boundary": "allowlisted_integration",
+      "notes": "用户指定的第二个定向批次；7 passed"
+    },
+    {
+      "id": "revision-proof-red",
+      "command": "pwsh -File tmp/proc-conv-check-20261130.ps1 -m scripts.verify_integration tests/test_t13_revision_payment_integration.py::test_assistant_turn_round_trips_revision_payment_proof tests/test_t12_revision_integration.py tests/test_d4_procurement_integration.py -q --tb=short",
+      "command_provenance": "pytest_arguments_from_failure_trace; repository_runner_and_wrapper_context",
+      "runner": "python -m scripts.verify_integration",
+      "wrapper": "tmp/proc-conv-check-20261130.ps1",
+      "exit_code": 1,
+      "exit_code_basis": "pytest_failure_trace",
+      "status": "assertion_failure",
+      "summary": "1 failed, 13 passed in 55.73s",
+      "path": "tmp/proc-conv-6c26bee6bc684901a3cdb764d2bbdc2b.log",
+      "sha256": "a2b961f8666a0c92cdb091061b2edfb4005c07df50bd54aaf5bd32ad0408684a",
+      "isolated_database_cleanup": true,
+      "boundary": "allowlisted_integration",
+      "notes": "修订支付凭证往返缺少 draft，伴随 13 条通过"
+    },
+    {
+      "id": "main-revision-receipts-11",
+      "command": "& .\\tmp\\proc-conv-check-20261130.ps1 -m scripts.verify_integration tests/test_t13_revision_payment_integration.py::test_assistant_turn_round_trips_revision_payment_proof tests/test_procurement_conversation_readback_integration.py tests/test_submitted_procurement_readonly_integration.py -q --tb=short",
+      "command_provenance": "observed_tool_invocation",
+      "runner": "python -m scripts.verify_integration",
+      "wrapper": "tmp/proc-conv-check-20261130.ps1",
+      "exit_code": 0,
+      "exit_code_basis": "inferred_from_completed_pytest_pass_summary_and_cleanup",
+      "status": "passed",
+      "summary": "11 passed in 32.31s",
+      "path": "tmp/proc-conv-4c8c163bd49043e6b7058d81ea8db0bf.log",
+      "sha256": "b05e4bccb5387187fd9b6637fef6c927a3dfae04178751bd2840b028cbcacc0f",
+      "isolated_database_cleanup": true,
+      "boundary": "allowlisted_integration",
+      "notes": "用户指定的修订回执修复后批次；11 passed"
+    }
+  ],
+  "comparisons": [
+    {
+      "before": [
+        "catalog-red"
+      ],
+      "after": [
+        "catalog-green"
+      ]
+    },
+    {
+      "before": [
+        "conversation-red-import",
+        "submitted-red"
+      ],
+      "after": [
+        "conversation-green"
+      ]
+    },
+    {
+      "before": [
+        "context-red",
+        "references-receipts-red"
+      ],
+      "after": [
+        "references-receipts-green",
+        "context-final-targeted-34"
+      ]
+    },
+    {
+      "before": [
+        "readback-red-initial",
+        "broader-readback-red",
+        "readback-history-red",
+        "status-pause-red"
+      ],
+      "after": [
+        "main-integration-34",
+        "context-final-targeted-34"
+      ],
+      "relation": "overlapping targeted coverage; successful main argv not archived in its log"
+    },
+    {
+      "before": [
+        "cross-reference-directory-red"
+      ],
+      "after": [
+        "context-final-targeted-34",
+        "main-integration-7"
+      ]
+    },
+    {
+      "before": [
+        "partial-worker-fixture-red",
+        "partial-main-fixture-red"
+      ],
+      "after": [
+        "context-final-targeted-34"
+      ],
+      "relation": "corrected authorization fixture; not a change to policy"
+    },
+    {
+      "before": [
+        "revision-proof-red"
+      ],
+      "after": [
+        "main-revision-receipts-11"
+      ],
+      "relation": "post-fix targeted batch; not a replay of all 14 prior nodes"
+    }
+  ],
+  "supplementary_checks": [
+    {
+      "id": "web-targeted",
+      "command": "npm test -- tests/procurement-inquiry.test.ts tests/procurement-entry-batch1.test.ts",
+      "cwd": "apps/web",
+      "exit_code": 0,
+      "summary": "2 files, 10 tests passed",
+      "evidence": "tool transcript only; no retained file in this selection"
+    },
+    {
+      "id": "vue-typecheck",
+      "command": "npm exec -- vue-tsc --noEmit",
+      "cwd": "apps/web",
+      "exit_code": 0,
+      "evidence": "tool transcript only; no retained file in this selection"
+    }
+  ],
+  "pending": [
+    "Block creation of an active draft with an unresolved forbidden assignee; distinguish refusal from clarification in conversation and UI.",
+    "Regain blind conversation acceptance on a new independent bank after approval of the next iteration; do not re-score these retained cases.",
+    "full frozen regression not established by these selections"
+  ]
+}

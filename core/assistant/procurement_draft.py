@@ -27,26 +27,86 @@ class Draft(StrictModel):
     )
 
 
+def validate_lines(lines):
+    if len({line.item_id for line in lines}) != len(lines) or any(
+        len(set(line.assignee_ids)) != len(line.assignee_ids)
+        or len(line.assignee_ids) > line.quantity
+        for line in lines
+    ):
+        raise ApprovalError(422, "assistant_procurement_draft_invalid")
+
+
+def structured_draft(state):
+    return Draft(
+        lines=[
+            DraftLine(
+                item_id=line["item_id"],
+                quantity=line["quantity"],
+                assignee_ids=line["assignee_ids"],
+                reuse=bool(line.get("reuse")),
+            )
+            for line in state["lines"]
+        ],
+        purpose=state.get("purpose", ""),
+    )
+
+
+def sync_saved_lines(state, draft):
+    """Apply an explicit ordinary draft edit without taking rule grants from the draft."""
+    if "lines" not in state:
+        return state
+    draft = Draft.model_validate(draft)
+    if draft.revision_of:
+        return state
+    validate_lines(draft.lines)
+    previous = state["lines"]
+    ids = [line.item_id for line in draft.lines]
+    if ids[: len(previous)] != [line["item_id"] for line in previous]:
+        raise ApprovalError(409, "assistant_procurement_draft_requirement_changed")
+    synced = []
+    for idx, line in enumerate(draft.lines):
+        old = previous[idx] if idx < len(previous) else {}
+        fields = line.model_dump(exclude={"reuse"})
+        new = {**old, **fields}
+        if old.get("department_roster_issue") and line.assignee_ids != old.get("assignee_ids"):
+            new.pop("department_roster_issue", None)
+            new.pop("assignees_unmatched", None)
+        # Completing a previously unspecified roster does not change an existing selection.
+        changed = old.get("quantity") != line.quantity or (
+            bool(old.get("assignee_ids")) and old["assignee_ids"] != line.assignee_ids
+        )
+        if line.reuse and not old.get("reuse"):
+            new["reuse"] = "preferred"
+            changed = True
+        if old and changed:
+            new.update(topup="none", topup_limit=None)
+        synced.append(new)
+    state["lines"] = synced
+    return state
+
+
 def save(state, raw):
     try:
         draft = Draft.model_validate_json(raw)
     except (TypeError, ValidationError) as exc:
         raise ApprovalError(422, "assistant_procurement_draft_invalid") from exc
-    if len({line.item_id for line in draft.lines}) != len(draft.lines) or any(
-        len(set(line.assignee_ids)) != len(line.assignee_ids)
-        or len(line.assignee_ids) > line.quantity
-        for line in draft.lines
-    ):
-        raise ApprovalError(422, "assistant_procurement_draft_invalid")
+    validate_lines(draft.lines)
     if not draft.revision_of:
-        require_resolved(state)
-        if not aligns(state, draft):
-            raise ApprovalError(409, "assistant_procurement_draft_requirement_changed")
+        if "lines" in state:
+            require_resolved(sync_saved_lines(dict(state), draft))
+        else:
+            require_resolved(state)
+            if not aligns(state, draft):
+                raise ApprovalError(409, "assistant_procurement_draft_requirement_changed")
     return draft.model_dump(mode="json")
 
 
 def aligns(state, draft):
-    # The ordinary natural-language flow expresses a single product and total.
+    if "lines" in state:
+        return [line.model_dump(exclude={"reuse"}) for line in draft.lines] == [
+            {key: line[key] for key in ("item_id", "quantity", "assignee_ids")}
+            for line in state["lines"]
+        ]
     if not state.get("intent") and state.get("quantity") is None:
         return True
     if state.get("quantity") is not None and (
@@ -114,11 +174,11 @@ def previous_plan(payload):
 
 
 async def plan(service, subject, state, *, read_only=False):
-    from apps.api.procurement import people
-
     require_resolved(state)
     if state.get("draft") and not state["draft"].get("revision_of"):
         draft = Draft.model_validate(state["draft"])
+    elif read_only and "lines" in state:
+        draft = structured_draft(state)
     elif read_only and state.get("item_id") and state.get("quantity"):
         draft = Draft(
             lines=[
@@ -134,25 +194,50 @@ async def plan(service, subject, state, *, read_only=False):
         raise ApprovalError(409, "assistant_procurement_draft_required")
     if not aligns(state, draft):
         raise ApprovalError(409, "assistant_procurement_draft_requirement_changed")
+    department, lines, counts, condition, topup = await allocate(
+        service, subject, state, draft.lines
+    )
+    if state.get("deferred_assignment"):
+        status = "deferred_assignment"
+    elif condition:
+        status = "condition_not_met"
+    elif topup:
+        status = "topup_required"
+    elif any(len(line.assignee_ids) != line.quantity for line in draft.lines):
+        status = "assignees_pending"
+    elif not draft.purpose.strip():
+        status = "purpose_pending"
+    else:
+        status = "ready"
+    return draft, department, lines, {"status": status, "lines": counts}
+
+
+async def allocate(service, subject, state, draft_lines):
+    """Select reusable seats only for the corresponding product and department."""
+    from apps.api.procurement import people
+
+    validate_lines(draft_lines)
     directory = await people(subject, service)
     department = directory["department_id"]
     allowed = {p["id"] for p in directory["items"] if p["department_id"] == department}
-    if any(not set(line.assignee_ids) <= allowed for line in draft.lines):
+    if any(not set(line.assignee_ids) <= allowed for line in draft_lines):
         raise ApprovalError(403, "procurement_assignee_forbidden")
-    stock = (
-        await inventory(service, subject)
-        if (state.get("reuse") or any(line.reuse for line in draft.lines))
-        else []
-    )
+    structured = "lines" in state
+    rules = state["lines"] if structured else [state] * len(draft_lines)
+    wants_reuse = [
+        bool(rule.get("reuse") or (not structured and line.reuse))
+        for rule, line in zip(rules, draft_lines, strict=True)
+    ]
+    stock = await inventory(service, subject) if any(wants_reuse) else []
     lines, counts = [], []
-    for line in draft.lines:
+    for line, reuse_wanted in zip(draft_lines, wants_reuse, strict=True):
         available = (
             [
                 order
                 for order in stock
                 if (order["department_id"] == department and order["item_id"] == line.item_id)
             ]
-            if (state.get("reuse") or line.reuse)
+            if reuse_wanted
             else []
         )
         reuse = min(line.quantity, sum(order["available"] for order in available))
@@ -178,24 +263,28 @@ async def plan(service, subject, state, *, read_only=False):
                 "purchase": line.quantity - reuse,
             }
         )
-    shortage = sum(line["purchase"] for line in counts)
-    if state.get("deferred_assignment"):
-        status = "deferred_assignment"
-    elif state.get("reuse") == "required" and shortage:
-        status = "condition_not_met"
-    elif (state.get("reuse") or any(line.reuse for line in draft.lines)) and shortage > (
-        sum(line.quantity for line in draft.lines)
-        if state.get("topup") == "fill"
-        else state.get("topup_limit") or 0
-    ):
-        status = "topup_required"
-    elif any(len(line.assignee_ids) != line.quantity for line in draft.lines):
-        status = "assignees_pending"
-    elif not draft.purpose.strip():
-        status = "purpose_pending"
+    if structured:
+        condition = any(
+            rule.get("reuse") == "required" and count["purchase"]
+            for rule, count in zip(rules, counts, strict=True)
+        )
+        topup = any(
+            wanted and count["purchase"] > topup_allowance(rule, count["quantity"])
+            for wanted, rule, count in zip(wants_reuse, rules, counts, strict=True)
+        )
     else:
-        status = "ready"
-    return draft, department, lines, {"status": status, "lines": counts}
+        shortage = sum(count["purchase"] for count in counts)
+        condition = state.get("reuse") == "required" and shortage > 0
+        topup = any(wants_reuse) and shortage > topup_allowance(
+            state, sum(line.quantity for line in draft_lines)
+        )
+    return department, lines, counts, condition, topup
+
+
+def topup_allowance(rule, quantity):
+    if rule.get("topup") == "fill":
+        return quantity
+    return (rule.get("topup_limit") or 0) if rule.get("topup") == "fixed" else 0
 
 
 async def quote_draft(service, subject, state, access):
@@ -244,7 +333,7 @@ async def require_matching(service, subject, sid, state, request, correction_id=
         if batch and str(batch["demand_session_id"]) == sid:
             return  # The original adapter validates the persisted batch and members.
         raise ApprovalError(409, "assistant_procurement_onboarding_batch_required")
-    managed = bool(state.get("intent") or state.get("draft"))
+    managed = bool(state.get("intent") or state.get("draft") or "lines" in state)
     revision = request.get("revision_of")
     if revision or correction_id:
         saved_revision = state.get("draft", {}).get("revision_of")

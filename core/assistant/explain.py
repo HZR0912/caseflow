@@ -121,6 +121,7 @@ REASON_KINDS = {
     "assistant_procurement_draft_or_inventory_changed": "evidence_changed",
     "assistant_procurement_draft_required": "goal_unclear",
     "assistant_procurement_draft_requirement_changed": "evidence_changed",
+    "assistant_procurement_intent_withdrawn": "blocked",
     "assistant_procurement_inventory_incomplete": "unavailable",
     "assistant_procurement_item_required": "goal_unclear",
     "assistant_procurement_onboarding_batch_required": "blocked",
@@ -130,6 +131,7 @@ REASON_KINDS = {
     "assistant_procurement_purpose_pending": "goal_unclear",
     "assistant_procurement_quantity_unresolved": "goal_unclear",
     "assistant_procurement_quote_requires_structured_draft": "procurement_quote_requires_draft",
+    "assistant_procurement_recipient_scope_blocked": "denied",
     "assistant_procurement_single_unassigned_unsupported": "person_selection",
     "assistant_procurement_workspace_constraints_changed": "evidence_changed",
     "assistant_procurement_workspace_not_editable": "blocked",
@@ -157,6 +159,7 @@ REASON_KINDS = {
     "onboarding_target_and_auto_flow_required": "goal_unclear",
     "procurement_assignee_forbidden": "denied",
     "procurement_item_unknown": "invalid",
+    "procurement_quote_binding_mismatch": "evidence_changed",
     "procurement_quote_tenant_mismatch": "denied",
 }
 

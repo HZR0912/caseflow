@@ -1,5 +1,6 @@
 """C4 fixed templates, literal spans and an explicit inventory of rejection codes."""
 
+import ast
 import json
 import re
 from datetime import date
@@ -83,6 +84,21 @@ def test_quote_requires_confirmation_of_procurement_draft():
     assert "正式报价" in result["headline"]
     assert "确认右侧采购草稿" in result["next"]
     assert "没看懂数量或用途" not in json.dumps(result, ensure_ascii=False)
+
+
+@pytest.mark.parametrize(
+    ("reason", "kind"),
+    [
+        ("assistant_procurement_intent_withdrawn", "blocked"),
+        ("assistant_procurement_recipient_scope_blocked", "denied"),
+        ("procurement_quote_binding_mismatch", "evidence_changed"),
+    ],
+)
+def test_procurement_run_rejections_have_explicit_explanations(reason, kind):
+    result = explain(reason=reason, status="waiting", observations=[observation(items=[PRODUCT])])
+    assert result["kind"] == kind
+    if kind == "denied":
+        assert result["facts"] == []
 
 
 @pytest.mark.parametrize(
@@ -245,6 +261,9 @@ INTERFACE_ONLY = {
     "correction_source_forbidden": "提交补正方案时核对来源权限。",
     "assistant_procurement_preview_unavailable": "采购方案预演接口失败。",
     "assistant_procurement_preview_blocked": "采购方案预演接口受阻。",
+    "assistant_procurement_topup_required": "工作台写接口要求明确授权补买缺口。",
+    "procurement_explicit_quote_confirmation_required": "采购提交必须确认对应分项的正式报价。",
+    "procurement_workspace_quote_shape_invalid": "工作台提交的报价字段不符合分项结构。",
     "onboarding_target_and_auto_flow_required": "入职方案创建要求对象和流程。",
     "assistant_onboarding_change_requires_hr_confirmation": "入职方案变更要求 HR 确认。",
     "assistant_original_preview_blocked": "原业务方案预演拒绝。",
@@ -299,6 +318,37 @@ INTERFACE_ONLY = {
 }
 
 
+def run_reason_codes(source):
+    codes = set()
+    for node in ast.walk(ast.parse(source)):
+        match node:
+            case ast.Assign(targets=[ast.Tuple(elts=targets)], value=ast.Tuple(elts=values)):
+                bindings = zip(targets, values, strict=True)
+            case ast.Assign(targets=targets, value=value):
+                bindings = ((target, value) for target in targets)
+            case ast.AnnAssign(target=target, value=value):
+                bindings = ((target, value),)
+            case _:
+                continue
+        for target, value in bindings:
+            if (
+                isinstance(target, ast.Name)
+                and target.id == "reason"
+                and isinstance(value, ast.Constant)
+                and isinstance(value.value, str)
+            ):
+                codes.add(value.value)
+    return codes
+
+
+def test_reason_inventory_distinguishes_status_from_reason():
+    assert run_reason_codes(
+        'status, mode, reason = "completed", "structured", None\n'
+        'status, reason = "waiting", "tuple_rejection"\n'
+        'reason = "direct_rejection"\n'
+    ) == {"tuple_rejection", "direct_rejection"}
+
+
 def test_every_rejection_code_has_an_explicit_disposition():
     root = Path(__file__).resolve().parents[1] / "core/assistant"
     codes = set()
@@ -309,11 +359,7 @@ def test_every_rejection_code_has_an_explicit_disposition():
                 path.read_text(encoding="utf-8"),
             )
         )
-    codes.update(
-        re.findall(
-            r"reason\s*=\s*[\"\']([a-z_0-9]+)[\"\']", (root / "runs.py").read_text(encoding="utf-8")
-        )
-    )
+    codes.update(run_reason_codes((root / "runs.py").read_text(encoding="utf-8")))
     assert codes <= REASON_KINDS.keys() | INTERFACE_ONLY.keys(), (
         codes - REASON_KINDS.keys() - INTERFACE_ONLY.keys()
     )

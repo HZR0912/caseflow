@@ -182,9 +182,7 @@ async def snapshot(c):
         supplier_sha256=digest(json.dumps(state, sort_keys=True)),
         tables=tables,
         orders=[
-            dict(
-                id=k, item=v["item"], quantity=v["quantity"], cents=v["total_cents"]
-            )
+            dict(id=k, item=v["item"], quantity=v["quantity"], cents=v["total_cents"])
             for k, v in sorted(state.get("orders", {}).items())
         ],
         requests=requests,
@@ -462,8 +460,10 @@ class Runner:
             assert all(0 < x["status"] < 500 for x in turn["network"]), "browser-api-error"
             if op == "send":
                 assert any(
-                    x["method"] == "POST" and MESSAGE_PATH.fullmatch(x["path"])
-                    and 200 <= x["status"] < 300 for x in turn["network"]
+                    x["method"] == "POST"
+                    and MESSAGE_PATH.fullmatch(x["path"])
+                    and 200 <= x["status"] < 300
+                    for x in turn["network"]
                 ), "message-not-accepted"
             if self.raw["sid"]:
                 subject = f"{CONV}/{self.raw['sid']}"
@@ -582,12 +582,12 @@ async def run_case(r):
         )
         (order,) = after["orders"]
         assert (order["item"], order["quantity"], order["cents"]) == (
-            expected["item"], expected["quantity"], expected["total"]
+            expected["item"],
+            expected["quantity"],
+            expected["total"],
         ), "wrong-delivered-order"
         (request,) = after["requests"]
-        assert request["id"] == rid and request["status"] == "succeeded", (
-            "wrong-delivered-request"
-        )
+        assert request["id"] == rid and request["status"] == "succeeded", "wrong-delivered-request"
         assert after["seats"] - before["seats"] == expected["quantity"], "delivery-count"
         assert after["delivered_people"] == expected["people"], "delivery-recipients"
         assert before["balance_cents"] - after["balance_cents"] == expected["total"], (
@@ -676,7 +676,8 @@ async def test_live_case(frozen_cases, live, case_id):
         elif not isinstance(error, AssertionError):
             runner.report["failure"] = type(error).__name__
         if not (
-            TIER == "formal" and case_id.startswith("D")
+            TIER == "formal"
+            and case_id.startswith("D")
             and failure_category(runner.report) == "soft-failure"
         ):
             raise
@@ -796,7 +797,9 @@ def test_report_verdicts_fail_closed_on_invalid_or_missing_evidence(tmp_path):
     for report in (invalid, failed):
         write(tmp_path / (report["case"] + ".json"), dict(report, actor="sample", flow="sample"))
     assert evidence_verdicts(tmp_path, ["sample-invalid", "sample-failed", "sample-missing"]) == {
-        "sample-invalid": "invalid", "sample-failed": "failed", "sample-missing": "missing",
+        "sample-invalid": "invalid",
+        "sample-failed": "failed",
+        "sample-missing": "missing",
     }
 
 

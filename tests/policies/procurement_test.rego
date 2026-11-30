@@ -51,21 +51,15 @@ test_low_amount_lead_gate_allowed if {
 }
 
 test_high_amount_business_confirmation_needs_no_finance_role if {
-	allow with input as object.union(_low_gate, {
-		"context": object.union(_low_gate.context, {"amount_cents": 500001}),
-	})
+	allow with input as object.union(_low_gate, {"context": object.union(_low_gate.context, {"amount_cents": 500001})})
 }
 
 test_exact_threshold_business_confirmation_needs_no_finance_role if {
-	allow with input as object.union(_low_gate, {
-		"context": object.union(_low_gate.context, {"amount_cents": 500000}),
-	})
+	allow with input as object.union(_low_gate, {"context": object.union(_low_gate.context, {"amount_cents": 500000})})
 }
 
 test_threshold_800000_business_confirmation if {
-	allow with input as object.union(_low_gate, {
-		"context": object.union(_low_gate.context, {"amount_cents": 799999, "threshold_cents": 800000}),
-	})
+	allow with input as object.union(_low_gate, {"context": object.union(_low_gate.context, {"amount_cents": 799999, "threshold_cents": 800000})})
 }
 
 test_low_amount_rejects_finance_only_substitution if {
@@ -102,15 +96,11 @@ test_high_amount_rejects_plain_lead if {
 }
 
 test_high_amount_rejects_limit_below_amount if {
-	not allow with input as object.union(_high_gate, {
-		"user": object.union(_finance, {"approval_limit_cents": 499999}),
-	})
+	not allow with input as object.union(_high_gate, {"user": object.union(_finance, {"approval_limit_cents": 499999})})
 }
 
 test_high_amount_rejects_missing_capability if {
-	not allow with input as object.union(_high_gate, {
-		"user": object.union(_finance, {"capabilities": []}),
-	})
+	not allow with input as object.union(_high_gate, {"user": object.union(_finance, {"capabilities": []})})
 }
 
 test_procurement_self_approval_forbidden if {
@@ -121,21 +111,15 @@ test_procurement_self_approval_forbidden if {
 }
 
 test_procurement_cross_gate_repeat_forbidden if {
-	not allow with input as object.union(_high_gate, {
-		"context": object.union(_high_gate.context, {"prior_approvers": ["fin"]}),
-	})
+	not allow with input as object.union(_high_gate, {"context": object.union(_high_gate.context, {"prior_approvers": ["fin"]})})
 }
 
 test_procurement_gate_requires_eligible_candidate if {
-	not allow with input as object.union(_low_gate, {
-		"context": object.union(_low_gate.context, {"candidate_eligible": false}),
-	})
+	not allow with input as object.union(_low_gate, {"context": object.union(_low_gate.context, {"candidate_eligible": false})})
 }
 
 # Threshold read/write: only finance with the management capability.
-_finance_admin := object.union(_finance, {
-	"capabilities": ["procurement.approve_high_amount", "finance.policy.manage", "inventory.finance"],
-})
+_finance_admin := object.union(_finance, {"capabilities": ["procurement.approve_high_amount", "finance.policy.manage", "inventory.finance"]})
 
 _threshold_write := {
 	"user": _finance_admin,
@@ -145,9 +129,7 @@ _threshold_write := {
 }
 
 test_threshold_write_requires_management_capability if {
-	not allow with input as object.union(_threshold_write, {
-		"user": object.union(_finance_admin, {"capabilities": ["procurement.approve_high_amount"]}),
-	})
+	not allow with input as object.union(_threshold_write, {"user": object.union(_finance_admin, {"capabilities": ["procurement.approve_high_amount"]})})
 }
 
 test_threshold_write_requires_finance_role if {
@@ -173,21 +155,17 @@ test_ledger_read_allowed_for_finance if {
 test_ledger_read_denied_for_employee if {
 	# A fully explicit subject: object.union deep-merges, so a partial override
 	# would keep the finance roles/capabilities and quietly test nothing.
-	not allow with input as object.union(_ledger_read, {
-		"user": {
-			"id": "emp",
-			"role": "employee",
-			"tenant": "t",
-			"department_id": "front",
-			"roles": [],
-			"capabilities": [],
-			"managed_departments": [],
-		},
-	})
+	not allow with input as object.union(_ledger_read, {"user": {
+		"id": "emp",
+		"role": "employee",
+		"tenant": "t",
+		"department_id": "front",
+		"roles": [],
+		"capabilities": [],
+		"managed_departments": [],
+	}})
 }
 
 test_ledger_read_denied_without_inventory_capability if {
-	not allow with input as object.union(_ledger_read, {
-		"user": object.union(_finance_admin, {"capabilities": ["procurement.approve_high_amount"]}),
-	})
+	not allow with input as object.union(_ledger_read, {"user": object.union(_finance_admin, {"capabilities": ["procurement.approve_high_amount"]})})
 }

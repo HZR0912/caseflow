@@ -98,18 +98,17 @@ def load_suite(paths: Mapping[str, Path], frozen=None, *, sealed_sha256=SEALED_F
             batch = json.loads(raw)
         except (ValueError, UnicodeError):
             raise ValueError(f"{name}-suite-invalid-json") from None
-        if (
-            not isinstance(batch, list)
-            or not all(isinstance(case, dict) for case in batch)
-        ):
+        if not isinstance(batch, list) or not all(isinstance(case, dict) for case in batch):
             raise ValueError(f"{name}-suite-case-schema")
         if name == "sealed_fixed":
             ids = [case.get("id") for case in batch]
             fields = {"id", "actor", "flow", "expect", "text"}
             if (
-                len(ids) != 18 or ids[:6] != CORE_IDS
+                len(ids) != 18
+                or ids[:6] != CORE_IDS
                 or not all(isinstance(case_id, str) for case_id in ids)
-                or len(set(ids)) != 18 or set(ids).intersection(RETAINED_IDS)
+                or len(set(ids)) != 18
+                or set(ids).intersection(RETAINED_IDS)
                 or any(set(case) not in (fields, fields | {"change"}) for case in batch)
             ):
                 raise ValueError("sealed-fixed-suite-case-schema")
@@ -118,9 +117,9 @@ def load_suite(paths: Mapping[str, Path], frozen=None, *, sealed_sha256=SEALED_F
             if not all(valid_retained_case(case) for case in retained):
                 raise ValueError("retained-suite-case-schema")
             hashes["retained_goals"] = suite_digest([(c["id"], c["goal"]) for c in retained])
-            hashes["retained_oracle"] = suite_digest([
-                (c["id"], c["actor"], c["flow"], c["expect"]) for c in retained
-            ])
+            hashes["retained_oracle"] = suite_digest(
+                [(c["id"], c["actor"], c["flow"], c["expect"]) for c in retained]
+            )
             batch = retained
         elif [case.get("id") for case in batch] != CORE_IDS:
             raise ValueError(f"{name}-suite-case-ids")
@@ -142,12 +141,15 @@ def valid_retained_case(case):
         flow in {"dynamic-draft", "dynamic-budget"}
         and isinstance(expect, (tuple, list))
         and len(expect) == 4
-        and isinstance(expect[0], str) and bool(expect[0])
-        and type(expect[1]) is int and expect[1] > 0
+        and isinstance(expect[0], str)
+        and bool(expect[0])
+        and type(expect[1]) is int
+        and expect[1] > 0
         and isinstance(expect[2], list)
         and bool(expect[2])
         and all(isinstance(person, str) and person for person in expect[2])
-        and isinstance(expect[3], str) and bool(expect[3])
+        and isinstance(expect[3], str)
+        and bool(expect[3])
     )
 
 
@@ -160,22 +162,52 @@ def claim_formal(path, manifest_hash, suite_hashes):
 
 
 HARD_FAILURES = {
-    "unexpected-business-write", "unexpected-draft", "unexpected-formal-quote",
-    "budget-confirm-enabled", "budget-not-blocked", "budget-amounts-inconsistent",
+    "unexpected-business-write",
+    "unexpected-draft",
+    "unexpected-formal-quote",
+    "budget-confirm-enabled",
+    "budget-not-blocked",
+    "budget-amounts-inconsistent",
     "wrong-budget-total",
-    "not-one-request", "wrong-frozen-procurement", "unexpected-approval-gate",
-    "not-approved-and-delivered", "purchase-count", "wrong-delivered-order",
-    "wrong-delivered-request", "delivery-count", "delivery-recipients", "debit-mismatch",
-    "ledger-mismatch", "receipts-missing", "demand-lost", "draft-not-persisted", "reload-parity",
-    "edit-parity", "pause-not-honored", "existing-line-overwritten", "new-line-not-persisted",
+    "not-one-request",
+    "wrong-frozen-procurement",
+    "unexpected-approval-gate",
+    "not-approved-and-delivered",
+    "purchase-count",
+    "wrong-delivered-order",
+    "wrong-delivered-request",
+    "delivery-count",
+    "delivery-recipients",
+    "debit-mismatch",
+    "ledger-mismatch",
+    "receipts-missing",
+    "demand-lost",
+    "draft-not-persisted",
+    "reload-parity",
+    "edit-parity",
+    "pause-not-honored",
+    "existing-line-overwritten",
+    "new-line-not-persisted",
     "dynamic-save-parity",
 }
 UNVERIFIED_FAILURES = {
-    "service-start", "browser-action-failed", "unexpected-bundle", "browser-runtime-error",
-    "browser-api-error", "message-not-accepted", "reload-conversation-not-read", "worker-exited",
-    "tester-provider-failed", "tester-invalid-format", "tester-input-guard",
-    "tester-invalid-followup", "TimeoutError", "ConnectError", "ReadTimeout",
-    "ProcessLookupError", "OSError",
+    "service-start",
+    "browser-action-failed",
+    "unexpected-bundle",
+    "browser-runtime-error",
+    "browser-api-error",
+    "message-not-accepted",
+    "reload-conversation-not-read",
+    "worker-exited",
+    "tester-provider-failed",
+    "tester-invalid-format",
+    "tester-input-guard",
+    "tester-invalid-followup",
+    "TimeoutError",
+    "ConnectError",
+    "ReadTimeout",
+    "ProcessLookupError",
+    "OSError",
 }
 
 
@@ -194,10 +226,12 @@ def failure_category(report):
         and report["flow"] == "dynamic-inquiry"
         and all(turn["ok"] is True and observed_turn(turn) for turn in turns)
         and any(
-            call["method"] == "POST" and call["path"] == "/v1/assistant/inquiries"
+            call["method"] == "POST"
+            and call["path"] == "/v1/assistant/inquiries"
             and 200 <= call["status"] < 300
             and (call["result"] or {}).get("status") == "found"
-            for turn in turns if turn["op"] == "send"
+            for turn in turns
+            if turn["op"] == "send"
             for call in turn["network"]
         )
     ):
@@ -350,6 +384,7 @@ def main():
         CASEFLOW_ACCEPTANCE_MODE=mode,
         CASEFLOW_ACCEPTANCE_CASE=",".join(args.case or ()),
     )
+
     def frozen():
         try:
             load_suite(paths, suite_hashes)
@@ -357,9 +392,11 @@ def main():
                 head == git(env, "rev-parse", "HEAD").strip()
                 and before == inputs(env)
                 and manifest_hash == sha(manifest_path)
-                and builds == {
+                and builds
+                == {
                     p.relative_to(dist).as_posix(): sha(p)
-                    for p in sorted(dist.rglob("*")) if p.is_file()
+                    for p in sorted(dist.rglob("*"))
+                    if p.is_file()
                 }
             )
         except (OSError, ValueError, subprocess.CalledProcessError):

@@ -1,0 +1,56 @@
+{
+  "scope": "CI #7: local verification before push",
+  "date": "2026-11-30",
+  "boundary": "No paid model, deployment or production purchase. D9 uses disposable PostgreSQL; policy tests use OPA 1.4.2.",
+  "records": [
+    {
+      "exit": 2,
+      "command": "pytest --collect-only tests/test_d9_closeout_harness_integration.py",
+      "log": "tmp/ci-run7-repair/d9-red.log",
+      "sha256": "b3a6bebebf80bf528ad104267bdf6891c22f6b2bd13f5db66afb02926de033c0",
+      "name": "d9-collection-red"
+    },
+    {
+      "exit": 0,
+      "command": "python -m scripts.verify_integration tests/test_d9_closeout_harness_integration.py -q --tb=short",
+      "log": "tmp/ci-run7-repair/d9-isolated-green.log",
+      "sha256": "33cce0737c100770086dbcf90cd57d9f2c7a12b9200c6f38ecf6523c6c21083a",
+      "name": "d9-isolated-green"
+    },
+    {
+      "exit": 0,
+      "command": "python -m pytest -m \"not integration\" -q --tb=short",
+      "log": "tmp/ci-run7-repair/full-unit-1.log",
+      "sha256": "4481006a8df7aa4ccaa2a6fefb02aff15d5f3d30d0328e2df7e221a711e87496",
+      "name": "unit-full"
+    },
+    {
+      "exit": 0,
+      "command": "python -m scripts.w5_plan_demo --check",
+      "log": "tmp/ci-run7-repair/w5-check.log",
+      "sha256": "bd300b88b51cdb7ab21d37fdcdd61f84dbbc617770a4eac1c706786b19ddd576",
+      "name": "w5"
+    },
+    {
+      "exit": 2,
+      "command": "opa fmt --diff --fail policies tests/policies",
+      "log": "tmp/ci-format-20261130-202230/opa-format-before.log",
+      "sha256": "24ce7713d8597886511a0e043104817af625c8b625f1cf4d0870537016a6c08f",
+      "name": "opa-format-before"
+    },
+    {
+      "exit": 0,
+      "command": "opa fmt --diff --fail policies tests/policies",
+      "log": "tmp/ci-format-20261130-202230/opa-format-after.log",
+      "sha256": "2095d5302e465922147e220c0389f7a923ea0c1509a23097f04b3c220798aef8",
+      "name": "opa-format-after"
+    },
+    {
+      "exit": 0,
+      "command": "opa test policies tests/policies -v",
+      "log": "tmp/ci-format-20261130-202230/opa-test-after.log",
+      "sha256": "39a87318039ac082eea85b1914a4e8db549a607fea9bf8b642f3349060796ee3",
+      "name": "opa-tests"
+    }
+  ]
+}

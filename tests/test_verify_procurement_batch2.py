@@ -73,6 +73,12 @@ def test_suite_definitions():
     assert [suite.name for suite in runner.BATCH2_SUITES] == [
         "t14-api",
         "t14-edge",
+        "t15-api",
+        "t15-edge",
+        "t16-api",
+        "t16-edge",
+        "t17-api",
+        "t17-edge",
         "batch1-browser",
         "batch1-workspace-rules",
         "d4",
@@ -104,8 +110,28 @@ def test_suite_definitions():
         assert suite.extra_args == (("-s",) if suite.browser else ())
     assert [suite.name for suite in runner.BATCH2_SUITES if suite.browser] == [
         "t14-edge",
+        "t15-edge",
+        "t16-edge",
+        "t17-edge",
         "batch1-browser",
     ]
+    assert [suite.name for suite in runner.BATCH2_SUITES if suite.requires_no_dotenv] == [
+        "t15-edge",
+        "t16-edge",
+        "t17-edge",
+        "batch1-browser",
+    ]
+    expected_nodes = {
+        "t15-api": ("tests/test_t15_allocation_unknown_verification_integration.py",),
+        "t15-edge": ("tests/t15_allocation_unknown_browser.py",),
+        "t16-api": ("tests/test_t16_manual_closure_integration.py",),
+        "t16-edge": ("tests/t16_manual_closure_browser.py",),
+        "t17-api": ("tests/test_t17_late_receipt_integration.py",),
+        "t17-edge": ("tests/t17_late_receipt_browser.py",),
+    }
+    assert {
+        suite.name: suite.nodes for suite in runner.BATCH2_SUITES if suite.name in expected_nodes
+    } == expected_nodes
 
 
 def test_suite_launch_forces_offline_env(tmp_path, monkeypatch):

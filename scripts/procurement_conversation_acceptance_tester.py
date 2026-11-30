@@ -84,14 +84,17 @@ def fresh_prompts(previous, page):
         return []
     previous = previous or {}
     new_turn = (page["sid"], page["user_turns"]) != (
-        previous.get("sid"), previous.get("user_turns")
+        previous.get("sid"),
+        previous.get("user_turns"),
     )
     old_chat = set() if new_turn else set(previous.get("chat_messages", ()))
     old_guidance = set(previous.get("guidance", ()))
-    return list(dict.fromkeys(
-        [text for text in page["chat_messages"] if text not in old_chat]
-        + [text for text in page["guidance"] if text not in old_guidance]
-    ))
+    return list(
+        dict.fromkeys(
+            [text for text in page["chat_messages"] if text not in old_chat]
+            + [text for text in page["guidance"] if text not in old_guidance]
+        )
+    )
 
 
 def assert_budget(turn, *, total=None):

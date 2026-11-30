@@ -191,9 +191,10 @@ jobs:
           npx playwright install --with-deps chromium
           npm run build
       - name: P9 四业务页面与供应方证据（独立数据库）
+        id: p9-pages
         run: uv run python -m scripts.p9_demo --pages --output tmp/p9-ci-pages
       - name: 保存 P9 成败与真实进程证据
-        if: always()
+        if: always() && (steps.p9-pages.outcome == 'success' || steps.p9-pages.outcome == 'failure')
         uses: actions/upload-artifact@v4
         with:
           name: p9-service-evidence

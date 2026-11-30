@@ -4,3 +4,4 @@ eval/suites/live_model.yaml -text whitespace=trailing-space,space-before-tab,cr-
 eval/results/live-model-*.json* -text whitespace=trailing-space,space-before-tab,cr-at-eol
 eval/results/live-model-*.xml -text whitespace=trailing-space,space-before-tab,cr-at-eol
 eval/results/deepseek-pricing-reference.json -text whitespace=trailing-space,space-before-tab,cr-at-eol
+docs/d9-model-cases-2026-11-09.json -text whitespace=trailing-space,space-before-tab,cr-at-eol

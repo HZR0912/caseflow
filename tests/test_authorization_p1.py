@@ -93,6 +93,7 @@ def _opa_eval(policy_dir: str, query: str, data: str) -> dict:
             f"{ROOT / policy_dir}:/policies:ro",
             OPA_IMAGE,
             "eval",
+            "--stdin-input",
             "-d",
             "/policies",
             "-f",

@@ -47,6 +47,9 @@ jobs:
         run: uv run ruff format --check .
       - name: Ruff 静态检查
         run: uv run ruff check .
+      - uses: open-policy-agent/setup-opa@v2
+        with:
+          version: ${{ env.OPA_VERSION }}
       - name: 单元测试（不含 integration）
         run: uv run pytest -m "not integration" -q
       - name: W5 规划与预演五场景自检

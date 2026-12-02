@@ -1,4 +1,4 @@
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import Field
@@ -13,6 +13,11 @@ class ProcurementIntake(StrictModel):
     context: list[Annotated[str, Field(max_length=4000)]] = Field(
         default_factory=list, max_length=8
     )
+    item_id: str | None = Field(default=None, max_length=80)
+    unified: bool = False
+    # Compatibility-only; continuation reads the server snapshot by intake_key.
+    state: dict[str, Any] | None = None
+    intake_key: UUID | None = None
 
 
 class ConversationCreate(StrictModel):
@@ -27,6 +32,7 @@ class Turn(StrictModel):
     expected_version: int = Field(ge=0)
     content: str = Field(min_length=1, max_length=4000)
     routing_key: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
+    intake_key: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
     # D2 accepts explicit user facts, never claims that they came from a trusted tool.
     facts: dict[str, str | int | bool | None] = Field(default_factory=dict, max_length=30)
 

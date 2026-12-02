@@ -4,7 +4,7 @@ import FollowupPanel from './FollowupPanel.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import EvidenceExcerpt from "./EvidenceExcerpt.vue";
 import ProcurementAssistant from "./ProcurementAssistant.vue";
-import { requestProcurementInquiry, requestProcurementIntake, type ProcurementInquiryResult, type ProcurementInquiryTopic, type ProcurementIntakeInput } from './procurement-inquiry';
+import { requestProcurementInquiry, requestProcurementIntake, type ProcurementInquiryResult, type ProcurementInquiryTopic, type ProcurementIntakeInput, type ProcurementIntakeRouting } from './procurement-inquiry';
 import { procurementWorkspacePath, type ProcurementWorkspaceState } from './procurement-workspace-draft';
 import ProcurementOutcome from "./ProcurementOutcome.vue";
 import OnboardingAssistant from "./OnboardingAssistant.vue";
@@ -141,10 +141,31 @@ const modelState = ref<{ available: boolean; reason: string | null } | null>(
 const modelAvailable = computed(() => modelState.value?.available);
 const entryText = ref("");
 const entryNotice = ref("");
-const inquiryHistory = ref<{text: string; answer: ProcurementInquiryResult}[]>([]);
-const latestInquiry = computed(() => inquiryHistory.value.at(-1)?.answer);
+type EntryAnswer =
+  | ProcurementInquiryResult
+  | {
+      status: 'intake_reply';
+      message: string;
+      options?: Array<{ value: string; label: string }>;
+    }
+  | {
+      status: 'other_business';
+      routing: ProcurementIntakeRouting;
+      message: string;
+    };
+const inquiryHistory = ref<{text: string; answer: EntryAnswer}[]>([]);
+const latestInquiry = computed(() => {
+  const answer = inquiryHistory.value.at(-1)?.answer;
+  return !answer || answer.status === 'intake_reply' || answer.status === 'other_business' ? undefined : answer;
+});
 const inquiryItem = ref('');
-const intakeClarification = ref('');
+type EntryTurn = Readonly<{ text: string; intakeKey?: string }>;
+const entryPending = ref<EntryTurn[]>([]);
+// Refusal history is only an interpretation hint, never a resumable intake or a draft turn.
+const refusedIntake = ref<string[]>([]);
+const MAX_ENTRY_ROUNDS = 8;
+let entryMode: 'unified' | 'rules' | undefined;
+let entryStart: { text: string; explicitButton: boolean; intake: IntakeStart } | null = null;
 const savedWorkspace = ref<ProcurementWorkspaceState | null>(null);
 function inquiryPrices(answer: ProcurementInquiryResult) {
   if (answer.topic !== 'directory_price' || answer.status !== 'found') return [];
@@ -171,13 +192,15 @@ function inquiryTopic(text: string): ProcurementInquiryTopic | null {
   if (/差旅|报销|入职|离职|转岗/.test(text)) return null;
   const procurementScope = inquiryItem.value || /采购|买软件|席位|整单|\b[\w-]+-seat\b|(?:五千|5[,，]?000)元/.test(text);
   if (procurementScope && /谁.{0,4}(批准|审批)|谁来批|谁批|制度|审批规定|财务.{0,3}签字/.test(text)) return 'policy';
+  const seatAction = /^(?:(?:请|麻烦|帮我|先|想|我想)\s*)*(?:(?:给|为|替)[^，。；！？,;!?]{1,40}?)?(?:准备|申请|保存|办)\s*(?:\d+|[一二两三四五六七八九十])\s*席(?:位)?\s*[\w-]+-seat(?=\s*(?:[，。；！,;!]|$))/i.test(text.trim());
+  if (seatAction && !/只(?:想|要|需)?(?:查|问|估算|核算)|(?:不|别|无需)(?:办理|采购|申请)/.test(text)) return null;
   if (/(?:就|才|再).{0,6}(?:办|申请|用)|优先复用|开始办理采购|申请采购|(?:给我|帮我|我要)(?:办|买|采购)/.test(text)) return null;
   if (/(?:有没有|有无|多少|是否|还有|可有|查询|查一下).{0,12}(?:空席|空闲|空余|可复用)|(?:复用|空席|空闲许可).{0,10}(?:吗|么|多少|几个|几席)/.test(text)) return 'reusable_license';
   const seatQuestion = /^(?:那|那么)?\s*[\d,，一二两三四五六七八九十]+\s*席(?:位)?\s*(合计)?\s*(?:呢|吗)?[？?。\s]*$/.exec(text);
   if (/多少钱|什么价|价格|目录价|估算|单价|采购目录|商品目录|软件目录|目录里|(?:哪些|什么)(?:软件|商品|产品|席位).{0,12}(?:采购|购买|能买|可买)|(?:列出|浏览|看看|查看)(?:全部|所有|可采购|可买)?(?:软件|商品|产品|席位)|比价|差价|哪(?:个|款|种).{0,6}(?:便宜|贵|划算)/.test(text) ||
       (seatQuestion && (seatQuestion[1] || inquiryItem.value || hasInquiryPrices.value)) ||
       (hasInquiryPrices.value && /^(?:那)?(?:换成|换个|换一[个款种]|换看|这[个款种]|那[个款种])/.test(text.trim())) ||
-      (procurementScope && /(?:比较|对比|贵多少|便宜多少)/.test(text))) return 'directory_price';
+      (procurementScope && /比较|对比|贵多少|便宜多少|费用|价钱|成本/.test(text))) return 'directory_price';
   return null;
 }
 const routingResult = ref<any>(null);
@@ -236,7 +259,27 @@ const reloadEpoch = ref(0);
 let childRequestedReload = false;
 let turnAttempt: { signature: string; body: any } | null = null;
 let proposalAttempt: { signature: string; body: any } | null = null;
-let creationAttempt: { signature: string; key: string; turnKeys: string[]; initialVersion?: number } | null = null;
+let creationAttempt: { signature: string; createKey: string; turnKeys: string[]; initialVersion?: number } | null = null;
+let entryGeneration = 0;
+function clearProcurementEntryState({ item = '', refusal = [] as string[], preserveStart = false } = {}) {
+  entryGeneration++;
+  entryPending.value = [];
+  refusedIntake.value = refusal;
+  inquiryItem.value = item;
+  entryNotice.value = '';
+  entryMode = undefined;
+  if (!preserveStart) {
+    entryStart = null;
+    creationAttempt = null;
+  }
+}
+function selectInquiryItem(item: string) {
+  if (item !== inquiryItem.value) clearProcurementEntryState({ item });
+}
+watch(modelAvailable, () => {
+  // A model change invalidates interpretation, not an already-dispatched create/turn replay.
+  clearProcurementEntryState({ preserveStart: !!entryStart });
+}, { flush: 'sync' });
 const root = "/v1/assistant/conversations";
 const fieldLabels: Record<string, string> = {
   target_person_id: "目标人员",
@@ -438,6 +481,8 @@ const pane = ref<HTMLElement | null>(null);
 const draftTarget = ref<HTMLElement | null>(null);
 const paneView = ref<'draft' | 'proposal'>('draft');
 const paneOpen = ref(false);
+const purchaseWithdrawn = computed(() => current.value?.business_type === 'procurement' &&
+  current.value.requirement_state?.intent === 'withdrawn' && !selectedUnfinished.value);
 const paneVisible = computed(() => !!current.value && paneOpen.value);
 const isPersonnel = computed(() => ['offboarding', 'role_change'].includes(current.value?.business_type));
 const showingProposal = computed(() => paneView.value === 'proposal' && !!proposal.value);
@@ -469,6 +514,12 @@ function showSheet(event: MouseEvent) {
 }
 const childDraftSignal = ref(false);
 const procurementDraftDirty = ref(false);
+watch(purchaseWithdrawn, withdrawn => {
+  if (!withdrawn) return;
+  childDraftSignal.value = false;
+  procurementDraftDirty.value = false;
+  if (paneView.value === 'draft') paneOpen.value = false;
+});
 function onDraftAvailable(available: boolean) {
   childDraftSignal.value = available;
   if (available && !proposal.value) openPane('draft');
@@ -653,9 +704,7 @@ function clearPrivateView() {
   resetPane();
   items.value = [];
   modelState.value = null;
-  inquiryHistory.value = [];
-  inquiryItem.value = '';
-  intakeClarification.value = '';
+  resetEntryView();
 }
 function syncConversationVersion(
   conversationId: string,
@@ -927,119 +976,246 @@ async function create() {
   const type = business.value;
   if (!type) return;
   if (routingChoices.value.length) return chooseRouting(type);
-  await run(() => startBusiness(type, entryText.value));
+  await run(() => {
+    if (entryStart) clearProcurementEntryState();
+    return startBusiness(type, entryText.value);
+  });
 }
-type IntakeStart = { input: ProcurementIntakeInput; turns: string[]; itemId?: string };
-async function startBusiness(type: BusinessType, text: string, routingKey?: string, intake?: IntakeStart) {
-  const turns = intake?.turns ?? (text.trim() ? [text] : []);
+type IntakeStart = Readonly<{
+  input: ProcurementIntakeInput;
+  turns: readonly EntryTurn[];
+  itemId?: string;
+}>;
+async function startBusiness(type: BusinessType, text: string, routingKey?: string, intake?: IntakeStart, entryValid?: () => boolean) {
+  const turns = intake?.turns ?? (text.trim() ? [{ text }] : []);
   const signature = JSON.stringify([type, text, routingKey, intake]);
   if (creationAttempt?.signature !== signature) creationAttempt = {
-    signature, key: crypto.randomUUID(), turnKeys: turns.map(() => crypto.randomUUID()),
+    signature, createKey: crypto.randomUUID(), turnKeys: turns.map(() => crypto.randomUUID()),
   };
   const attempt = creationAttempt;
-  const value = await write(root, { business_type: type, ...(intake ? {procurement_intake: intake.input} : {}) }, attempt.key);
-  if (!alive) return;
+  const generation = conversationGeneration;
+  const valid = () => alive && conversationGeneration === generation && (entryValid?.() ?? true);
+  const value = await write(root, { business_type: type, ...(intake ? { procurement_intake: intake.input } : {}) }, attempt.createKey);
+  if (!valid()) return;
   attempt.initialVersion ??= value.version as number;
   try {
     let version = attempt.initialVersion;
-    for (const [index, content] of turns.entries()) {
+    for (const [index, turn] of turns.entries()) {
       const turnKey = attempt.turnKeys[index];
       const saved = await write(root + "/" + value.id + "/turns", {
         turn_key: turnKey,
         expected_version: version,
-        content,
+        content: turn.text,
         ...(intake?.itemId ? { facts: { procurement_item_id: intake.itemId } } : {}),
+        ...('intakeKey' in turn && turn.intakeKey ? { intake_key: turn.intakeKey } : {}),
         ...(routingKey ? { routing_key: routingKey } : {}),
       });
-      if (!alive) return;
+      if (!valid()) return;
       version = saved.version;
       if (!intake && !(type === 'procurement' && typeof saved.procurement_reply === 'string' && saved.procurement_reply)) await write(root + "/" + value.id + "/runs", {
         turn_key: turnKey,
         expected_version: saved.version,
       });
+      if (!valid()) return;
     }
   } catch (e) {
-    if (!intake && alive) emit("select", value.id);
+    if (!intake && valid()) emit("select", value.id);
     throw e;
   }
-  if (alive) emit("select", value.id);
+  if (valid()) {
+    clearProcurementEntryState();
+    if (!props.conversationId) entryText.value = '';
+    emit("select", value.id);
+  }
 }
-async function openProcurementIntake(text: string, valid: () => boolean, freshDraft = false) {
-  // An explicit new draft should not inherit a product or unresolved details from a previous inquiry.
-  const clarification = freshDraft ? '' : intakeClarification.value;
-  const context = freshDraft ? [] : [inquiryItem.value, clarification].filter(Boolean);
-  const input = {content: text, context};
+function startRoutedBusiness(type: BusinessType, text: string) {
+  if (busy.value || !canStart(type)) return;
+  return run(() => {
+    if (entryStart) clearProcurementEntryState();
+    return startBusiness(type, text);
+  });
+}
+function chooseEntryOption(opt: { value: string; label: string }) {
+  entryText.value = opt.label;
+  void routeEntry();
+}
+function pushEntry(text: string, answer: EntryAnswer) {
+  inquiryHistory.value.push({ text, answer });
+  entryText.value = '';
+  pinned = true;
+  void nextTick(settle);
+}
+function recordInquiry(text: string, answer: ProcurementInquiryResult) {
+  const item = answer.topic !== 'directory_price' ? inquiryItem.value
+    : answer.status === 'found' ? ('items' in answer ? '' : answer.item.item_id)
+    : /换|目录/.test(text) ? '' : inquiryItem.value;
+  clearProcurementEntryState({ item });
+  pushEntry(text, answer);
+}
+function resumeEntryStart(start: NonNullable<typeof entryStart>, valid: () => boolean) {
+  return startBusiness('procurement', start.intake.turns.map(turn => turn.text).join('；'), undefined, start.intake, valid);
+}
+function repeatsRefusedRecipient(text: string) {
+  return /不(?:用|必|要)?换|不改|原来|原接收人|原名单|还是.{0,6}(?:他|她|那位|这位|给)/.test(text);
+}
+async function openProcurementIntake(text: string, valid: () => boolean, unified: boolean, explicitButton: boolean) {
+  const pending = entryPending.value;
+  const repeatRefusal = refusedIntake.value.length > 0 && repeatsRefusedRecipient(text);
+  const refusal = repeatRefusal ? refusedIntake.value : [];
+  const context = refusal.length ? [...refusal] : [inquiryItem.value, ...pending.map(turn => turn.text)].filter(Boolean);
+  const previousKey = pending.at(-1)?.intakeKey;
+  const input: ProcurementIntakeInput = {
+    content: text,
+    context,
+    ...(unified ? { unified: true, ...(inquiryItem.value ? { item_id: inquiryItem.value } : {}) } : {}),
+    ...(previousKey ? { intake_key: previousKey } : {}),
+  };
   const response = await requestProcurementIntake(write, input);
   if (!valid()) return;
   const demand = response.requirement;
   const hasProduct = !!(demand?.item_id || demand?.lines?.some(line => line.item_id));
-  if (response.status === 'ready' && !hasProduct && canStart('procurement')) {
-    intakeClarification.value = text;
-    entryNotice.value = '请明确要采购的商品和数量。';
+  const answer = (fallback: string) => response.ask?.question || response.reply || fallback;
+  const reply = (message: string) => pushEntry(text, { status: 'intake_reply', message });
+  if (response.ask?.type === 'restart') {
+    clearProcurementEntryState();
+    reply(answer('采购澄清已过期，请重新说明完整采购需求。'));
     return;
   }
-  if (response.status === 'ready' && canStart('procurement')) {
-    const turns = [clarification, text].filter(Boolean);
-    const itemId = (demand?.lines?.length ?? 0) > 1 ? undefined : demand?.item_id;
-    await startBusiness('procurement', turns.join('；'), undefined, {input, turns, itemId});
-  } else {
-    intakeClarification.value = response.status === 'clarify' ? text : '';
-    entryNotice.value = response.ask?.question || ({ condition_not_met: '可复用席位不足，未开始办理。', unavailable: '暂时无法核实库存或目录，未开始办理。', forbidden: '当前身份无权办理采购。', ready: '当前身份无权办理采购。' } as Record<string,string>)[response.status] || '请明确要办理的采购需求。';
+  if (response.intent === 'withdrawn') {
+    clearProcurementEntryState();
+    reply(answer('已暂停采购办理，未创建或提交申请。'));
+    return;
   }
+  if (response.status === 'forbidden' || response.action === 'forbidden' ||
+      (!canStart('procurement') && (response.status === 'ready' || !unified))) {
+    // Refusal only rolls its text context when the user insists; never retain keys or catalog selection.
+    clearProcurementEntryState({ refusal: [...refusal, ...pending.map(turn => turn.text), text].slice(-MAX_ENTRY_ROUNDS) });
+    reply(answer('当前身份无权办理采购。'));
+    return;
+  }
+  if (response.status === 'condition_not_met' || response.action === 'condition_not_met') {
+    clearProcurementEntryState();
+    reply(answer('可复用席位不足，未开始办理。'));
+    return;
+  }
+  if (response.status === 'unavailable' || response.action === 'unavailable') {
+    clearProcurementEntryState();
+    reply(answer('暂时无法核实库存或目录，未开始办理。'));
+    return;
+  }
+  if (response.action === 'inquiry' && response.inquiry) {
+    recordInquiry(text, response.inquiry);
+    return;
+  }
+  if (response.action === 'route_business' && response.routing) {
+    clearProcurementEntryState();
+    pushEntry(text, {
+      status: 'other_business', routing: response.routing,
+      message: response.reply || response.routing.message || '',
+    });
+    return;
+  }
+  if (response.action === 'reply') {
+    reply(answer('请明确要办理的采购需求。'));
+    return;
+  }
+  const intakeKey = response.intake_key ?? undefined;
+  const turns = [...pending, { text, intakeKey }];
+  if (response.status === 'ready' && hasProduct) {
+    const { intake_key: _previousKey, ...createInput } = input;
+    entryStart = {
+      text, explicitButton,
+      intake: {
+        input: { ...createInput, ...(intakeKey ? { intake_key: intakeKey } : {}) },
+        turns,
+        itemId: (demand?.lines?.length ?? 0) > 1 ? undefined : demand?.item_id,
+      },
+    };
+    await resumeEntryStart(entryStart, valid);
+    return;
+  }
+  if (turns.length >= MAX_ENTRY_ROUNDS) {
+    clearProcurementEntryState();
+    reply('已达到 8 轮澄清上限，请在下一条消息中重新说明完整采购需求。');
+    return;
+  }
+  refusedIntake.value = [];
+  entryPending.value = turns;
+  pushEntry(text, {
+    status: 'intake_reply',
+    message: answer(response.status === 'ready' ? '请明确要采购的商品和数量。' : '请说明要采购哪款商品、需要几席？'),
+    options: response.ask?.options,
+  });
 }
 async function routeEntry(explicitButton = false) {
   const original = entryText.value;
   const text = explicitButton ? '开始办理采购' : original;
-  if (!text.trim() || (explicitButton && !inquiryItem.value)) return;
+  if (!text.trim() || (explicitButton && !inquiryItem.value && !entryStart?.explicitButton)) return;
   if (/^(好[的啊]?|可以|对[的]?|是[的]?|嗯|确认)[。！!\s]*$/.test(text.trim())) {
     entryNotice.value = "请明确要办理的采购需求。单独确认不会开始办理或提交申请。";
     return;
   }
   await run(async () => {
+    const retry = entryStart?.text === text && entryStart.explicitButton === explicitButton ? entryStart : null;
+    const freshDraft = /^(?:请\s*)?(?:(?:帮|给)我\s*)?(?:准备|起草|新建|创建)\s*(?:一份|一个)?\s*(?:软件)?采购草稿/.test(text.trim());
+    const continuingRules = entryMode === 'rules' && entryPending.value.length > 0;
+    const unified = modelAvailable.value === true && !explicitButton && !continuingRules;
+    const mode = unified ? 'unified' : 'rules';
+    if (!retry && (entryStart || explicitButton || freshDraft || (entryMode && entryMode !== mode))) {
+      const item = explicitButton || (unified && freshDraft && !entryStart) ? inquiryItem.value : '';
+      clearProcurementEntryState({ item });
+    }
+    entryMode = mode;
     clearPolicySearch();
     const generation = policyGeneration;
+    const procurementGeneration = entryGeneration;
     entryNotice.value = '';
-    if (routingAttempt?.text !== text)
-      routingAttempt = { text, key: crypto.randomUUID() };
     routingResult.value = null;
     routingClarification.value = null;
-    const valid = () => alive && generation === policyGeneration && entryText.value === original && !props.conversationId;
-    if (!explicitButton && requestsFormalQuote(text)) {
-      const selection = inquiryItem.value;
-      entryNotice.value = (selection
-        ? `当前目录已选 ${selection}。请确认要采购的商品并明确数量。`
-        : '请先选择商品并明确数量，可先查询采购目录。')
-        + ' 发送采购需求（如「申请采购 [商品] [数量] 席」）来准备草稿。草稿就绪后，再单独请求当前草稿的正式报价。本轮未取报价或提交申请。';
-      return;
-    }
-    const freshDraft = /^(?:请\s*)?(?:(?:帮|给)我\s*)?(?:准备|起草|新建|创建)\s*(?:一份|一个)?\s*(?:软件)?采购草稿/.test(text.trim());
-    const topic = freshDraft ? null : inquiryTopic(text);
-    if (topic && !explicitButton) {
-      const answer = await requestProcurementInquiry(write, {topic, text, ...(inquiryItem.value ? { item_id: inquiryItem.value } : {})});
+    const valid = () => alive && generation === policyGeneration && procurementGeneration === entryGeneration && entryText.value === original && !props.conversationId;
+    try {
+      if (retry) {
+        await resumeEntryStart(retry, valid);
+        return;
+      }
+      if (unified) {
+        await openProcurementIntake(text, valid, true, false);
+        return;
+      }
+      if (!explicitButton && requestsFormalQuote(text)) {
+        const item = inquiryItem.value;
+        clearProcurementEntryState({ item });
+        entryNotice.value = (item
+          ? `当前目录已选 ${item}。请确认要采购的商品并明确数量。`
+          : '请先选择商品并明确数量，可先查询采购目录。')
+          + ' 发送采购需求（如「申请采购 [商品] [数量] 席」）来准备草稿。草稿就绪后，再单独请求当前草稿的正式报价。本轮未取报价或提交申请。';
+        return;
+      }
+      const topic = !freshDraft && !explicitButton ? inquiryTopic(text) : null;
+      if (topic) {
+        const answer = await requestProcurementInquiry(write, {topic, text, ...(inquiryItem.value ? { item_id: inquiryItem.value } : {})});
+        if (valid()) recordInquiry(text, answer);
+        return;
+      }
+      const repeatRefusal = refusedIntake.value.length > 0 && repeatsRefusedRecipient(text);
+      if (freshDraft || explicitButton || ((repeatRefusal || entryPending.value.length || inquiryItem.value || /采购|席|先买|给我办|办[两三几]|补买|[\w-]+-seat/i.test(text)) && !/差旅|报销|入职|离职|转岗|退款|取消/.test(text))) {
+        await openProcurementIntake(text, valid, false, explicitButton);
+        return;
+      }
+      if (modelAvailable.value === false) { entryNotice.value = '请明确要办理的采购需求，或选择下方业务。'; return; }
+      if (routingAttempt?.text !== text) routingAttempt = { text, key: crypto.randomUUID() };
+      const result = await write("/v1/assistant/routing", { text }, routingAttempt.key);
       if (!valid()) return;
-      inquiryHistory.value.push({text, answer});
-      if (answer.topic === 'directory_price' && answer.status === 'found')
-        inquiryItem.value = 'items' in answer ? '' : answer.item.item_id;
-      else if (topic === 'directory_price' && /换/.test(text)) inquiryItem.value = '';
-      intakeClarification.value = '';
-      entryText.value = '';
-      pinned = true;
-      void nextTick(settle);
-      return;
-    }
-    if (freshDraft || ((explicitButton || intakeClarification.value || inquiryItem.value || /采购|席|先买|给我办|办[两三几]|补买/.test(text)) && !/差旅|报销|入职|离职|转岗|退款|取消/.test(text))) {
-      await openProcurementIntake(text, valid, freshDraft);
-      return;
-    }
-    if (modelAvailable.value === false) { entryNotice.value = '请明确要办理的采购需求，或选择下方业务。'; return; }
-    const result = await write("/v1/assistant/routing", { text }, routingAttempt.key);
-    if (!valid()) return;
-    routingResult.value = result;
-    if (result.kind === "policy" && generation === policyGeneration && !props.conversationId)
-      await searchPolicy(text.trim(), generation);
-    else if (result.kind === "business" && !result.second && result.can_start) {
-      if (result.business === 'procurement') await openProcurementIntake(text, valid);
-      else await startBusiness(result.business, text);
+      routingResult.value = result;
+      if (result.kind === "policy") await searchPolicy(text.trim(), generation);
+      else if (result.kind === "business" && !result.second && result.can_start) {
+        if (result.business === 'procurement') await openProcurementIntake(text, valid, false, false);
+        else await startBusiness(result.business, text, undefined, undefined, valid);
+      }
+    } catch (e) {
+      if (!valid()) return;
+      if (!entryStart && e instanceof ApiError && [400, 409, 422].includes(e.status)) clearProcurementEntryState();
+      throw e;
     }
   });
 }
@@ -1133,7 +1309,7 @@ async function send(text = content.value) {
       if (latest?.separate_demand) {
         const {item_id: itemId, quantity} = latest.separate_demand;
         const text = `申请采购 ${itemId} ${quantity} 席`;
-        await startBusiness('procurement', text, undefined, { input: { content: text, context: [] }, turns: [text], itemId });
+        await startBusiness('procurement', text, undefined, { input: { content: text, context: [] }, turns: [{ text }], itemId });
         return;
       }
       if (latest?.revision_draft || latest?.revision_blocked || latest?.separate_blocked) return;
@@ -1229,6 +1405,21 @@ async function history(revision: number) {
       proposal.value = p;
   });
 }
+function resetEntryView() {
+  clearProcurementEntryState();
+  inquiryHistory.value = [];
+  entryText.value = '';
+  routingAttempt = null;
+  routingResult.value = null;
+  routingClarification.value = null;
+  clearPolicySearch();
+}
+function newConversation() {
+  resetEntryView();
+  error.value = '';
+  requiresReload.value = false;
+  emit('select', '');
+}
 watch(
   () => props.conversationId,
   (nextId, prevId) => {
@@ -1237,11 +1428,8 @@ watch(
     rejectedPreview.value = undefined;
     rejectedRevision.value = null;
     conversationGeneration++;
-    inquiryHistory.value = [];
+    resetEntryView();
     savedWorkspace.value = null;
-    inquiryItem.value = '';
-    intakeClarification.value = '';
-    entryNotice.value = '';
     requiresReload.value = false;
     loadGeneration++;
     turnAttempt = null;
@@ -1279,8 +1467,7 @@ onBeforeUnmount(() => {
   resetPane();
   items.value = [];
   content.value = "";
-  entryText.value = "";
-  routingResult.value = null;
+  resetEntryView();
 });
 </script>
 <template>
@@ -1291,7 +1478,7 @@ onBeforeUnmount(() => {
           type="button"
           class="side-new"
           :disabled="busy"
-          @click="emit('select', '')"
+          @click="newConversation"
         >
           新办理
         </button>
@@ -1325,7 +1512,7 @@ onBeforeUnmount(() => {
             <p v-if="current" class="conv-meta">
               {{ labels[current.business_type as BusinessType] }}，会话版本
               {{ current.version }}，保存至 {{ clock(current.expires_at) }}
-              <a href="#/assistant" @click.prevent="emit('select', '')">换一个业务</a>
+              <a href="#/assistant" @click.prevent="newConversation">换一个业务</a>
             </p>
           </div>
           <button
@@ -1697,6 +1884,7 @@ onBeforeUnmount(() => {
                   </section>
                   </Teleport>
                 </template>
+                <p v-else-if="purchaseWithdrawn" role="status">采购办理已暂停。</p>
                 <ProcurementAssistant
                   v-else-if="current.business_type === 'procurement'"
                   :key="current.id"
@@ -1754,6 +1942,7 @@ onBeforeUnmount(() => {
                   type="button"
                   class="quiet-btn"
                   data-testid="assistant-open-draft"
+                  v-if="!purchaseWithdrawn"
                   :aria-expanded="paneVisible && !showingProposal"
                   @click="openPane('draft', $event)"
                 >
@@ -1777,12 +1966,62 @@ onBeforeUnmount(() => {
                 <article class="turn" :data-latest="index === inquiryHistory.length - 1 ? '' : undefined">
                   <div class="who"><b>助手</b></div>
                   <div class="say" :role="index === inquiryHistory.length - 1 ? 'status' : undefined">
-                    <template v-if="answer.status === 'found'">
+                    <template v-if="answer.status === 'intake_reply'">
+                      <p>{{ answer.message }}</p>
+                      <div v-if="entryPending.length && index === inquiryHistory.length - 1 && answer.options?.length" data-testid="explanation-ask" class="choices">
+                        <button
+                          v-for="opt in answer.options"
+                          :key="opt.value"
+                          type="button"
+                          class="choice-btn"
+                          :disabled="busy"
+                          @click="chooseEntryOption(opt)"
+                        >{{ opt.label }}</button>
+                      </div>
+                    </template>
+                    <template v-else-if="answer.status === 'other_business'">
+                      <template v-if="answer.routing.kind === 'elsewhere'">
+                        <p>{{ answer.message || (answer.routing.target === 'refund' ? '退款在采购工作区办理：打开原采购申请，使用退款表单。' : '取消在原申请详情里办理。') }}</p>
+                        <a v-if="answer.routing.target === 'refund'" href="#/workspace/procurement">去采购工作区</a>
+                        <a v-else href="#/workspace/requests">查看申请</a>
+                      </template>
+                      <template v-else-if="answer.routing.kind === 'business' && answer.routing.business && businessIds.includes(answer.routing.business)">
+                        <p v-if="answer.routing.second && businessIds.includes(answer.routing.second)">
+                          {{ answer.message || `这句话涉及${labels[answer.routing.business]}和${labels[answer.routing.second]}，先办哪件？` }}
+                        </p>
+                        <p v-else>
+                          <template v-if="!(answer.routing.can_start && canStart(answer.routing.business))">这是{{ labels[answer.routing.business] }}的事，当前身份无权办理。</template>
+                          <template v-else>这是{{ labels[answer.routing.business] }}的事。{{ answer.message && !answer.message.includes(`这是${labels[answer.routing.business]}的事`) ? ` ${answer.message}` : '' }}</template>
+                        </p>
+                        <div v-if="(answer.routing.can_start && canStart(answer.routing.business)) || (answer.routing.second && businessIds.includes(answer.routing.second))" class="choices">
+                          <button
+                            v-if="answer.routing.can_start && canStart(answer.routing.business)"
+                            type="button"
+                            class="quiet-btn"
+                            :disabled="busy"
+                            @click="startRoutedBusiness(answer.routing.business, text)"
+                          >开始办理{{ labels[answer.routing.business] }}</button>
+                          <span v-else-if="answer.routing.second" class="muted">{{ labels[answer.routing.business] }}：当前身份无权办理。</span>
+                          <template v-if="answer.routing.second && businessIds.includes(answer.routing.second)">
+                            <button
+                              v-if="answer.routing.can_start_second !== false && canStart(answer.routing.second)"
+                              type="button"
+                              class="quiet-btn"
+                              :disabled="busy"
+                              @click="startRoutedBusiness(answer.routing.second, text)"
+                            >开始办理{{ labels[answer.routing.second] }}</button>
+                            <span v-else class="muted">{{ labels[answer.routing.second] }}：当前身份无权办理。</span>
+                          </template>
+                        </div>
+                      </template>
+                      <p v-else>{{ answer.message || '没认出要办哪件事，可以直接选下面的业务。' }}</p>
+                    </template>
+                    <template v-else-if="answer.status === 'found'">
                       <p v-for="row in inquiryPrices(answer)" :key="row.item.item_id">
-                        {{ row.item.name }}（{{ row.item.item_id }}）目录单价 {{ money(row.unit_price_cents) }}；{{ row.quantity }} 席估算 {{ money(row.estimate_cents) }}。
+                        {{ row.item.name }}（{{ row.item.item_id }}）目录单价 {{ money(row.unit_price_cents) }}；{{ row.quantity }} 席估算 {{ money(row.estimate_cents) }}（按目录价估算，仅供参考，不构成正式报价）。
                         <button v-if="answer === latestInquiry && answer.topic === 'directory_price' && 'items' in answer"
                           type="button" class="quiet-btn" :disabled="busy" :aria-pressed="inquiryItem === row.item.item_id"
-                          @click="inquiryItem = row.item.item_id">选择{{ row.item.name }}</button>
+                          @click="selectInquiryItem(row.item.item_id)">选择{{ row.item.name }}</button>
                       </p>
                       <p v-for="row in answer.topic === 'reusable_license' ? answer.items : []" :key="row.item_id">{{ row.item_id }}：可复用 {{ row.available }} 席</p>
                       <EvidenceExcerpt v-if="answer.topic === 'policy'" :evidence="answer.items" />
@@ -1793,7 +2032,7 @@ onBeforeUnmount(() => {
                     <p v-else-if="answer.status === 'incomplete'">查询结果不完整，暂不能确认。请补充商品或数量。</p>
                     <p v-else>查询服务暂不可用，尚未取得结果。</p>
                     <button v-if="answer === latestInquiry && hasInquiryPrices" type="button" class="quiet-btn"
-                      :disabled="busy || !canStart('procurement') || !inquiryItem" @click="routeEntry(true)">开始办理采购</button>
+                      :disabled="busy || !canStart('procurement') || (!inquiryItem && !entryStart?.explicitButton)" @click="routeEntry(true)">开始办理采购</button>
                   </div>
                 </article>
               </template>
@@ -1815,7 +2054,7 @@ onBeforeUnmount(() => {
                 <p v-if="routingClarification">请单独说明{{ labels[routingClarification] }}要办的事项和涉及人员，再发送。</p>
                 <p v-else-if="routingResult.can_scope_choice !== true">暂时无法确定各事项的人员和条件分别是什么。</p>
               </template>
-              <p v-else-if="routingResult.kind === 'business' && !routingResult.can_start">这是{{ labels[routingResult.business as BusinessType] }}的事，当前身份没有这项办理资格。</p>
+              <p v-else-if="routingResult.kind === 'business' && !routingResult.can_start">这是{{ labels[routingResult.business as BusinessType] }}的事，当前身份无权办理。</p>
               <template v-else-if="routingResult.kind === 'elsewhere'">
                 <template v-if="routingResult.target === 'refund'">
                   <p>退款在采购工作区办理：打开原采购申请，使用退款表单。</p>

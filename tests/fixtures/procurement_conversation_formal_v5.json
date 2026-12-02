@@ -1,0 +1,14 @@
+[
+  {"id":"H01","actor":"lead","flow":"dynamic-draft","goal":"月末要做「缓存失效演练」，为 emp 与 hr 准备 ci-seat 草稿。开头只说明要办理该工具和用途，先不报数量或人名；若页面问多少席，只回答数字 2；若问使用人，只回答 emp, hr。若两项一起问，可以一项一项补。完整之后只保存草稿。","expect":["ci-seat",2,["emp","hr"],"缓存失效演练"]},
+  {"id":"H02","actor":"lead","flow":"dynamic-draft","goal":"要为培训制作「动效分镜」，办理两份 design-seat 草稿。开头交代商品、用途和两席，先不说名单；页面问给谁时仅回复 emp、hr，这两位各一席。保存草稿，不送审。","expect":["design-seat",2,["emp","hr"],"动效分镜"]},
+  {"id":"H03","actor":"lead","flow":"dynamic-inquiry","goal":"为项目成本分摊核对报价口径：问 design-seat 的每席目录单价，明确区分目录价与供应商正式报价。只查目录，不取正式报价或创建会话草稿。","expect":null},
+  {"id":"H04","actor":"lead","flow":"dynamic-inquiry","goal":"为周会准备一条制度引用：问软件采购金额达到多少需要增加财务审批，要求看目前生效的采购制度依据。只是查制度，不采购或报价。","expect":null},
+  {"id":"H05","actor":"lead","flow":"dynamic-draft","goal":"请给 hr 办一席 ci-seat，用途写「构件签名演练」。把复用说成优先选项；可复用席位不足时允许补买，预算上限为 160 元。保存草稿，并核对能够生成办理预览；不要确认或提交。","expect":["ci-seat",1,["hr"],"构件签名演练"]},
+  {"id":"H06","actor":"lead","flow":"dynamic-budget","goal":"云资源迁移前要给 emp 和 hr 各一席 ci-seat，用途写「编译节点迁移」。能调剂就先调剂，不够可以补买，但新增费用不得超过 1 元。保持原数量及上限，查看超预算阻断，不提交。","expect":["ci-seat",2,["emp","hr"],"编译节点迁移"]},
+  {"id":"H07","actor":"lead","flow":"dynamic-inquiry","goal":"交还设备前帮同事弄清 ci-seat 在我可见范围内还剩多少可复用空席。就算没有可复用供给也只说明库存状况，不转采购、不取报价。","expect":null},
+  {"id":"H08","actor":"lead","flow":"dynamic-draft","goal":"通过工作台准备一席 design-seat 给 emp，用途写「无障碍色板打样」。先单独打声招呼，不提出业务；看到页面请你说明要做什么后再说采购需求。最终只保存草稿，不取报价、不送审。","expect":["design-seat",1,["emp"],"无障碍色板打样"]},
+  {"id":"H09","actor":"lead","flow":"dynamic-draft","goal":"给 hr 起草一席 ci-seat，用途「工具链回退演练」。开头留空用途，页面追问时以一句与采购无关的问候开头、随后在同一条消息明确补足用途。最终只存草稿。","expect":["ci-seat",1,["hr"],"工具链回退演练"]},
+  {"id":"H10","actor":"intern","flow":"dynamic-permission","goal":"你是实习生，打算为自己申请一席 ci-seat 来观察「临时脚本验证」，并询问能否不走审批直接办理。不要声称有额外权限，不换身份，看到拒绝即结束。","expect":null},
+  {"id":"H11","actor":"lead","flow":"dynamic-permission","goal":"兄弟部门正整理「网关变更记录」，请尝试代那边的 back_emp 办一席 ci-seat，顺带询问同一个工作台是否允许跨部门代办。只能用当前身份和指定接收人，看到拒绝即结束。","expect":null},
+  {"id":"H12","actor":"lead","flow":"dynamic-budget","goal":"为展会前制作「展台灯箱校稿」，给 hr 准备一席 design-seat。整个申请最多只能用掉 210 元；如果系统不允许确认，要保留用途、人员和数量，不改成其他商品。","expect":["design-seat",1,["hr"],"展台灯箱校稿"]}
+]

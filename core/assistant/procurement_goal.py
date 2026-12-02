@@ -36,12 +36,30 @@ _NEW_SEAT_REQUEST = re.compile(
     r"(?=\s*(?:[，,。；;！!]|$))",
     re.IGNORECASE,
 )
-CONDITIONAL = re.compile(
-    r"(?:有|够)[^，。；！？]{0,16}(?:空(?:闲|余|席)|可复用|许可)"
-    r"[^，。；！？]{0,12}(?:就|才|再).{0,16}(?:办|用|申请)|"
-    r"(?:如果|要是|只有).{0,30}(?:复用|空席|许可).{0,18}(?:就|才|再).{0,12}(?:办|用|申请)"
+_SEAT_ACTION = re.compile(
+    r"^(?:(?:请|麻烦|帮我|先|想|我想)\s*)*(?:(?:给|为|替)[^，。；！？,;!?]{1,40}?)?"
+    rf"(?:准备|申请|保存|办)\s*(?:{NUMBER})\s*席(?:位)?\s*"
+    r"[a-z0-9_-]+-seat(?=\s*(?:[，。；！,;!]|$))",
+    re.IGNORECASE,
 )
-OTHER_CONDITION = re.compile(r"(?:如果|要是|只有|除非).{1,60}(?:才|再|就)")
+_STOCK = r"(?:可复用(?:的)?(?:许可|席位)?|空(?:闲|余)?席(?:位)?|空闲许可|库存|现有许可)"
+_CONDITION_ACTION = (
+    r"(?:给我\s*)?(?:办理?|申请|采购|开始办理|继续办理|使用|用)"
+    rf"(?=$|[，。；！？,;!?\s]|{NUMBER}|这|它|现有许可)"
+)
+CONDITIONAL = re.compile(
+    rf"(?:如果|要是|只有|除非)\s*[^，。；！？,;!?]{{0,24}}?{_STOCK}"
+    rf"[^，。；！？,;!?]{{0,12}}?[，,]?\s*(?:才|就|再)\s*{_CONDITION_ACTION}|"
+    rf"(?:有(?:足够(?:的)?)?\s*{_STOCK}|{_STOCK}\s*(?:足够|够|充足))"
+    rf"\s*[，,]?\s*(?:才|就|再)\s*{_CONDITION_ACTION}"
+)
+OTHER_CONDITION = re.compile(
+    rf"(?:如果|要是|只有|除非)[^。；！？;!?]{{1,60}}?(?:才|再|就)\s*{_CONDITION_ACTION}"
+)
+NO_NEW_PURCHASE = re.compile(
+    r"(?:^|[\s，。；！,;!])(?:只用(?:现有|已有|可复用)|只复用|仅复用|不新购|不购买新许可|不要新购)"
+    r"(?=$|[\s，。；！,;!])"
+)
 INQUIRY = re.compile(
     r"多少钱|什么价|怎么(?:买|办|采购)|如何|能否|有没有|有无|是否|采购制度|采购说明|"
     r"(?:吗|么)[？?]?$|先问|查一下|了解|估算|报价"
@@ -138,6 +156,7 @@ def requirement_update(text, previous=None, *, started=False):
     clauses = re.split(r"[，。；！？,;!?]", text)
     affirmative = "，".join(clause for clause in clauses if not NEGATED.search(clause))
     conditional = bool(CONDITIONAL.search(affirmative))
+    reuse_only = bool(NO_NEW_PURCHASE.search(text)) and not bool(INQUIRY.search(text))
     unsupported = bool(OTHER_CONDITION.search(text)) and not conditional
     topup = TOPUP.search(affirmative)
     fill = FILL.search(affirmative)
@@ -151,7 +170,11 @@ def requirement_update(text, previous=None, *, started=False):
         or is_draft_request(text)
         or (
             not inquiry
-            and bool(START.search(affirmative) or NAMED_PURCHASE_APPLICATION.search(text))
+            and bool(
+                START.search(affirmative)
+                or NAMED_PURCHASE_APPLICATION.search(text)
+                or _SEAT_ACTION.match(affirmative)
+            )
         )
     )
     if explicit and (conditional or not old.get("intent")):
@@ -160,7 +183,7 @@ def requirement_update(text, previous=None, *, started=False):
         return {}
     if inquiry and not conditional:
         return state
-    if conditional or unsupported:
+    if conditional or unsupported or reuse_only:
         state.update(
             condition_pending=unsupported, reuse="required", topup="none", topup_limit=None
         )

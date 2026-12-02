@@ -187,6 +187,7 @@ def price_result(
     *,
     default_quantity: int = 1,
     order_lines: list[dict] | None = None,
+    allow_explicit_item: bool = False,
 ) -> dict:
     text = normalize(body.text)
     matched = catalog_matches(text, catalog)
@@ -217,7 +218,8 @@ def price_result(
         not matched
         and body.item_id
         and (
-            REFERENCE.search(text)
+            allow_explicit_item
+            or REFERENCE.search(text)
             or BARE_QUANTITY.fullmatch(text)
             or CONTEXT_PRICE.fullmatch(text)
             or (TOTAL.search(text) and not re.search(r"换|另外|其他|别的", text))
@@ -228,7 +230,12 @@ def price_result(
         return result(body.topic, "empty")
 
     spans = [match[1] for match in QUANTITIES.finditer(text)]
-    if FUZZY.search(text) or any(not VALID_QUANTITY.fullmatch(span) for span in spans):
+    qty_fuzzy_text = re.sub(
+        r"(?:大概|大约)(?=\s*(?:多少|什么价|需要多少|要多少|费用|金额|钱|价格))",
+        "",
+        text,
+    )
+    if FUZZY.search(qty_fuzzy_text) or any(not VALID_QUANTITY.fullmatch(span) for span in spans):
         return result(body.topic, "incomplete")
     quantities = {number(span.replace(",", "")) for span in spans}
     if len(matched) == 2 and (not spans or (len(spans) == 1 and "各" in text)):
@@ -362,17 +369,28 @@ async def read_catalog(request, subject):
         return await supplier.catalog(buyer.client, buyer.base_url, buyer.bearer)
 
 
-async def inquiry_result(body, request, subject, service, *, conversation=None):
+async def inquiry_result(
+    body, request, subject, service, *, conversation=None, allow_explicit_item: bool = False
+):
     check_text(body.model_dump(exclude_none=True))
     try:
         if body.topic == "policy":
             return await policy_result(body, request, subject, service)
         await authorize_procurement(service, subject)
         if conversation is not None:
-            return await conversation_result(body, request, subject, service, **conversation)
+            return await conversation_result(
+                body,
+                request,
+                subject,
+                service,
+                allow_explicit_item=allow_explicit_item,
+                **conversation,
+            )
         if body.topic == "reusable_license":
             return await inventory_result(body, subject, service)
-        return price_result(body, await read_catalog(request, subject))
+        return price_result(
+            body, await read_catalog(request, subject), allow_explicit_item=allow_explicit_item
+        )
     except ApprovalError as exc:
         if exc.status == 403:
             return result(body.topic, "denied")
@@ -394,7 +412,15 @@ def display_price(cents: int, currency: str) -> str:
 
 
 async def conversation_result(
-    body, request, subject, service, *, state, inquiry_context, previous_text
+    body,
+    request,
+    subject,
+    service,
+    *,
+    state,
+    inquiry_context,
+    previous_text,
+    allow_explicit_item: bool = False,
 ):
     text = normalize(body.text)
     stock = body.topic == "reusable_license"
@@ -409,9 +435,13 @@ async def conversation_result(
         referenced = referenced_items(text, prior, selected)
     explicit = skus if stock and skus else [i.item_id for i in catalog_matches(text, catalog)]
     is_reference = bool(REFERENCE.search(text) or BARE_QUANTITY.fullmatch(text))
-    if not explicit and (
-        (OTHER_ITEM.search(text) and not referenced)
-        or (prior and is_reference and len(referenced) != 1 and not ALL_ITEMS.search(text))
+    if (
+        not explicit
+        and not (allow_explicit_item and body.item_id)
+        and (
+            (OTHER_ITEM.search(text) and not referenced)
+            or (prior and is_reference and len(referenced) != 1 and not ALL_ITEMS.search(text))
+        )
     ):
         return result(body.topic, "incomplete", clarify_product=True)
     if stock:
@@ -421,13 +451,14 @@ async def conversation_result(
         answer = await scoped_inventory(body, subject, service, ids)
     else:
         total = bool(TOTAL.search(text))
-        if len(referenced) == 1 and not explicit and not total:
+        if len(referenced) == 1 and not explicit and not total and not allow_explicit_item:
             body = body.model_copy(update={"item_id": referenced[0]})
         answer = price_result(
             body,
             catalog,
             default_quantity=(state.get("quantity") or 1) if total else 1,
             order_lines=state.get("lines") if total else None,
+            allow_explicit_item=allow_explicit_item,
         )
         if answer["status"] != "found":
             return answer
@@ -443,10 +474,20 @@ def conversation_reply(answer, normalized):
     topic = answer["topic"]
     match answer["status"]:
         case "denied":
-            return "当前身份没有采购查询权限。"
+            return (
+                "当前身份没有采购制度查询权限。"
+                if topic == "policy"
+                else "当前身份没有采购查询权限。"
+            )
         case "unavailable":
-            return "采购信息暂时无法核实，请稍后重试。"
+            return (
+                "采购制度暂时无法核实，请稍后重试。"
+                if topic == "policy"
+                else "采购信息暂时无法核实，请稍后重试。"
+            )
         case "incomplete":
+            if topic == "policy":
+                return "请明确要查询的采购制度问题。"
             if answer.get("clarify_product"):
                 return "请明确要查询哪款商品，可直接说商品名或编号。"
             return (
@@ -455,11 +496,26 @@ def conversation_reply(answer, normalized):
                 else ("请明确要查询的商品和席位数量（1 至 1,000 席）。")
             )
         case "empty":
+            if topic == "policy":
+                return "未查到相关采购制度条款。"
             return (
                 "当前可见范围内没有可复用席位。"
                 if topic == "reusable_license"
                 else "未查到匹配的目录商品，请明确商品名称。"
             )
+    if topic == "policy":
+        excerpts = []
+        for row in answer.get("items") or []:
+            citation = row.get("citation") or ""
+            quote = (row.get("quote") or "").strip()
+            excerpts.append(f"{citation}：{quote}" if citation else quote)
+        summary = "；".join(item for item in excerpts if item)
+        threshold = answer.get("approval_threshold")
+        if threshold and isinstance(threshold.get("threshold_cents"), int):
+            amount = display_price(threshold["threshold_cents"], "CNY")
+            prefix = f"当前采购高额审批阈值为 {amount}。"
+            return f"{prefix}{summary}" if summary else prefix
+        return summary or "未查到相关采购制度条款。"
     if topic == "reusable_license":
         details = "；".join(
             f"{row['item_id']}：可复用 {row['available']} 席" for row in answer["items"]
@@ -495,15 +551,27 @@ async def conversation_inquiry_turn(
     *,
     inquiry_context=None,
     previous_text=None,
+    explicit_topic: Topic | None = None,
+    explicit_item_id: str | None = None,
 ) -> tuple[str | None, dict | None]:
     """Return an authorized reply and a bounded SKU-only context for the next turn."""
     previous_text = bounded_previous(previous_text, state)
-    topic = inquiry_topic(text, state, inquiry_context=inquiry_context, previous_text=previous_text)
+    topic = (
+        explicit_topic
+        if explicit_topic is not None
+        else inquiry_topic(
+            text, state, inquiry_context=inquiry_context, previous_text=previous_text
+        )
+    )
     if topic is None:
         return None, None
     # Bind each read to the product in its own question. Never split a change into reads.
     reads = [(topic, text)]
-    if topic == "reusable_license" and (PRICE.search(text) or TOTAL.search(text)):
+    if (
+        explicit_topic is None
+        and topic == "reusable_license"
+        and (PRICE.search(text) or TOTAL.search(text))
+    ):
         parts = [
             part.strip()
             for part in re.split(r"[?？。；;，]|(?<!\d),|,(?!\d)", text)
@@ -518,12 +586,14 @@ async def conversation_inquiry_turn(
     replies = []
     context = inquiry_context
     for kind, question in reads:
+        target_item_id = explicit_item_id if explicit_item_id is not None else state.get("item_id")
         answer = await inquiry_result(
-            Inquiry(topic=kind, text=question, item_id=state.get("item_id")),
+            Inquiry(topic=kind, text=question, item_id=target_item_id),
             request,
             subject,
             bound_approval_service,
             conversation=dict(state=state, inquiry_context=context, previous_text=previous_text),
+            allow_explicit_item=explicit_item_id is not None,
         )
         replies.append(conversation_reply(answer, normalize(question)))
         if answer["status"] in {"denied", "unavailable"}:

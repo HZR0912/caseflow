@@ -505,7 +505,9 @@ async function load() {
   }
   if (props.initialRevisionOf) revisionOf.value = props.initialRevisionOf;
   const remote = snapshot();
-  if (value.stock_plan || (previous && !same(remote, previous))) prepared.value = value.stock_plan ?? null;
+  if (value.stock_plan || prepared.value?.status === 'over_budget' || (previous && !same(remote, previous))) {
+    prepared.value = value.stock_plan ?? null;
+  }
   if (previous && !same(remote, previous)) savedNotice.value = '';
   if (previous) {
     reconcileDraft(previous, remote, local);
@@ -757,7 +759,9 @@ async function prepare(saveOnly = false) {
         if (status === 409) {
           attempt = null;
           const code = apiErr?.code ?? (e as any)?.code;
-          if (revisionOf.value && code === "procurement_revision_target_exceeds_paid_license") {
+          if (code === "procurement_lead_exception_explanation_required") {
+            error.value = "本部门已有同款采购。请在右侧“例外业务说明”填写重复采购的原因，再重新取得报价。";
+          } else if (revisionOf.value && code === "procurement_revision_target_exceeds_paid_license") {
             rejectedTarget.value = targetKey.value;
             error.value = "修订未提交：目标超过原单已付许可数量。请调整目标席数后重新核对。";
           } else if (revisionOf.value && code === "procurement_payment_changed") {
@@ -849,7 +853,7 @@ onBeforeUnmount(() => {
         <p v-if="prepared.status === 'topup_required'" role="status">需要你明确是否同意补买缺口。尚未为缺口取正式报价。</p>
         <p v-if="prepared.status === 'condition_not_met'" role="status">当前可复用席位不满足条件，未取新购报价。</p>
         <p v-if="prepared.status === 'inventory_unavailable'" role="status">暂时无法核实可复用席位。</p>
-        <p v-if="prepared.status === 'over_budget'" role="status">新增应付 {{ money(prepared.total_cents) }}，超过预算 {{ money(prepared.excess_cents) }}。原需求数量已保留。</p>
+        <p v-if="prepared.status === 'over_budget'" role="status">新增应付 {{ money(prepared.total_cents) }}，预算上限 {{ money(prepared.budget_cents) }}，超过预算 {{ money(prepared.excess_cents) }}。原需求数量已保留。</p>
       </template>
       <div v-if="savedAppendOptions.length" class="suggest" data-ask-type="item">
         <p class="ask">{{ appendQuestion }}</p>

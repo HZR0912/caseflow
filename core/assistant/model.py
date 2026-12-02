@@ -333,11 +333,11 @@ class ConfiguredModel:
         return body, size + 1024
 
     def reservation(self, context):
-        _, incoming = self.envelope(context)
+        body, incoming = self.envelope(context)
         return (
             (
                 Decimal(incoming) * Decimal(str(self.provider.input_usd_per_million))
-                + Decimal(MAX_OUTPUT_TOKENS) * Decimal(str(self.provider.output_usd_per_million))
+                + Decimal(body["max_tokens"]) * Decimal(str(self.provider.output_usd_per_million))
             )
             / Decimal(1000000)
         ).quantize(Decimal("0.00000001"), rounding=ROUND_UP)

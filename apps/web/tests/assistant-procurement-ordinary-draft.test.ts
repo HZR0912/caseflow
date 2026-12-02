@@ -39,6 +39,47 @@ it('restores authoritative multiple lines and sends only draft fields through th
   } finally { w.unmount(); }
 });
 
+it('explains the duplicate purchase refusal before submission', async () => {
+  const {w, api, request} = ordinaryFixture({intent: 'start', purpose: '研发', lines: [ci]});
+  try {
+    await flushPromises();
+    const code = 'procurement_lead_exception_explanation_required';
+    api.mockResolvedValueOnce({version: 2}).mockResolvedValueOnce({status: 'ready', lines: [], request})
+      .mockRejectedValueOnce(Object.assign(new Error(code), {status: 409, code}));
+    await button(w, '取得报价并预演新方案').trigger('click');
+    await flushPromises();
+    const alert = w.get('[role=alert]').text();
+    expect(alert).toContain('本部门已有同款采购');
+    expect(alert).toContain('例外业务说明');
+    expect(alert).toContain('重新取得报价');
+    expect(alert).not.toContain(code);
+    expect(api.mock.calls.map(([path]) => path.split('/').at(-1))).toEqual([
+      'procurement-options', 'turns', 'procurement-prepare', 'proposals',
+    ]);
+  } finally { w.unmount(); }
+});
+
+it('restores the budget refusal read-only and clears it when only the budget changes', async () => {
+  const state = {intent: 'start', purpose: '研发', lines: [ci], budget_cents: 10000};
+  const over = {status: 'over_budget', total_cents: 11000, budget_cents: 10000, excess_cents: 1000};
+  const options = {people: ['emp', 'hr'].map(person), catalog: [{item_id: 'ci-seat', name: 'CI'}], licenses: [], requests: []};
+  const api = vi.fn(async (_path: string, _init?: RequestInit) => ({...options, stock_plan: over as typeof over | null}));
+  const conversation = {id: 's', version: 2, submissions: [], turns: [{content: '采购席位'}], requirement_state: state};
+  const w = mount(ProcurementAssistant, {props: {conversation, api}});
+  try {
+    await flushPromises();
+    const status = w.findAll('[role=status]').map(x => x.text()).join(' ');
+    expect(status).toMatch(/新增应付\s*[^\d]*110\.00，预算上限\s*[^\d]*100\.00，超过预算\s*[^\d]*10\.00。原需求数量已保留/);
+    api.mockResolvedValueOnce({...options, stock_plan: null});
+    await w.setProps({conversation: {...conversation, version: 3, requirement_state: {...state, budget_cents: 11000}}});
+    await flushPromises();
+    expect(w.text()).not.toContain('超过预算');
+    expect(api.mock.calls.map(([path, init]) => [path.split('/').at(-1), init?.method ?? 'GET'])).toEqual([
+      ['procurement-options', 'GET'], ['procurement-options', 'GET'],
+    ]);
+  } finally { w.unmount(); }
+});
+
 it('preserves local edits when the baseline is unchanged and asks before using a conflicting refresh', async () => {
   const state = {intent: 'start', purpose: '原用途', lines: [ci]};
   const {w, api, conversation} = ordinaryFixture(state);

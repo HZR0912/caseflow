@@ -9,27 +9,37 @@ const total = "两席合计呢？";
 it.each([true, false])(
   "keeps the handbook total follow-up in read-only consultation (first product found: %s)",
   async (found) => {
-    const inquiries = "/v1/assistant/inquiries";
+    const intake = "/v1/assistant/procurement-intake";
     const api = vi.fn(async (path: string, init?: RequestInit) => {
       if (!init?.method)
         return { items: [], assistant_model: { available: true } };
-      if (path !== inquiries) throw new Error(`Unexpected request: ${path}`);
+      if (path !== intake) throw new Error(`Unexpected request: ${path}`);
       if (!found)
         return {
-          topic: "directory_price",
-          status: "empty",
-          next_action: "none",
+          intent: "procurement_inquiry",
+          status: "not_handled",
+          action: "inquiry",
+          inquiry: {
+            topic: "directory_price",
+            status: "empty",
+            next_action: "none",
+          },
         };
-      const { text } = JSON.parse(String(init.body));
+      const { content } = JSON.parse(String(init.body));
       return {
-        topic: "directory_price",
-        status: "found",
-        next_action: "none",
-        item: { item_id: "ci-seat", name: "持续集成席位" },
-        quantity: text === first ? 1 : 2,
-        unit_price_cents: 5500,
-        estimate_cents: text === first ? 5500 : 11000,
-        currency: "CNY",
+        intent: "procurement_inquiry",
+        status: "not_handled",
+        action: "inquiry",
+        inquiry: {
+          topic: "directory_price",
+          status: "found",
+          next_action: "none",
+          item: { item_id: "ci-seat", name: "持续集成席位" },
+          quantity: content === first ? 1 : 2,
+          unit_price_cents: 5500,
+          estimate_cents: content === first ? 5500 : 11000,
+          currency: "CNY",
+        },
       };
     });
     const page = mount(Assistant, {
@@ -57,13 +67,14 @@ it.each([true, false])(
       expect(
         posts.map(([path, init]) => [path, JSON.parse(String(init?.body))]),
       ).toEqual([
-        [inquiries, { topic: "directory_price", text: first }],
+        [intake, { content: first, context: [], unified: true }],
         [
-          inquiries,
+          intake,
           {
-            topic: "directory_price",
-            text: total,
+            content: total,
+            context: found ? ["ci-seat"] : [],
             ...(found ? { item_id: "ci-seat" } : {}),
+            unified: true,
           },
         ],
       ]);

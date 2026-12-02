@@ -1,0 +1,386 @@
+{
+  "status": "not accepted: formal-v2 first run below retained threshold",
+  "head": "e67e17e44ff636c8be4b8a166ed955a7f9425d47",
+  "python": ".venv/Scripts/python.exe",
+  "npm_cwd": "apps/web",
+  "sources": {
+    "apps/api/assistant.py": "e048384b2add0d5717ccbd6de2ad07127dffe599fe5fbac68586502a70a40c25",
+    "apps/web/src/AssistantConversation.vue": "5d33ebb36763fdfa44e9859926498b771172a644a152d6e8a5f0019d79a77f0f",
+    "apps/web/src/ProcurementAssistant.vue": "4b58cfd04f9dbde0c777d1a61581d83ea7e4da137d07b8330116de0c6787d7f4",
+    "apps/web/tests/assistant-procurement-ordinary-draft.test.ts": "13829a91681934906eb1a31e3e7840d16ba1db7783f2eda80d20cf5cf8c40690",
+    "apps/web/tests/assistant-sidepane.test.ts": "ed5c689b57886a35d37f91474ad2f5c30688aad15eacc5b94b9aa8b49d62c30f",
+    "apps/web/tests/procurement-entry-batch1.test.ts": "3523ef61b39b34950be2accfbe2b8a398f2c20f8da9266317cf0990b09c5caee",
+    "core/assistant/service.py": "32416b0c968202bf7591812e82db8c1842db72a2105ff237f0d90213eb325983",
+    "migrations/versions/0039_procurement_budget_readback.py": "fc59eafa47c0c76626d0f2c7448ea0dbc83b7e88034c2a0d908dde167a907d84",
+    "scripts/procurement_chat_demo.py": "be95f2bd4e325551d0263057323a00b34a50bfcfb7db9e09b8b70f4a84f428d9",
+    "scripts/procurement_conversation_acceptance_browser.mjs": "5ec07a2048f346d343601af0cfd200b5cfcc5aae468bcaa314cac89e5c88d7c1",
+    "scripts/procurement_conversation_acceptance_services.py": "89a154ae7333860d7466d68d320650aa8a57cf4b4406f71bd1f4be581bc38467",
+    "scripts/procurement_conversation_acceptance_tester.py": "5f756cdf40bef066d186c60feb917c8965a33cb83806da7cb3af088040770168",
+    "scripts/procurement_conversation_acceptance.py": "4f657043cc0c60529e1a424f376bef2936e7ce9dca5020e1c89a45c9f7b2ed66",
+    "scripts/procurement_formal_budget.py": "d9fadc43f1a18523fe6d3919e8098e313f9a69d8c76a2e26b31dc45a92d76e96",
+    "tests/fixtures/procurement_conversation_formal_v2.json": "f278f89758d710dc1dc3209154550f77a6285a6c0f29091820afc272c35169e1",
+    "tests/procurement_conversation_acceptance.py": "0386b85449ad67ebe1e183c4d47261b7bf57859d1b4ff204f70ff625d798138a",
+    "tests/test_batch1_procurement_rules_integration.py": "bbb1eef2636cbe1d9544d16b012db9ca7446fac0529a9cd8d8e3a836415aec8d",
+    "tests/test_procurement_formal_v2.py": "210f6fb831d3943396683ff5740bbd60ac3f9f23efc96bfed28aac430199deb5",
+    "tests/test_procurement_inquiries_integration.py": "f25c00de69b52f64054d80ed93cfe7f3f7e0bd7040fef4a2be8a80f8f7c207b7",
+    "tests/test_t15_allocation_unknown_verification_integration.py": "2042cc7bcf329a0c0142b83fdc50f6686c4cb23ad534b73d7d902efbda952129"
+  },
+  "command_evidence": [
+    {
+      "command": "npm test -- --run tests/assistant-procurement-ordinary-draft.test.ts -t \"duplicate purchase refusal\"",
+      "exit_code": 1,
+      "log": "tmp/procurement-closeout-20261201/a1-red-9bcd4595-fb8c-4bb8-9af1-d1cb718f0970.log",
+      "sha256": "0ffc5579379b93b054318a621660f81ee7cd37dc602d7dcc525499a6e3675048"
+    },
+    {
+      "command": "npm test -- --run tests/assistant-procurement-ordinary-draft.test.ts",
+      "exit_code": 0,
+      "log": "tmp/procurement-closeout-20261201/a1-green-93c77228-3437-4968-852d-7fe973ddb288.log",
+      "sha256": "d50fd6977193ab76a6ba6fbe82e44e58cce1768f7c1fd80fc797353d5f9d822b"
+    },
+    {
+      "command": "npm test -- --run tests/assistant-sidepane.test.ts -t \"withdrawn procurement\"",
+      "exit_code": 1,
+      "log": "tmp/procurement-closeout-20261201/a2-red-c466a564-8eff-4853-a472-66dd33e11ee9.log",
+      "sha256": "d5211160d9304097dd8ee97a047c7a8c28d3d39ccda9ae172f83b7735b0c707e"
+    },
+    {
+      "command": "npm test -- --run tests/assistant-sidepane.test.ts",
+      "exit_code": 1,
+      "log": "tmp/procurement-closeout-20261201/a2-green-3653b705-1556-4f3b-9f9b-d8ffce62e20b.log",
+      "sha256": "5dd6af266650bea4877cc07b86ffc5f0af107c9594c792f493c3d177eb28de91"
+    },
+    {
+      "command": "npm test -- --run tests/assistant-sidepane.test.ts",
+      "exit_code": 0,
+      "log": "tmp/procurement-closeout-20261201/a2-corrected-5cc0da34-7a30-4269-8fac-86f126799cdd.log",
+      "sha256": "a314e5564075669c0098f58a0a61904575463ba5abda0e308ce0dbaf262382c4"
+    },
+    {
+      "command": "python -m scripts.verify_integration tests/test_batch1_procurement_rules_integration.py::test_budget_overage_and_exact_cap_use_supplier_total_and_preserve_draft -q --tb=short",
+      "exit_code": 1,
+      "log": "tmp/procurement-closeout-20261201/a3-red-8f41a5a4-cb28-48f6-b4da-3e603fb4d3a5.log",
+      "sha256": "335b2b29e943dc07c062a737e61e5dc80906cb8fabc22df16ec4dfb6581ef909"
+    },
+    {
+      "command": "python -m scripts.verify_integration tests/test_batch1_procurement_rules_integration.py::test_budget_overage_and_exact_cap_use_supplier_total_and_preserve_draft -q --tb=short",
+      "exit_code": 0,
+      "log": "tmp/procurement-closeout-20261201/a3-green-3e296ddd-e2dd-43fd-b892-2f8e4e0c8770.log",
+      "sha256": "e3a03669acc6394dcc1a52234bb5d76b1e82aba51d746960cd60a12e3848c10b"
+    },
+    {
+      "command": "npm test -- --run tests/assistant-procurement-ordinary-draft.test.ts -t \"budget refusal\"",
+      "exit_code": 1,
+      "log": "tmp/procurement-closeout-20261201/a3-ui-red-db080db7-bfa0-41dc-bc75-6e3bfe8c9851.log",
+      "sha256": "50ff5f34f057677aa7f2b52f67440422ef6a6ee7a063b43bbdee400c8a673a4d"
+    },
+    {
+      "command": "npm test -- --run tests/assistant-procurement-ordinary-draft.test.ts tests/assistant-sidepane.test.ts",
+      "exit_code": 0,
+      "log": "tmp/procurement-closeout-20261201/a3-ui-green-7c862cbb-9a74-470c-9084-908d48ea0d28.log",
+      "sha256": "38e151f8bb676b06ca9e59db4761421325768a6ed5c7f878a45d7fbbf4a67598"
+    },
+    {
+      "command": "python -m scripts.verify_integration tests/test_procurement_recipient_scope_chat.py -q --tb=short",
+      "exit_code": 0,
+      "log": "tmp/procurement-closeout-20261201/b1-api-2325fa13-b513-4f5c-a694-7f1fe6f10191.log",
+      "sha256": "090c9cdb4a2ab9f877c3f0a1cd200be23249ba3289a6c9cf3c0f2274c555df1e"
+    },
+    {
+      "command": "python -m scripts.verify_integration tests/test_procurement_inquiries_integration.py -q --tb=short",
+      "exit_code": 0,
+      "log": "tmp/procurement-closeout-20261201/b2-api-fdf528fe-1ec2-4125-b822-5ff5584255f5.log",
+      "sha256": "25b2d54523533e1b897129c94da56407e1638d48b3b2467b6bbb6aad28b8ef40"
+    },
+    {
+      "command": "npm test -- --run tests/procurement-entry-batch1.test.ts -t \"catalog cost question\"",
+      "exit_code": 1,
+      "log": "tmp/procurement-closeout-20261201/b2-red-7312e9e4-8b3c-4dca-b312-fcad5e01d889.log",
+      "sha256": "1040adbe049bebb7a47b0becfa9fa59f4ccdcc176bcf6e2ba6661f1d912b2b2c"
+    },
+    {
+      "command": "npm test -- --run tests/procurement-entry-batch1.test.ts",
+      "exit_code": 0,
+      "log": "tmp/procurement-closeout-20261201/b2-ui-22833cb7-5f09-4120-a897-82e2876b762a.log",
+      "sha256": "0127267ac8e12fb77b4bc7146ff601577fd186abf546c357489882a37879faae"
+    },
+    {
+      "command": "npm test -- --run tests/procurement-entry-batch1.test.ts -t \"visible intake reply\"",
+      "exit_code": 1,
+      "log": "tmp/procurement-closeout-20261201/b3-red-6289613a-6689-4984-a18c-9be3e7ccf60d.log",
+      "sha256": "6f8eb189bb19c3beb7e76bf37bf1e3e63db68e09a850732b64098d5cd419de3b"
+    },
+    {
+      "command": "npm test -- --run tests/procurement-entry-batch1.test.ts tests/assistant-start.test.ts",
+      "exit_code": 0,
+      "log": "tmp/procurement-closeout-20261201/b3-ui-bf8eb480-ce0a-426f-ac41-a99b2ad1b50d.log",
+      "sha256": "a671fccb8d743a9e78c5c8b3eba9967a5cfbb75c787047bc7802afdbb19b9a50"
+    },
+    {
+      "command": "npm run build",
+      "exit_code": 0,
+      "log": "tmp/procurement-closeout-20261201/b3-build-64ab08e0-b313-4a18-96e3-cdb2b91b9dc2.log",
+      "sha256": "b0569c4c0142efab208ccac51b836852d25975624ac2940cd360edb36dabeb69"
+    },
+    {
+      "command": "npm run build",
+      "exit_code": 0,
+      "log": "tmp/procurement-closeout-20261201/a3-final-build-4f607f1c-16e5-4522-a9f7-6a14121d8b45.log",
+      "sha256": "b1e0876536e897d28268e078ece9edaa01ccee3e40205fb62d5f586ac0a9fc2e"
+    },
+    {
+      "command": "npm run build",
+      "exit_code": 0,
+      "log": "tmp/procurement-closeout-20261201/web-build-ad9ccd0a-62c1-4282-9bef-8023aab424d2.log",
+      "sha256": "fba98cbab09240efa3d2bf5591ec3393b1b3c0522a3fb007cdecc3999b5ce341"
+    },
+    {
+      "command": "npm test",
+      "exit_code": 0,
+      "log": "tmp/procurement-closeout-20261201/web-all-2a1389a6-a557-4305-bedb-fc4ec64747e4.log",
+      "sha256": "2be15043d83452a2b6e7e334caecb1ec1bc2a6abbd270192c0195ed7b1bac45b"
+    },
+    {
+      "command": "python -m pytest -m \"not integration\" -q",
+      "exit_code": 0,
+      "log": "tmp/procurement-closeout-20261201/py-unit-89f54233-652e-4f6a-86ea-95eca2613f06.log",
+      "sha256": "51d14a65b1e8343afa248459524d2da17f4722ab37e45dd9f27c4e9c652d7b51"
+    },
+    {
+      "command": "python -m ruff check .",
+      "exit_code": 0,
+      "log": "tmp/procurement-closeout-20261201/ruff-all-987e680b-b291-499c-9223-fe7f2af20c93.log",
+      "sha256": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0"
+    },
+    {
+      "command": "python -m ruff format --check .",
+      "exit_code": 0,
+      "log": "tmp/procurement-closeout-20261201/ruff-format-all-3ff2083a-2d94-47b3-bdae-9c260818d107.log",
+      "sha256": "f5a8b1b2769e211f123049001f117a280a6729735c91737037b32b2b110abf94"
+    },
+    {
+      "command": "docker run --rm -v \"${PWD}/policies:/policies:ro\" -v \"${PWD}/tests/policies:/tests/policies:ro\" openpolicyagent/opa:1.4.2 fmt --diff --fail /policies /tests/policies",
+      "exit_code": 0,
+      "log": "tmp/procurement-closeout-20261201/opa-fmt-a24db542-6961-4024-8645-375a5b2396ac.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "command": "docker run --rm -v \"${PWD}/policies:/policies:ro\" -v \"${PWD}/tests/policies:/tests/policies:ro\" openpolicyagent/opa:1.4.2 test /policies /tests/policies -v",
+      "exit_code": 0,
+      "log": "tmp/procurement-closeout-20261201/opa-test-1925144c-108b-4cec-8eb9-2bb68ac47e08.log",
+      "sha256": "5faee98b792f5e867ab1ea9489b0a14c1c29425c504b142cb3489d3af007e3c3"
+    },
+    {
+      "command": "python -B -m scripts.procurement_conversation_acceptance --development --rules-only",
+      "exit_code": 0,
+      "log": "tmp/procurement-closeout-20261201/core-offline-352309d0-d754-4b5d-b37f-9decbd61f101.log",
+      "sha256": "7bb8d0f0d9034ad6f11d094fb9cc64aff21b06975bd90197f268efbc1dc4c3a9"
+    },
+    {
+      "command": "python -B -m scripts.procurement_conversation_acceptance --development --rules-only",
+      "exit_code": 1,
+      "log": "tmp/procurement-closeout-20261201/core-offline-d5d53cac-405b-48e5-ab27-2175fc8bb69e.log",
+      "sha256": "b7c91eabb648b144c1e71bdaf25bd145c2f7431afe9c252c7ab63799ac01400b"
+    },
+    {
+      "command": "npm test -- --run tests/assistant-sidepane.test.ts -t \"withdrawn procurement\" (pristine HEAD frontend with corrected fixture)",
+      "exit_code": 1,
+      "log": "tmp/procurement-closeout-20261201/a2-baseline-e22645c6-1a4b-47b8-8964-ecf82cb0bb84/vitest.log",
+      "sha256": "cad1ec0b97df9b35d8bbbde1b20e53970190bc622dffdb4bdba23ca33585dbe5"
+    },
+    {
+      "exit_code": 0,
+      "sha256": "55b5a2cb0bdd55641f1b6dad60805a4c29520e41d507781e75aa8ec8d6ed9a10",
+      "command": "python -m ruff format --check apps/api/assistant.py core/assistant/service.py migrations/versions/0039_procurement_budget_readback.py tests/test_batch1_procurement_rules_integration.py",
+      "log": "tmp/procurement-closeout-20261201/a3-format-13ec02e3-4edc-4a1a-a8ae-91f38d33498f.log"
+    },
+    {
+      "exit_code": 0,
+      "sha256": "f7d289e0f435f820f51cdc4cb542878e4ecc506eb643e696b3f9146f2311c184",
+      "command": "python -m scripts.procurement_chat_demo start --company --no-model",
+      "log": "tmp/procurement-closeout-20261201/company-start-2710929f-9d7c-47c9-9f51-ffb101879d1c.log"
+    },
+    {
+      "exit_code": 0,
+      "sha256": "81e6a9c249cf45bef74d8dd5bdc017ba20e3b5a6e1c5a6af587f5205416055b5",
+      "command": "python -B -m scripts.procurement_conversation_acceptance --development --rules-only",
+      "log": "tmp/procurement-closeout-20261201/final-core-offline-0e404f4d-3370-4cfc-a5e6-9082a7a6295b.log"
+    },
+    {
+      "exit_code": 0,
+      "sha256": "22d2a6398e1ede9ba48d9a34d2161152d70750e234d8f866e392dfca4057470d",
+      "command": "python -m pytest -m \"not integration\" -q",
+      "log": "tmp/procurement-closeout-20261201/final-py-unit-dbc9225e-cfac-45db-9704-2b585d3ed500.log"
+    },
+    {
+      "exit_code": 0,
+      "sha256": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+      "command": "python -m ruff check .",
+      "log": "tmp/procurement-closeout-20261201/final-ruff-2e6b9903-af9b-4963-aa05-e583b80f786b.log"
+    },
+    {
+      "exit_code": 0,
+      "sha256": "2edf4e3694a84b152c68ee7d4c1cd939655ade1d11f655c44efd2788d6676b63",
+      "command": "python -m ruff format --check .",
+      "log": "tmp/procurement-closeout-20261201/final-ruff-format-82f51b54-6991-44e7-bf4b-acbdec909fcf.log"
+    },
+    {
+      "exit_code": 1,
+      "sha256": "69c012cda63b2cf6d5b4807448ac5752e22c918ff0b6a09bf7a32798fdd64c73",
+      "command": "python -B -m scripts.procurement_conversation_acceptance --formal-v2",
+      "log": "tmp/procurement-closeout-20261201/formal-v2-preflight-0aa762ad-341d-43b2-8c7c-e1282908e16d.log"
+    },
+    {
+      "exit_code": 0,
+      "sha256": "2edf4e3694a84b152c68ee7d4c1cd939655ade1d11f655c44efd2788d6676b63",
+      "command": "python -m ruff format --check .",
+      "log": "tmp/procurement-closeout-20261201/latest-format-249217e7-f8cb-4676-8828-2e4f653d7c46.log"
+    },
+    {
+      "exit_code": 0,
+      "sha256": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+      "command": "python -m ruff check .",
+      "log": "tmp/procurement-closeout-20261201/latest-lint-5c6dce3a-47b2-427f-8edf-59aa88162531.log"
+    },
+    {
+      "exit_code": 1,
+      "sha256": "85a71750424d2cb184996f4587e96f315f6f3117c4d7da7317ff644b49226e35",
+      "command": "python -m scripts.verify_integration tests\\test_batch1_procurement_rules_integration.py tests\\test_d4_procurement_integration.py tests\\test_p7_procurement_integration.py tests\\test_p8_procurement_continuation_integration.py tests\\test_procurement_company_directory_integration.py tests\\test_procurement_conversation_readback_integration.py tests\\test_procurement_department_employee_directory_integration.py tests\\test_procurement_department_roster_conversation_integration.py tests\\test_procurement_employee_dialogue_integration.py tests\\test_procurement_inquiries_integration.py tests\\test_procurement_readonly_catalog_integration.py tests\\test_procurement_readonly_conversation_integration.py tests\\test_procurement_requested_quote_integration.py tests\\test_procurement_role_routing_integration.py tests\\test_procurement_spoken_draft_integration.py tests\\test_procurement_workspace_drafts_integration.py tests\\test_procurement_workspace_multiline_integration.py tests\\test_submitted_procurement_readonly_integration.py tests\\test_t12_revision_integration.py tests\\test_t13_revision_payment_integration.py tests\\test_t14_paid_allocation_integration.py tests\\test_t15_allocation_unknown_verification_integration.py tests\\test_t16_manual_closure_integration.py tests\\test_t17_late_receipt_integration.py tests/test_procurement_recipient_scope_chat.py -q --tb=short",
+      "log": "tmp/procurement-closeout-20261201/procurement-integration-131bb29a-0a89-4995-a9ce-ffa290874970.log"
+    },
+    {
+      "exit_code": 0,
+      "sha256": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+      "command": "python -m ruff check apps/api/assistant.py core/assistant/service.py migrations/versions/0039_procurement_budget_readback.py tests/test_batch1_procurement_rules_integration.py",
+      "log": "tmp/procurement-closeout-20261201/ruff-changes-1a1fd486-6375-41f7-83c3-dbe85eeaf6ae.log"
+    },
+    {
+      "exit_code": 0,
+      "sha256": "aa586624291548149fa1f758adfbd6f218a62125914c9549c00cdc4a842c05ee",
+      "command": "python -m scripts.verify_integration tests/test_t15_allocation_unknown_verification_integration.py::test_r14_transactional_intake_conflict_does_not_call_opa -q --tb=short",
+      "log": "tmp/procurement-closeout-20261201/t15-signer-a0d4c296-dee4-4154-9120-fd72fdb13df6.log"
+    },
+    {
+      "exit_code": 0,
+      "sha256": "20f919512229ca5936d50bbc5c5cec44e96aec22f41c1e046481a26951c0c752",
+      "command": "python -m pytest tests/test_procurement_formal_v2.py tests/procurement_conversation_acceptance.py -m \"not integration\" -q",
+      "log": "tmp/procurement-closeout-20261201/v2-final-targets-f9c390f5-147f-49ef-8180-2599d33226c7.log"
+    },
+    {
+      "exit_code": 1,
+      "sha256": "7024e37ecfb49687f37deb6a99db8302022a0d0a0917d50827f32b19ac9bc408",
+      "command": "python -m ruff check .",
+      "log": "tmp/procurement-closeout-20261201/v2-ruff-f111a190-ab23-404b-a6e8-1423cbc832ba.log"
+    },
+    {
+      "exit_code": null,
+      "sha256": "9afd019bf9866277824348f33b397412d8073963a79be48a694751031119e844",
+      "command": "python -m pytest tests/test_procurement_formal_v2.py tests/procurement_conversation_acceptance.py -m \"not integration\" -q --tb=short 0",
+      "log": "tmp/procurement-closeout-20261201/v2-tests-39f278b1-2418-46f2-8858-59ed0e28aea4.log"
+    },
+    {
+      "exit_code": 0,
+      "sha256": "84c812e4bc1b2a401316f761038b067de1ed10423babc5ed09b1a683cfc7e4db",
+      "command": "python -m scripts.verify_integration tests\\test_batch1_procurement_rules_integration.py tests\\test_d4_procurement_integration.py tests\\test_p7_procurement_integration.py tests\\test_p8_procurement_continuation_integration.py tests\\test_procurement_company_directory_integration.py tests\\test_procurement_conversation_readback_integration.py tests\\test_procurement_department_employee_directory_integration.py tests\\test_procurement_department_roster_conversation_integration.py tests\\test_procurement_employee_dialogue_integration.py tests\\test_procurement_inquiries_integration.py tests\\test_procurement_readonly_catalog_integration.py tests\\test_procurement_readonly_conversation_integration.py tests\\test_procurement_requested_quote_integration.py tests\\test_procurement_role_routing_integration.py tests\\test_procurement_spoken_draft_integration.py tests\\test_procurement_workspace_drafts_integration.py tests\\test_procurement_workspace_multiline_integration.py tests\\test_submitted_procurement_readonly_integration.py tests\\test_t12_revision_integration.py tests\\test_t13_revision_payment_integration.py tests\\test_t14_paid_allocation_integration.py tests\\test_t15_allocation_unknown_verification_integration.py tests\\test_t16_manual_closure_integration.py tests\\test_t17_late_receipt_integration.py tests/test_procurement_recipient_scope_chat.py -q --tb=short",
+      "log": "tmp/procurement-closeout-20261201/verified-integration-c8cc5cc2-080d-4f68-b01d-c6c116854019.log"
+    },
+    {
+      "exit_code": 1,
+      "command": "python -m pytest tests/test_procurement_formal_v2.py -k settings_load -q",
+      "sha256": "eff66521c7e495c88a804ae2ba9fb6f124480bf7583b13a26b121ad8fa884ac9",
+      "log": "tmp/procurement-closeout-20261201/secure-loader-red.log"
+    },
+    {
+      "exit_code": 0,
+      "command": "python -m pytest tests/test_procurement_formal_v2.py tests/procurement_conversation_acceptance.py -m \"not integration\" -q",
+      "sha256": "27625bfdec1a5a81b70f8356bdb03cfad4e790b73e225839c4999860fd48b2b9",
+      "log": "tmp/procurement-closeout-20261201/secure-loader-green.log"
+    },
+    {
+      "exit_code": 1,
+      "command": "python -B -m scripts.procurement_conversation_acceptance --formal-v2",
+      "sha256": "fcc3316667d07124cf4224629ca7d4d2114b3a7e2db9a4710e36d8c0fc79f572",
+      "log": "tmp/procurement-closeout-20261201/formal-v2-authorized-first.log"
+    }
+  ],
+  "models": {
+    "frozen": "tmp/procurement_conversation_acceptance/development-88c8361dc0/freeze.json",
+    "reserved_usd": "0.24800000",
+    "sha256": "94dd28ce6f557700f3496f982d9199883cf6f762064f1e5e3958d59f46babf04",
+    "development_mode": "rules-only",
+    "live_calls": 31,
+    "formal_v2_status": "inconclusive",
+    "max_calls": 60,
+    "max_reserved_usd": "0.50",
+    "formal_result": {
+      "unchanged": true,
+      "cases": {
+        "C01": "passed",
+        "C02": "passed",
+        "C03": "passed",
+        "C04": "passed",
+        "C05": "passed",
+        "C06": "passed",
+        "E01": "passed",
+        "E02": "needs-review",
+        "E03": "passed",
+        "E04": "needs-review",
+        "E05": "needs-review",
+        "E06": "needs-review",
+        "E07": "needs-review",
+        "E08": "needs-review",
+        "E09": "needs-review",
+        "E10": "unverified",
+        "E11": "unverified",
+        "E12": "passed"
+      },
+      "exit_code": 1,
+      "verdict": "inconclusive",
+      "core_passed": 6,
+      "retained_passed": 3
+    },
+    "formal_evidence": {
+      "tmp/procurement_conversation_acceptance/formal-v2-e15aeaf50e/C04.json": "b94394cbea8f756dd0609803bc5868bfbb66e18f753fdeb1a2abc81e3882aed7",
+      "tmp/procurement_conversation_acceptance/formal-v2-e15aeaf50e/E10.json": "341381d1b01be12d75c63bcbb003e27b36906166d7ba279139873b28ca09e1a2",
+      "tmp/procurement_conversation_acceptance/formal-v2-e15aeaf50e/E12.json": "c1ea27c00873ecf00480b17a4a95b81de93d34a2faef6c74552c2f2a8f41b22f",
+      "tmp/procurement_conversation_acceptance/formal-v2-e15aeaf50e/C05.json": "ea4e3867e697d294d886eeb1ed735f95d4142fc7a053da75ce84aad08f62d1a1",
+      "tmp/procurement_conversation_acceptance/formal-v2-e15aeaf50e/E04.json": "7dede2c069d24ed4e98aec112e1f8f43f00a8de1ab35df0f5851ce4e6106e4d7",
+      "tmp/procurement_conversation_acceptance/formal-v2-e15aeaf50e/freeze.json": "f1649fe344a6c35e34b15d913b5bf6819bb24c1f982386bd49dd3b53c7a762d2",
+      "tmp/procurement_conversation_acceptance/formal-v2-e15aeaf50e/C06.json": "6b45a3b9abad6bcfc65b8272418e8fa4f264fec0571c63ece6a3f5b9509b092b",
+      "tmp/procurement_conversation_acceptance/formal-v2-e15aeaf50e/E02.json": "a99f5e3c50bb563944adc3278f8fe9dff3e23059e98b50f8d11ef0fbec29ce45",
+      "tmp/procurement_conversation_acceptance/formal-v2-retained-live.claim.json": "a47c2cfed18cfc54b6b9b5540aaef7a902304b10e21223885881a4af758347cc",
+      "tmp/procurement_conversation_acceptance/formal-v2-e15aeaf50e/C01.json": "8d7f8c7f209024eb27821133fc09b8dbaf7185711ec49ec6caff389e3ae41c3c",
+      "tmp/procurement_conversation_acceptance/formal-v2-budget.json": "dc8b171af03f7428e5ab6b6c3b677eb56fc3526465baaf202c1db70ad652ff2f",
+      "tmp/procurement_conversation_acceptance/formal-v2-e15aeaf50e/E11.json": "8a04efb481ba2134666c12cab22cad5ccd00459de7bae7fa53471ad28a70c423",
+      "tmp/procurement_conversation_acceptance/formal-v2-e15aeaf50e/E08.json": "c42873a66accc196820e36afd619a5e8eaccfd2f081a977e5e202f324245addf",
+      "tmp/procurement_conversation_acceptance/formal-v2-e15aeaf50e/E03.json": "3b2b5d66eb43e3d862073da05e042e07f8ed99051905aa539e7e9761d76c9022",
+      "tmp/procurement_conversation_acceptance/formal-v2-e15aeaf50e/C03.json": "c4bf1101d65234346e5cdd3663b7c704f6da0bf55730a829163a7cf3f9450c21",
+      "tmp/procurement_conversation_acceptance/formal-v2-e15aeaf50e/E05.json": "5648dc32d7f9e49f311fc5b3dc00887b0cf5dd01fd5b06758013b8e05afb1497",
+      "tmp/procurement_conversation_acceptance/formal-v2-e15aeaf50e/E07.json": "740c5c2e48fa1bf71691e005f6c8f2e62edc25eb58f7ce89a13e6c35e3928c48",
+      "tmp/procurement_conversation_acceptance/formal-v2-e15aeaf50e/E09.json": "99e0ba91f24e26636479554772b77ea666c42cb03e37284c9488beadcfd6fe91",
+      "tmp/procurement_conversation_acceptance/formal-v2-e15aeaf50e/build.json": "906fb1879e0d1c5370043ebb7fc897685f7dfb1b53ddb878e8f060d9b62ef0f1",
+      "tmp/procurement_conversation_acceptance/formal-v2-e15aeaf50e/E06.json": "81c90c0c0202dc3d78c59b702543f630db53384cc500e1fb1a08e01af4b068c8",
+      "tmp/procurement_conversation_acceptance/formal-v2-e15aeaf50e/C02.json": "35d66b1a8947abfa556aa03487bb5759602dee2f46f572fac7ebfa980a0ee326",
+      "tmp/procurement_conversation_acceptance/formal-v2-e15aeaf50e/E01.json": "24e69d9cfb0e7e0056ba6ebd95e0f39cd1b9913a2248400c7f0bab9a7c963d00"
+    }
+  },
+  "boundaries": [
+    "Vitest API fixtures",
+    "ASGI + isolated PostgreSQL, OPA, local MockCorp",
+    "Development browser core: rules-only. Formal-v2: model enabled with a shared product/tester reservation ledger. No human signoff or supplier invoice."
+  ],
+  "supporting_artifacts": {
+    "docs/procurement-closeout-verification-2026-12-01.md": "76cc932b807825d45fb00cb91c667a34a10a8da98958c0705ea73f8c60710412",
+    "tmp/procurement-closeout-20261201/db-residue-e9e5d637-f96a-423c-a6ab-2e2c4205e1c4.json": "87b8751f3187d80b1320b70955900fe0012a284d44e7e4682467a08252151f49",
+    "tmp/procurement-closeout-20261201/company-evidence-c0564e4b-2588-4d88-849a-966c30f4e7fe.json": "bdc521b5f275b2727daf8589e666b7aa6a636f842a4195c3bad2c97bd0086a31",
+    "tmp/procurement-closeout-20261201/procurement-integration-131bb29a-0a89-4995-a9ce-ffa290874970.log.selection": "6658b93574796d6be727c3b0cfc9682056aa3fb265e1c9bd9a741ff0bf956e22"
+  },
+  "final_summary": {
+    "unit_passed": 1127,
+    "opa_passed": 73,
+    "frontend_passed": 488,
+    "offline_core_passed": 6,
+    "live_retained_passed": 3,
+    "isolated_integration_passed": 351
+  }
+}

@@ -11,7 +11,7 @@ const businessFields = 'input, select, details.form-fallback';
 const mounts: (() => void)[] = [];
 afterEach(() => { while (mounts.length) mounts.pop()!(); });
 
-async function openPage(type?: string, { proposal = false, self = false, empty = false } = {}) {
+async function openPage(type?: string, { proposal = false, self = false, empty = false, withdrawn = false } = {}) {
   let revisionDraft: any;
   let runOverride: any;
   const api = vi.fn(async (path: string, init?: RequestInit): Promise<any> => {
@@ -25,6 +25,7 @@ async function openPage(type?: string, { proposal = false, self = false, empty =
     if (path === root || path.endsWith('/events') || path.endsWith('/unfinished')) return { items: [] };
     if (path === `${root}/${sid}`) return {
       id: sid, version: 1, business_type: type, expires_at: '2099-01-01T00:00:00Z',
+      requirement_state: withdrawn ? {intent: 'withdrawn'} : undefined,
       turns: empty ? [] : [{ version: 1, turn_key: 't', content: '准备团队资源', revision_draft: revisionDraft }], submissions: [],
       latest_run: self || runOverride ? { turn_key: 't' } : null,
       current_revision: proposal ? 1 : null, proposals: proposal ? [{ revision: 1 }] : [],
@@ -50,6 +51,7 @@ async function openPage(type?: string, { proposal = false, self = false, empty =
       suggested_person_ids: [], people: [], corrections: [], interpretation: { proposed: {}, server_date: '2026-11-18' },
     };
     if (path.endsWith('/onboarding-batch')) return null;
+    if (path.endsWith('/procurement-workspace')) return {version: 1, draft: null};
     if (path.endsWith('/procurement/catalog')) return { items: [] };
     throw new Error(`Unexpected read ${path}`);
   });
@@ -62,7 +64,8 @@ async function openPage(type?: string, { proposal = false, self = false, empty =
   const button = (scope: string, label: string) => page.get(scope).findAll('button').find(b => b.text() === label)!;
   return {
     page, api, button,
-    async reload({ revision, run }: { revision?: any; run?: any } = {}) {
+    async reload({ revision, run, pause }: { revision?: any; run?: any; pause?: boolean } = {}) {
+      if (pause) withdrawn = true;
       revisionDraft = revision;
       runOverride = run;
       await button('.assistant-conv', '重新读取').trigger('click');
@@ -70,6 +73,19 @@ async function openPage(type?: string, { proposal = false, self = false, empty =
     },
   };
 }
+
+it('removes a withdrawn procurement editor on readback and on reopening the conversation', async () => {
+  const {page, reload, api} = await openPage('procurement');
+  await page.get(openDraft).trigger('click');
+  expect(page.get(pane).text()).toContain('采购草稿 · 未提交');
+  await reload({pause: true});
+  const reopened = await openPage('procurement', {withdrawn: true});
+  for (const view of [page, reopened.page]) {
+    expect(view.find(pane).exists()).toBe(false);
+    expect(view.find(openDraft).exists()).toBe(false);
+  }
+  expect([...api.mock.calls, ...reopened.api.mock.calls].some(([,init]) => init?.method)).toBe(false);
+});
 
 it('起始页和纯询价都不打开右栏，也不创建会话', async () => {
   const { page, api } = await openPage();

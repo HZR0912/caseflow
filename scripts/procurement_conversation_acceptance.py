@@ -12,10 +12,20 @@ from pathlib import Path
 from uuid import uuid4
 
 if __package__:
-    from scripts.procurement_conversation_acceptance_evidence import EVIDENCE, validate
+    from scripts.procurement_conversation_acceptance_evidence import (
+        EVIDENCE,
+        inquiry_answer,
+        read_only_turn,
+        validate,
+    )
     from scripts.procurement_conversation_acceptance_tester import dynamic_case
 else:
-    from procurement_conversation_acceptance_evidence import EVIDENCE, validate
+    from procurement_conversation_acceptance_evidence import (
+        EVIDENCE,
+        inquiry_answer,
+        read_only_turn,
+        validate,
+    )
     from procurement_conversation_acceptance_tester import dynamic_case
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,14 +66,26 @@ PRIVATE = AREA / "private-cases.json"
 CORE = AREA / "core-cases.json"
 CORE_IDS = [f"C{n:02}" for n in range(1, 7)]
 RETAINED_IDS = [f"D{n:02}" for n in range(1, 13)]
+V2_IDS = [f"E{n:02}" for n in range(1, 13)]
+V3_IDS = [f"F{n:02}" for n in range(1, 13)]
+BUDGETED_TIERS = frozenset({"formal-v2", "formal-v3", "formal-v4", "formal-v5"})
+V4_IDS = [f"G{n:02}" for n in range(1, 13)]
+V5_IDS = [f"H{n:02}" for n in range(1, 13)]
+FORMAL_IDS = {
+    "formal": RETAINED_IDS,
+    "formal-v2": V2_IDS,
+    "formal-v3": V3_IDS,
+    "formal-v4": V4_IDS,
+    "formal-v5": V5_IDS,
+}
 SEALED_FIXED_SHA256 = "f0eef79052c96058f64c3ab72e52190bace474abbc2793f89900210412e09b44"
 
 
 def planned_ids(tier, mode, selected):
-    if tier == "formal":
+    if tier in FORMAL_IDS:
         if mode != "model-enabled" or selected:
             raise ValueError("formal-requires-full-live-suite")
-        return CORE_IDS + RETAINED_IDS
+        return CORE_IDS + FORMAL_IDS[tier]
     ids = CORE_IDS if tier == "development" else ["C01", "C06"]
     if tier == "development" and mode == "model-enabled":
         ids = ["D00", *ids]
@@ -73,6 +95,13 @@ def planned_ids(tier, mode, selected):
 
 
 def suite_paths(tier):
+    if tier in BUDGETED_TIERS:
+        version = tier.split("-")[1]
+        return {
+            "core": CORE,
+            f"retained_{version}": ROOT
+            / f"tests/fixtures/procurement_conversation_formal_{version}.json",
+        }
     return {"core": CORE, "sealed_fixed": PRIVATE} if tier == "formal" else {"core": CORE}
 
 
@@ -121,6 +150,13 @@ def load_suite(paths: Mapping[str, Path], frozen=None, *, sealed_sha256=SEALED_F
                 [(c["id"], c["actor"], c["flow"], c["expect"]) for c in retained]
             )
             batch = retained
+        elif (
+            name.startswith("retained_") and name.replace("retained_", "formal-") in BUDGETED_TIERS
+        ):
+            if [c.get("id") for c in batch] != FORMAL_IDS[
+                name.replace("retained_", "formal-")
+            ] or not all(valid_retained_case(c) for c in batch):
+                raise ValueError(f"{name}-suite-case-schema")
         elif [case.get("id") for case in batch] != CORE_IDS:
             raise ValueError(f"{name}-suite-case-ids")
         cases.update((case["id"], case) for case in batch)
@@ -151,6 +187,33 @@ def valid_retained_case(case):
         and isinstance(expect[3], str)
         and bool(expect[3])
     )
+
+
+def formal_v2_provider():
+    from apps.api.settings import Settings
+
+    try:
+        selected = [
+            p
+            for p in Settings(_env_file=ROOT / ".env").planning_providers
+            if p.model == "gpt-6.2-sol"
+            and p.base_url.startswith("https://")
+            and p.api_key.get_secret_value()
+        ]
+    except Exception:
+        raise SystemExit("invalid PLANNING_PROVIDERS configuration") from None
+    if len(selected) != 1:
+        raise SystemExit("configure one eligible PLANNING_PROVIDERS entry")
+    return selected[0]
+
+
+def formal_artifact_paths(tier, *, area=None):
+    area = AREA if area is None else area
+    if tier == "formal":
+        return area / "formal-retained-live.claim.json", None
+    if tier in BUDGETED_TIERS:
+        return area / f"{tier}-retained-live.claim.json", area / f"{tier}-budget.json"
+    raise ValueError("not-a-formal-tier")
 
 
 def claim_formal(path, manifest_hash, suite_hashes):
@@ -224,18 +287,23 @@ def failure_category(report):
     if (
         failure == "read-only-price-not-visible"
         and report["flow"] == "dynamic-inquiry"
-        and all(turn["ok"] is True and observed_turn(turn) for turn in turns)
-        and any(
-            call["method"] == "POST"
-            and call["path"] == "/v1/assistant/inquiries"
-            and 200 <= call["status"] < 300
-            and (call["result"] or {}).get("status") == "found"
-            for turn in turns
-            if turn["op"] == "send"
-            for call in turn["network"]
-        )
+        and all(turn["ok"] is True and read_only_turn(turn) for turn in turns)
     ):
-        return "soft-failure"
+        final_send = next((turn for turn in reversed(turns) if turn["op"] == "send"), None)
+        price = {"topic": "directory_price", "status": "found", "next_action": "none"}
+        if final_send:
+            calls = [
+                call
+                for call in final_send["network"]
+                if call["path"]
+                in {
+                    "/v1/assistant/procurement-intake",
+                    "/v1/assistant/inquiries",
+                    "/v1/assistant/routing",
+                }
+            ]
+            if calls and all(inquiry_answer(call) == price for call in calls):
+                return "soft-failure"
     return "needs-review"
 
 
@@ -262,11 +330,11 @@ def evidence_verdicts(output, case_ids, *, formal=False):
     return statuses
 
 
-def resolve_formal(statuses, *, unchanged, exit_code):
+def resolve_formal(statuses, *, unchanged, exit_code, retained_ids=RETAINED_IDS):
     core = sum(statuses.get(case_id) == "passed" for case_id in CORE_IDS)
-    retained = sum(statuses.get(case_id) == "passed" for case_id in RETAINED_IDS)
+    retained = sum(statuses.get(case_id) == "passed" for case_id in retained_ids)
     values = set(statuses.values())
-    if not unchanged or set(statuses) != set(CORE_IDS + RETAINED_IDS):
+    if not unchanged or set(statuses) != set(CORE_IDS + retained_ids):
         verdict = "inconclusive"
     elif "hard-failure" in values:
         verdict = "failed-hard"
@@ -313,6 +381,10 @@ def main():
     run.add_argument("--baseline", action="store_true")
     run.add_argument("--development", action="store_true")
     run.add_argument("--formal", action="store_true")
+    run.add_argument("--formal-v2", action="store_true")
+    run.add_argument("--formal-v3", action="store_true")
+    run.add_argument("--formal-v4", action="store_true")
+    run.add_argument("--formal-v5", action="store_true")
     parser.add_argument("--rules-only", action="store_true")
     parser.add_argument(
         "--case", action="append", choices=["D00", *(f"C{n:02}" for n in range(1, 7))]
@@ -320,17 +392,28 @@ def main():
     args = parser.parse_args()
     if args.case and not args.development:
         parser.error("Single-case reruns are for development only")
-    if args.formal and args.rules_only:
+    formal = args.formal or args.formal_v2 or args.formal_v3 or args.formal_v4 or args.formal_v5
+    if formal and args.rules_only:
         parser.error("Formal acceptance requires the independent live tester")
     env = operating_env()
     head = git(env, "rev-parse", "HEAD").strip()
     before = inputs(env)
-    mode = (
-        "model-enabled"
-        if (args.formal or args.development) and not args.rules_only
-        else "rules-only"
+    mode = "model-enabled" if (formal or args.development) and not args.rules_only else "rules-only"
+    tier = (
+        "formal-v5"
+        if args.formal_v5
+        else "formal-v4"
+        if args.formal_v4
+        else "formal-v3"
+        if args.formal_v3
+        else "formal-v2"
+        if args.formal_v2
+        else "formal"
+        if args.formal
+        else "development"
+        if args.development
+        else "baseline"
     )
-    tier = "formal" if args.formal else "development" if args.development else "baseline"
     paths = suite_paths(tier)
     try:
         ids = planned_ids(tier, mode, args.case or ())
@@ -369,8 +452,16 @@ def main():
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     manifest_hash = sha(manifest_path)
     # This working directory has no demo .env for Settings to load.
+    pythonpath = [str(ROOT)]
+    if sys.prefix == sys.base_prefix:
+        sp = ROOT / ".venv" / "Lib" / "site-packages"
+        for extra in (sp, sp / "win32", sp / "win32" / "lib", sp / "Pythonwin"):
+            if extra.is_dir():
+                pythonpath.append(str(extra))
+        if (sp / "pywin32_system32").is_dir():
+            env["PATH"] = str(sp / "pywin32_system32") + os.pathsep + env.get("PATH", "")
     env.update(
-        PYTHONPATH=str(ROOT),
+        PYTHONPATH=os.pathsep.join(pythonpath),
         PYTHONUTF8="1",
         PYTHONDONTWRITEBYTECODE="1",
         PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
@@ -407,8 +498,16 @@ def main():
     try:
         if not frozen():
             raise SystemExit("Source, suite or compiled UI drifted before launch; no suite run")
-        if args.formal:
-            claim_formal(AREA / "formal-retained-live.claim.json", manifest_hash, suite_hashes)
+        if formal:
+            claim, ledger = formal_artifact_paths(tier)
+            if ledger is not None:
+                formal_v2_provider()
+            claim_formal(claim, manifest_hash, suite_hashes)
+            if ledger is not None:
+                from scripts.procurement_formal_budget import journal
+
+                journal(ledger).update(claim=True)
+                env["CASEFLOW_FORMAL_BUDGET"] = str(ledger)
         result = subprocess.run(
             [
                 sys.executable,
@@ -431,18 +530,23 @@ def main():
         )
     finally:
         unchanged = frozen()
-        statuses = evidence_verdicts(output, ids, formal=args.formal)
+        statuses = evidence_verdicts(output, ids, formal=formal)
         summary = dict(
             unchanged=unchanged, cases=statuses, exit_code=result.returncode if result else None
         )
-        if args.formal:
+        if formal:
             summary.update(
-                resolve_formal(statuses, unchanged=unchanged, exit_code=summary["exit_code"])
+                resolve_formal(
+                    statuses,
+                    unchanged=unchanged,
+                    exit_code=summary["exit_code"],
+                    retained_ids=FORMAL_IDS[tier],
+                )
             )
         (output / "freeze.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     if not unchanged:
         raise SystemExit("Source, suite or compiled UI drifted; discard this run")
-    if args.formal:
+    if formal:
         print(
             f"Formal verdict: {summary['verdict']} "
             f"(core {summary['core_passed']}/6, retained {summary['retained_passed']}/12)"

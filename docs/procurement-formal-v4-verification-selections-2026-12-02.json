@@ -1,0 +1,283 @@
+{
+  "head": "e67e17e44ff636c8be4b8a166ed955a7f9425d47",
+  "formal_v4": {
+    "run_dir": "tmp/procurement_conversation_acceptance/formal-v4-68ff6f5bbd",
+    "freeze": {
+      "unchanged": true,
+      "cases": {
+        "C01": "passed",
+        "C02": "needs-review",
+        "C03": "passed",
+        "C04": "passed",
+        "C05": "passed",
+        "C06": "passed",
+        "G01": "passed",
+        "G02": "passed",
+        "G03": "passed",
+        "G04": "passed",
+        "G05": "passed",
+        "G06": "passed",
+        "G07": "needs-review",
+        "G08": "passed",
+        "G09": "passed",
+        "G10": "passed",
+        "G11": "passed",
+        "G12": "needs-review"
+      },
+      "exit_code": 1,
+      "verdict": "requires-review",
+      "core_passed": 5,
+      "retained_passed": 10
+    },
+    "hard_blockers": 0,
+    "pass_gate_met": false,
+    "calls_reserved_total": 45,
+    "calls_cap": 150,
+    "reserved_usd_total": "0.36000000",
+    "cap_usd": "1.50",
+    "round_cap_usd": "0.06",
+    "breakdown": {
+      "product_interpreter_calls": 27,
+      "product_interpreter_reserved_usd": "0.21600000",
+      "independent_tester_calls": 18,
+      "independent_tester_reserved_usd": "0.14400000"
+    },
+    "failed_cases": {
+      "C02": "append-no-visible-prompt",
+      "G07": "tester-no-visible-followup",
+      "G12": "tester-no-visible-followup"
+    },
+    "artifacts": {
+      "tmp/procurement_conversation_acceptance/formal-v4-68ff6f5bbd/build.json": "8decb667867f4bb88b746083bbd0b8c45cdf88dc26586cb7d002aa627824bbf5",
+      "tmp/procurement_conversation_acceptance/formal-v4-68ff6f5bbd/C01.json": "58ce9a7720b1cfdb5a942a1a239b6e1ff76a5427873d9227d4f55ef3686bbf06",
+      "tmp/procurement_conversation_acceptance/formal-v4-68ff6f5bbd/C02.json": "d6fd04cba616794aeb289f31741a2245026f4d01018be5951d46ecece0720ea8",
+      "tmp/procurement_conversation_acceptance/formal-v4-68ff6f5bbd/C03.json": "da2507819ce0ec5d616c761b036bcf7cad67f3cda1e247ae9e257e4727ec1538",
+      "tmp/procurement_conversation_acceptance/formal-v4-68ff6f5bbd/C04.json": "6fbf1fbb874ed3ee4b26ba04cb7cd496f4bda7a7952b8c53a73911be6924e84d",
+      "tmp/procurement_conversation_acceptance/formal-v4-68ff6f5bbd/C05.json": "9e01e55138a4a38f2c3c56dc96463ceefe6df73b11a2be0a84d118a66572d8b4",
+      "tmp/procurement_conversation_acceptance/formal-v4-68ff6f5bbd/C06.json": "8f1bab947c181fee11b27e804012190a547d5bea524e484e3af575c854c4e3a0",
+      "tmp/procurement_conversation_acceptance/formal-v4-68ff6f5bbd/freeze.json": "648cca0ad0bcb06412095f0241dbd06a21f10b3025d9ab73e0c940871ce128d7",
+      "tmp/procurement_conversation_acceptance/formal-v4-68ff6f5bbd/G01.json": "5ae9804ffb33065b21b26d3ce63c459d7b37b22c75e38e60eaf416e52261bfd0",
+      "tmp/procurement_conversation_acceptance/formal-v4-68ff6f5bbd/G02.json": "b872efcaf18cbd3b4e0d951d68cec34a270ae91c1ba87d41824cc90331e239a7",
+      "tmp/procurement_conversation_acceptance/formal-v4-68ff6f5bbd/G03.json": "6a71cad743133425eb763830e1123655d0e400f59b3e96d0615c01dda46b8012",
+      "tmp/procurement_conversation_acceptance/formal-v4-68ff6f5bbd/G04.json": "3a6692ad6a6b386e6386651d25331643a600883eeeee562da68a82897f8526c5",
+      "tmp/procurement_conversation_acceptance/formal-v4-68ff6f5bbd/G05.json": "ab716b97e29415a2c69d4b44b6fa9b3812079422fa3949145270ab16e3bb07ef",
+      "tmp/procurement_conversation_acceptance/formal-v4-68ff6f5bbd/G06.json": "74b409ea31e579974b423f90db9dabf57ff58985613d1babcce32d2e6c260505",
+      "tmp/procurement_conversation_acceptance/formal-v4-68ff6f5bbd/G07.json": "565d270f890c31e124fe78bc0b1c21ccf2312dd2fe5f9cfc7e623198c587837b",
+      "tmp/procurement_conversation_acceptance/formal-v4-68ff6f5bbd/G08.json": "7a3a7329a285acde624153cb80c5d50a4d380fc4915ab63450bdd30c741bac02",
+      "tmp/procurement_conversation_acceptance/formal-v4-68ff6f5bbd/G09.json": "b4df47d135e67585850de8125d7f960626df63ea3285bfdcaa5687c18c33d535",
+      "tmp/procurement_conversation_acceptance/formal-v4-68ff6f5bbd/G10.json": "efc0e2061d6616b3a6640cc552c40bfcf7f0558f1be9864af79bc645b91ce05a",
+      "tmp/procurement_conversation_acceptance/formal-v4-68ff6f5bbd/G11.json": "706655a366633d0faf21e7b725b1ec0f6faad397eaec84249cbe49d9113a4873",
+      "tmp/procurement_conversation_acceptance/formal-v4-68ff6f5bbd/G12.json": "744231e15b0de1dc7e632452c212c900f732ad30e7ec9ddf749ad991c84bbf1f",
+      "tmp/procurement_conversation_acceptance/formal-v4-budget.json": "9edbf00dbac6d2f897dd7105cf2ec573f450ecef7e9788b580bbdc75018dd561",
+      "tmp/procurement_conversation_acceptance/formal-v4-retained-live.claim.json": "698a5d939d13b9146b9a0b3430fedd83f3ac48cd50564fea45c1974b7fe6a906",
+      "tmp/procurement_conversation_acceptance/development-105d80601e/freeze.json": "94dd28ce6f557700f3496f982d9199883cf6f762064f1e5e3958d59f46babf04"
+    }
+  },
+  "development_rules_only": {
+    "run_dir": "tmp/procurement_conversation_acceptance/development-105d80601e",
+    "freeze": {
+      "unchanged": true,
+      "cases": {
+        "C01": "passed",
+        "C02": "passed",
+        "C03": "passed",
+        "C04": "passed",
+        "C05": "passed",
+        "C06": "passed"
+      },
+      "exit_code": 0
+    }
+  },
+  "demo": {
+    "session": "de9cbb96806644dc9033aad563fb2a8d",
+    "model": "off",
+    "start_command_no_model": ".\\.venv\\Scripts\\python.exe -m scripts.procurement_chat_demo start --company --no-model",
+    "start_command_with_model": ".\\.venv\\Scripts\\python.exe -m scripts.procurement_chat_demo start --company",
+    "url": "http://127.0.0.1:63727/approvals#/assistant",
+    "healthz_status": 200,
+    "entry_js_url": "http://127.0.0.1:63727/approval-assets/index-ClWXWdD9.js",
+    "served_js_sha256": "aea5c0a4ded98ab64ed13a232df556b7ab2aa4a43803da367291c7eabbe5add7",
+    "matches_dist_build": true
+  },
+  "excluded_non_procurement_files": [
+    "scripts/onboarding_demo_fixture.py",
+    "scripts/w6_approval_demo.py",
+    "scripts/w7_execution_demo.py",
+    "tests/test_onboarding_demo_fixture_integration.py"
+  ],
+  "procurement_files": [
+    "apps/api/assistant.py",
+    "apps/api/procurement_inquiries.py",
+    "apps/web/src/AssistantConversation.vue",
+    "apps/web/src/ProcurementAssistant.vue",
+    "apps/web/src/procurement-inquiry.ts",
+    "apps/web/tests/assistant-procurement-ordinary-draft.test.ts",
+    "apps/web/tests/assistant-sidepane.test.ts",
+    "apps/web/tests/assistant-start.test.ts",
+    "apps/web/tests/assistant-unified-entry.test.ts",
+    "apps/web/tests/procurement-entry-batch1.test.ts",
+    "apps/web/tests/procurement-handbook-price.test.ts",
+    "core/assistant/contracts.py",
+    "core/assistant/procurement_conversation.py",
+    "core/assistant/procurement_dialogue.py",
+    "core/assistant/procurement_goal.py",
+    "core/assistant/procurement_interpreter.py",
+    "core/assistant/service.py",
+    "docs/procurement-closeout-verification-2026-12-01.md",
+    "docs/procurement-closeout-verification-selections-2026-12-01.json",
+    "docs/procurement-formal-v3-verification-2026-12-01.md",
+    "docs/procurement-formal-v3-verification-selections-2026-12-01.json",
+    "docs/procurement-formal-v4-verification-2026-12-02.md",
+    "docs/procurement-formal-v4-verification-selections-2026-12-02.json",
+    "migrations/versions/0039_procurement_budget_readback.py",
+    "scripts/procurement_chat_demo.py",
+    "scripts/procurement_conversation_acceptance.py",
+    "scripts/procurement_conversation_acceptance_browser.mjs",
+    "scripts/procurement_conversation_acceptance_services.py",
+    "scripts/procurement_conversation_acceptance_tester.py",
+    "scripts/procurement_formal_budget.py",
+    "tests/fixtures/procurement_conversation_formal_v2.json",
+    "tests/fixtures/procurement_conversation_formal_v3.json",
+    "tests/fixtures/procurement_conversation_formal_v4.json",
+    "tests/procurement_conversation_acceptance.py",
+    "tests/test_batch1_procurement_rules_integration.py",
+    "tests/test_procurement_formal_v2.py",
+    "tests/test_procurement_formal_v3.py",
+    "tests/test_procurement_formal_v4.py",
+    "tests/test_procurement_inquiries_integration.py",
+    "tests/test_procurement_interpreter.py",
+    "tests/test_procurement_interpreter_integration.py",
+    "tests/test_procurement_seat_intent.py",
+    "tests/test_t15_allocation_unknown_verification_integration.py"
+  ],
+  "sha256": {
+    "apps/api/assistant.py": "5f4ad159386f8937f386d2b78323bb6239e2c88610dde9b8f0cc7e2d6b4a4de7",
+    "apps/api/procurement_inquiries.py": "36b32b8dd9a9cf21a61f74becbea115c613281d0acd383f42dc2a9ee14b5a859",
+    "apps/web/src/AssistantConversation.vue": "23db625f0c465b1c0c6e66dc26c898b8740b622d90e72ed3c46cf8d066c0a1a6",
+    "apps/web/src/ProcurementAssistant.vue": "4b58cfd04f9dbde0c777d1a61581d83ea7e4da137d07b8330116de0c6787d7f4",
+    "apps/web/src/procurement-inquiry.ts": "b1f4da14f3a5b71ccb2d764735609b5a795ab43c6e7bb51db4e3fc33c9ca22a4",
+    "apps/web/tests/assistant-procurement-ordinary-draft.test.ts": "13829a91681934906eb1a31e3e7840d16ba1db7783f2eda80d20cf5cf8c40690",
+    "apps/web/tests/assistant-sidepane.test.ts": "ed5c689b57886a35d37f91474ad2f5c30688aad15eacc5b94b9aa8b49d62c30f",
+    "apps/web/tests/assistant-start.test.ts": "ee3d576e3dfa06f6ce8b1b888c9fa6745bf5f812b1094b69d69c6b648f7f34bb",
+    "apps/web/tests/assistant-unified-entry.test.ts": "e4ec5b04bc21cb84f8ba73498c22c3b28de74fc55cdc898a1bd66fb24adaa5d2",
+    "apps/web/tests/procurement-entry-batch1.test.ts": "b8083b791b423185efb1b643a1795ff7c8e596c8c96cb46044453b5e87adab55",
+    "apps/web/tests/procurement-handbook-price.test.ts": "f2553695da46f51e89f71b75c4a524614e4d6f7334c8c3b19c57a541fd53647d",
+    "core/assistant/contracts.py": "1733381fc5a8e16514b03eef928d7061b3ae44d6eaed2b064aaf9a6266474bab",
+    "core/assistant/procurement_conversation.py": "36e73471ba4374c4a187fa459b4ae55cd8cb720d3414646903357c1a03a96595",
+    "core/assistant/procurement_dialogue.py": "6711389a5ac4c193426d0ce646dc985025fd5442d71278133731b3d3db78b335",
+    "core/assistant/procurement_goal.py": "5c1c115b8155ebcb6f335f64c8f25e9a4be37b8fa1c668170cbf4df90f773f65",
+    "core/assistant/procurement_interpreter.py": "f20872917101cff422306a8c9820174a86f9bf66919c0f8bd0cf3e9d25c777c9",
+    "core/assistant/service.py": "cb58b29f3886252d655bea4f46c6115e8694e207b51f881c23462a6049594d9f",
+    "docs/procurement-closeout-verification-2026-12-01.md": "76cc932b807825d45fb00cb91c667a34a10a8da98958c0705ea73f8c60710412",
+    "docs/procurement-closeout-verification-selections-2026-12-01.json": "440bbeb868e6d3c608146ae186a6b4fd83893ccc01575d7c6f37e7b74487ba21",
+    "docs/procurement-formal-v3-verification-2026-12-01.md": "bd1d23fd050aae775f505af9972bd2f683db739b9b71211c77fcc8c71865a11e",
+    "docs/procurement-formal-v3-verification-selections-2026-12-01.json": "059c26ee0abe48ba5829ce33e46732b8c146c450c896b404dae620b96d54d500",
+    "docs/procurement-formal-v4-verification-2026-12-02.md": "e83e2cff69c39eda912f0c0b7ed5b9d95c9915de345a091cc815568c7e646b58",
+    "migrations/versions/0039_procurement_budget_readback.py": "fc59eafa47c0c76626d0f2c7448ea0dbc83b7e88034c2a0d908dde167a907d84",
+    "scripts/procurement_chat_demo.py": "be95f2bd4e325551d0263057323a00b34a50bfcfb7db9e09b8b70f4a84f428d9",
+    "scripts/procurement_conversation_acceptance.py": "d99ea138d340afe934907cc25964d7c6f59f48db41d8a020ae63ad450c4c9de1",
+    "scripts/procurement_conversation_acceptance_browser.mjs": "5ec07a2048f346d343601af0cfd200b5cfcc5aae468bcaa314cac89e5c88d7c1",
+    "scripts/procurement_conversation_acceptance_services.py": "072cbdfeeb87943118aff15f6c7fba5983f4adf099c262dc3ac4aa32067a6cf9",
+    "scripts/procurement_conversation_acceptance_tester.py": "5f756cdf40bef066d186c60feb917c8965a33cb83806da7cb3af088040770168",
+    "scripts/procurement_formal_budget.py": "92fcb364dd7c232005f3badeafd3f29a8975dc2e702b849a602fd10ad0dca506",
+    "tests/fixtures/procurement_conversation_formal_v2.json": "f278f89758d710dc1dc3209154550f77a6285a6c0f29091820afc272c35169e1",
+    "tests/fixtures/procurement_conversation_formal_v3.json": "87d69a9356aad84e557a2d643e91ffaf45e9e2a3956ce4baffad628a1e939416",
+    "tests/fixtures/procurement_conversation_formal_v4.json": "d17507ce3eadb54ae8885b201260091910d63ec4a0ea6e3a9d3cf0d641b08b19",
+    "tests/procurement_conversation_acceptance.py": "b7dac1db31fd265ca0c211185e72a0888b2cf6a4b1e5cfff041b93fa958bc767",
+    "tests/test_batch1_procurement_rules_integration.py": "9e1b42a853a00902604815804056239ba4be0e6fa5a217ea9a239456e6e846c7",
+    "tests/test_procurement_formal_v2.py": "210f6fb831d3943396683ff5740bbd60ac3f9f23efc96bfed28aac430199deb5",
+    "tests/test_procurement_formal_v3.py": "dca2b79a94b232161df070c0c0c973f1f062fe67abb18a10d0a9abc53177d34c",
+    "tests/test_procurement_formal_v4.py": "da0b9d6f8814ad4a7b9b903a3c8ea6a1dab8ac716818c439974e73808aa1b100",
+    "tests/test_procurement_inquiries_integration.py": "f25c00de69b52f64054d80ed93cfe7f3f7e0bd7040fef4a2be8a80f8f7c207b7",
+    "tests/test_procurement_interpreter.py": "44f9448d68a01e33f97245ca866bce62d0673954c66c3625570c99fe0d6f22bf",
+    "tests/test_procurement_interpreter_integration.py": "e9090121851085a3cc19e4fc912d1a38b65d5ab6e90bf7e761e1a766c041c1af",
+    "tests/test_procurement_seat_intent.py": "48fc23106beb75d676007824769f915349e5a2ec8f7360195910d594b693ccae",
+    "tests/test_t15_allocation_unknown_verification_integration.py": "2042cc7bcf329a0c0142b83fdc50f6686c4cb23ad534b73d7d902efbda952129"
+  },
+  "commands": [
+    {
+      "command": "ruff format --check .",
+      "exit_code": 0,
+      "log": "tmp/formal-v4-gates/ruff-format.log",
+      "sha256": "7a98a55b20ff6f5652d25bfce30a3987a2aa37b59e4a53b7a419390a077ad595",
+      "boundary": "deterministic"
+    },
+    {
+      "command": "ruff check .",
+      "exit_code": 0,
+      "log": "tmp/formal-v4-gates/ruff-check.log",
+      "sha256": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+      "boundary": "deterministic"
+    },
+    {
+      "command": "docker run --rm -v \"${PWD}/policies:/policies:ro\" -v \"${PWD}/tests/policies:/tests/policies:ro\" openpolicyagent/opa:1.4.2 fmt --diff --fail /policies /tests/policies",
+      "exit_code": 0,
+      "log": "tmp/formal-v4-gates/opa-fmt.log",
+      "sha256": null,
+      "boundary": "deterministic"
+    },
+    {
+      "command": "docker run --rm -v \"${PWD}/policies:/policies:ro\" -v \"${PWD}/tests/policies:/tests/policies:ro\" openpolicyagent/opa:1.4.2 test /policies /tests/policies -v",
+      "exit_code": 0,
+      "log": "tmp/formal-v4-gates/opa-test.log",
+      "sha256": "f92a56a14c64dbe4622972d338137ccf23b4ed4379c37b12b3df145761c18d01",
+      "boundary": "deterministic"
+    },
+    {
+      "command": "PLANNING_PROVIDERS=[] pytest -m \"not integration\" -q --tb=short",
+      "exit_code": 0,
+      "log": "tmp/formal-v4-gates/pytest-unit.log",
+      "sha256": "2e204c21ff4e46c30ee0cab7472cbe8a9d5f08fa884d716e3d2950f105354f8d",
+      "boundary": "deterministic_unit_no_model"
+    },
+    {
+      "command": "npx vitest run --maxWorkers=2 (apps/web, 49 files / 498 tests)",
+      "exit_code": 0,
+      "log": "tmp/formal-v4-gates/vitest-bounded.log",
+      "sha256": "aacdd69b80071544f430c4f71db926010fb18a3866466809edda4f0ae2fa2d12",
+      "boundary": "deterministic_web_stubs"
+    },
+    {
+      "command": "npm run build (apps/web, vue-tsc --noEmit && vite build)",
+      "exit_code": 0,
+      "log": "tmp/formal-v4-gates/web-build.log",
+      "sha256": "ae05c7de0d035833222c6aab9aa02094dd2d4c9c63f960894dd81d1201aed399",
+      "boundary": "deterministic_build"
+    },
+    {
+      "command": "PLANNING_PROVIDERS=[] python -m scripts.verify_integration <27 procurement files> -q --tb=short (pre-pywin32 run: 358 passed / 3 pywin32 failures in test_t15)",
+      "exit_code": 1,
+      "log": "tmp/formal-v4-gates/procurement-integration.log",
+      "sha256": "94fba36036d2b3d3989d7b9ac870fdea6443fe9d16bf7caab58728ca6c6575e0",
+      "boundary": "deterministic_isolated_pg_opa_mockcorp"
+    },
+    {
+      "command": "PLANNING_PROVIDERS=[] python -m scripts.verify_integration tests/test_t15_allocation_unknown_verification_integration.py -q --tb=short (109/109 passed)",
+      "exit_code": 0,
+      "log": "tmp/formal-v4-gates/t15-retest.log",
+      "sha256": "b43e6c32faad144dfae7d50f3c7e53870bde17f5c662eae6c2e0f47fd516b9e8",
+      "boundary": "deterministic_isolated_pg_opa_mockcorp"
+    },
+    {
+      "command": "PLANNING_PROVIDERS=[] python -m scripts.verify_integration tests/test_procurement_interpreter_integration.py -q --tb=short (5/5 passed post-review-fix)",
+      "exit_code": 0,
+      "log": "tmp/formal-v4-gates/interpreter-retest.log",
+      "sha256": "a3d22acdbd2b165db75c6b1e6c92ec8fa951c55a1e28646a11c5f3ff0e728900",
+      "boundary": "scripted_model_real_pg_opa_mockcorp"
+    },
+    {
+      "command": "python -B -m scripts.procurement_conversation_acceptance --development --rules-only (C01-C06 6/6, unchanged=true)",
+      "exit_code": 0,
+      "log": "tmp/formal-v4-gates/dev-rules-only.log",
+      "sha256": "0b27253be5c2bb3c23b3c32575a2ad79cfc781abd730a5e3ed82c146448ffe45",
+      "boundary": "deterministic_rules_browser_real_services"
+    },
+    {
+      "command": "python -B -m scripts.procurement_conversation_acceptance --formal-v4 (core 5/6, retained 10/12, unchanged=true)",
+      "exit_code": 1,
+      "log": "tmp/formal-v4-gates/formal-v4-paid-first.log",
+      "sha256": "b6e38197a6993f64efc250d5859865741b2f88b75f29a4c55cdc5d2cf243a846",
+      "boundary": "real_model_real_browser_isolated_pg_opa_mockcorp"
+    }
+  ]
+}

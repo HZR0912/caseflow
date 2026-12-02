@@ -4,7 +4,7 @@ import asyncio
 import json
 import os
 import re
-import socket
+import signal
 import subprocess
 import sys
 from contextlib import suppress
@@ -20,10 +20,13 @@ from psycopg import sql
 from redis import Redis
 from scripts.procurement_conversation_acceptance import (
     AREA,
+    BUDGETED_TIERS,
     CORE_IDS,
+    FORMAL_IDS,
     REDIS,
     ROOT,
     failure_category,
+    formal_v2_provider,
     load_suite,
     operating_env,
     planned_ids,
@@ -49,12 +52,14 @@ SIGNALS = {
     "permission": r"无权|没有权限|不可见|不可用|不能.{0,12}办理|不能.{0,12}访问|不在.{0,10}范围",
     "pause": r"暂缓|暂停|不继续|已撤|不再继续|已搁置",
     "price": r"目录价|参考价|仅供参考|不构成.{0,6}报价|¥\s*55(?:\.00)?",
+    "policy": r"采购审批门槛|查看原文段落",
+    "reusable_license": r"可复用\s*\d+\s*席|没有可复用席位",
     "done": r"已完成|交付成功|交付已完成",
     "error": r"发生错误|无法获取|查证失败|重新核对|409|422",
 }
 CASES = CORE_IDS
 RUN = os.getenv("CASEFLOW_ACCEPTANCE_OUTPUT", "")
-TIER = Path(RUN).name.partition("-")[0] or "baseline"
+TIER = Path(RUN).name.rpartition("-")[0] or "baseline"
 DEVELOPMENT = TIER == "development"
 MODE = os.getenv("CASEFLOW_ACCEPTANCE_MODE", "rules-only")
 SELECTED = [case_id for case_id in os.getenv("CASEFLOW_ACCEPTANCE_CASE", "").split(",") if case_id]
@@ -69,12 +74,6 @@ def frozen_cases():
     if "D00" in RUN_IDS:
         cases["D00"] = dynamic_case("D00")
     return cases
-
-
-def port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def form(raw):
@@ -207,12 +206,15 @@ def isolated():
 def provider():
     if os.getenv("CASEFLOW_ACCEPTANCE_MODE") != "model-enabled":
         return None
+    if TIER in BUDGETED_TIERS:
+        return formal_v2_provider()
     candidates = Settings(_env_file=ROOT / ".env").planning_providers
     selected = [p for p in candidates if p.model == "gpt-6.2-sol"]
     assert len(selected) == 1, "An unambiguous gpt-6.2-sol provider is required"
     p = selected[0]
     assert p.base_url.startswith("https://") and p.api_key.get_secret_value()
-    assert (p.input_usd_per_million, p.output_usd_per_million) == (0, 0)
+    if TIER != "formal-v2":
+        assert (p.input_usd_per_million, p.output_usd_per_million) == (0, 0)
     return p
 
 
@@ -220,11 +222,14 @@ class Scenario:
     def __init__(self, out, c, provider):
         self.c, self.out, self.provider = c, out, provider
         self.processes = []
-        self.api_port, self.supplier_port = port(), port()
-        self.url = f"http://127.0.0.1:{self.api_port}"
-        self.supplier = f"http://127.0.0.1:{self.supplier_port}"
+        self.log_handles = []
+        self.api_port = None
+        self.supplier_port = None
+        self.url = None
+        self.supplier = None
+        self.worker = None
         self.queue = "caseflow:verify-procurement-conversation:" + uuid4().hex
-        self.client = httpx.AsyncClient(base_url=self.url, timeout=4, trust_env=False)
+        self.client = httpx.AsyncClient(timeout=4, trust_env=False)
         self.browser = None
         manifest = json.loads((out / "build.json").read_text(encoding="utf-8"))
         (self.entry,) = [
@@ -232,11 +237,19 @@ class Scenario:
         ]
         self.asset_hash = manifest["assets"][self.entry]
 
-    def start_service(self, service, service_port=0):
+    def start_service(self, service, service_port=0, *, port_file=None, stderr_path=None):
         config = self.c["holder"][0]
         env = operating_env()
+        pythonpath = [str(ROOT)]
+        if sys.prefix == sys.base_prefix:
+            sp = ROOT / ".venv" / "Lib" / "site-packages"
+            for extra in (sp, sp / "win32", sp / "win32" / "lib", sp / "Pythonwin"):
+                if extra.is_dir():
+                    pythonpath.append(str(extra))
+            if (sp / "pywin32_system32").is_dir():
+                env["PATH"] = str(sp / "pywin32_system32") + os.pathsep + env.get("PATH", "")
         env.update(
-            PYTHONPATH=str(ROOT),
+            PYTHONPATH=os.pathsep.join(pythonpath),
             PYTHONUTF8="1",
             PYTHONDONTWRITEBYTECODE="1",
             ENV="test",
@@ -251,7 +264,7 @@ class Scenario:
             EXECUTION_ENCRYPTION_KEY=config.execution_encryption_key.get_secret_value(),
             PROVIDER_GRANT_SECRET=config.provider_grant_secret.get_secret_value(),
             PROVIDER_SERVICE_IDENTITY=config.provider_service_identity.get_secret_value(),
-            MOCKCORP_URL=self.supplier,
+            MOCKCORP_URL=self.supplier or "",
             MOCKCORP_TRANSPORT="mcp_stdio",
             MOCKCORP_INITIAL_BALANCE_CENTS="10000000",
             MOCKCORP_CODE_SEAT_LIMIT="1000",
@@ -261,32 +274,64 @@ class Scenario:
             ASSISTANT_MODEL_ENABLED="false",
             PLANNING_PROVIDERS="[]",
         )
+        if port_file is not None:
+            env["CASEFLOW_ACCEPTANCE_PORT_FILE"] = str(port_file)
         if service == "api" and self.provider:
             p = self.provider.model_dump(mode="json", exclude={"api_key"})
             p["api_key"] = self.provider.api_key.get_secret_value()
             env.update(
                 PLANNING_PROVIDERS=json.dumps([p]),
                 ASSISTANT_MODEL_ENABLED="true",
-                ASSISTANT_BUDGET_UNLIMITED="true",
-                ASSISTANT_ROUND_USD=str(Settings(_env_file=ROOT / ".env").assistant_round_usd),
+                ASSISTANT_BUDGET_UNLIMITED="false" if TIER in BUDGETED_TIERS else "true",
+                ASSISTANT_ROUND_USD="0.06"
+                if TIER in BUDGETED_TIERS
+                else str(Settings(_env_file=ROOT / ".env").assistant_round_usd),
             )
-        proc = subprocess.Popen(
-            [
-                sys.executable,
-                "-m",
-                "scripts.procurement_conversation_acceptance_services",
-                service,
-                str(service_port),
-            ],
-            cwd=Path.cwd(),
-            env=env,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+            if TIER in BUDGETED_TIERS:
+                env["CASEFLOW_FORMAL_BUDGET"] = os.environ["CASEFLOW_FORMAL_BUDGET"]
+            if TIER in {"formal-v4", "formal-v5"}:
+                env.update(ASSISTANT_BUDGET_ID=f"procurement-{TIER}", ASSISTANT_BUDGET_USD="1.50")
+        stderr_handle = stderr_path.open("wb") if stderr_path is not None else None
+        creationflags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+        try:
+            proc = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "scripts.procurement_conversation_acceptance_services",
+                    service,
+                    str(service_port),
+                ],
+                cwd=Path.cwd(),
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=stderr_handle if stderr_handle is not None else subprocess.DEVNULL,
+                creationflags=creationflags,
+            )
+        except Exception:
+            if stderr_handle is not None:
+                stderr_handle.close()
+            raise
+        if stderr_handle is not None:
+            self.log_handles.append(stderr_handle)
         self.processes.append(proc)
         return proc
 
-    async def ready(self, process, url):
+    async def wait_port(self, process, service, port_file):
+        async with asyncio.timeout(25):
+            while process.poll() is None:
+                try:
+                    raw = port_file.read_text(encoding="utf-8").strip()
+                except FileNotFoundError:
+                    raw = ""
+                if raw.isdigit():
+                    bound = int(raw)
+                    if bound > 0:
+                        return bound
+                await asyncio.sleep(0.05)
+        raise AssertionError(f"{service} exited before readiness (code={process.returncode})")
+
+    async def ready(self, process, url, service="service"):
         async with asyncio.timeout(25):
             while process.poll() is None:
                 try:
@@ -295,12 +340,41 @@ class Scenario:
                 except httpx.HTTPError:
                     pass
                 await asyncio.sleep(0.1)
-        raise AssertionError("service exited before readiness")
+        raise AssertionError(f"{service} exited before readiness (code={process.returncode})")
 
-    async def start(self):
-        await self.ready(self.start_service("supplier", self.supplier_port), self.supplier)
-        await self.ready(self.start_service("api", self.api_port), self.url)
-        self.worker = self.start_service("worker")
+    async def start(self, case_id=None):
+        tag = case_id or uuid4().hex[:8]
+        runtime_dir = self.out / "runtime"
+        runtime_dir.mkdir(parents=True, exist_ok=True)
+        supplier_port_file = runtime_dir / f"{tag}-supplier.port"
+        supplier_port_file.unlink(missing_ok=True)
+        supplier_proc = self.start_service(
+            "supplier",
+            0,
+            port_file=supplier_port_file,
+            stderr_path=runtime_dir / f"{tag}-supplier.stderr.log",
+        )
+        self.supplier_port = await self.wait_port(supplier_proc, "supplier", supplier_port_file)
+        self.supplier = f"http://127.0.0.1:{self.supplier_port}"
+        await self.ready(supplier_proc, self.supplier, service="supplier")
+        api_port_file = runtime_dir / f"{tag}-api.port"
+        api_port_file.unlink(missing_ok=True)
+        api_proc = self.start_service(
+            "api",
+            0,
+            port_file=api_port_file,
+            stderr_path=runtime_dir / f"{tag}-api.stderr.log",
+        )
+        self.api_port = await self.wait_port(api_proc, "api", api_port_file)
+        self.url = f"http://127.0.0.1:{self.api_port}"
+        self.client.base_url = httpx.URL(self.url)
+        await self.ready(api_proc, self.url, service="api")
+        self.worker = self.start_service(
+            "worker", 0, stderr_path=runtime_dir / f"{tag}-worker.stderr.log"
+        )
+        await asyncio.sleep(0.2)
+        if self.worker.poll() is not None:
+            raise AssertionError(f"worker exited before readiness (code={self.worker.returncode})")
         env = operating_env()
         env.update(
             TEMP=str(Path.cwd()),
@@ -323,6 +397,7 @@ class Scenario:
         self.processes.append(self.browser)
 
     async def close(self):
+        await self.client.aclose()
         if self.browser:
             with suppress(BrokenPipeError, OSError):
                 self.browser.stdin.close()
@@ -330,9 +405,22 @@ class Scenario:
                 await asyncio.to_thread(self.browser.wait, 6)
         for process in reversed(self.processes):
             if process.poll() is None:
-                process.kill()
-            await asyncio.to_thread(process.wait, 10)
-        await self.client.aclose()
+                with suppress(OSError, ValueError):
+                    if os.name == "nt" and process is not self.browser:
+                        process.send_signal(signal.CTRL_BREAK_EVENT)
+                    else:
+                        process.terminate()
+                with suppress(subprocess.TimeoutExpired):
+                    await asyncio.to_thread(process.wait, 3)
+            if process.poll() is None:
+                with suppress(OSError):
+                    process.kill()
+                with suppress(subprocess.TimeoutExpired):
+                    await asyncio.to_thread(process.wait, 10)
+        for handle in self.log_handles:
+            with suppress(OSError):
+                handle.close()
+        self.log_handles.clear()
         with Redis.from_url(REDIS) as cache:
             cache.delete(self.queue, self.queue + ":health-check")
 
@@ -401,8 +489,9 @@ def unchanged(before, after, *, requests=True):
 class Runner:
     @staticmethod
     def matches(actual, expected):
+        item, quantity, people, purpose = expected
         return good_form(
-            actual, dict(zip(("item", "quantity", "people", "purpose"), expected, strict=True))
+            actual, dict(item=item, quantity=quantity, people=sorted(people), purpose=purpose)
         )
 
     def __init__(self, live, case):
@@ -464,6 +553,17 @@ class Runner:
                     and MESSAGE_PATH.fullmatch(x["path"])
                     and 200 <= x["status"] < 300
                     for x in turn["network"]
+                ) or (
+                    self.raw["entry"]
+                    and self.raw.get("sent_text_visible")
+                    and self.raw["user_turns"] > (self.previous_page or {}).get("user_turns", 0)
+                    and self.raw["chat_messages"]
+                    and any(
+                        x["method"] == "POST"
+                        and x["path"] == "/v1/assistant/procurement-intake"
+                        and 200 <= x["status"] < 300
+                        for x in turn["network"]
+                    )
                 ), "message-not-accepted"
             if self.raw["sid"]:
                 subject = f"{CONV}/{self.raw['sid']}"
@@ -625,6 +725,15 @@ async def run_case(r):
             "pause-not-honored"
         )
     else:
+        old_line = {key: expected[key] for key in ("item", "quantity", "people")}
+        for key in ("workspace", "requirement"):
+            value = changed[key]
+            assert (
+                value
+                and value["purpose_sha256"] == digest(expected["purpose"])
+                and [line for line in value["lines"] if line["item"] == old_line["item"]]
+                == [old_line]
+            ), "existing-line-overwritten"
         visible = next(
             (x for x in r.asks() if re.search(r"选择|添加|追加|加购|另办|哪(?:一)?[个件种款]", x)),
             None,
@@ -661,11 +770,11 @@ async def run_case(r):
 @pytest.mark.parametrize("case_id", RUN_IDS)
 async def test_live_case(frozen_cases, live, case_id):
     case = frozen_cases[case_id]
-    execute = run_dynamic if case_id.startswith("D") else run_case
+    execute = run_dynamic if case["flow"].startswith("dynamic-") else run_case
     runner = Runner(live, case)
     try:
         runner.report["failure"] = "service-start"
-        await live.start()
+        await live.start(case_id)
         runner.report["failure"] = "case-incomplete"
         await execute(runner)
         runner.report.update(result="passed", failure=None)
@@ -676,8 +785,8 @@ async def test_live_case(frozen_cases, live, case_id):
         elif not isinstance(error, AssertionError):
             runner.report["failure"] = type(error).__name__
         if not (
-            TIER == "formal"
-            and case_id.startswith("D")
+            TIER in FORMAL_IDS
+            and case["flow"].startswith("dynamic-")
             and failure_category(runner.report) == "soft-failure"
         ):
             raise
@@ -773,19 +882,15 @@ def test_formal_threshold_never_waives_hard_failure_or_uncertainty():
         assert resolve_formal(cases, unchanged=unchanged, exit_code=code)["verdict"] == verdict
 
 
-def test_only_observed_read_only_price_display_can_be_soft():
+def test_legacy_inquiry_evidence_without_topic_is_not_soft():
     report = dict(flow="dynamic-inquiry", failure="read-only-price-not-visible", rounds=[])
     assert failure_category(report) == "unverified"
-    turn = dict(op="send", ok=True, before={}, after={}, ui={}, network=[])
+    call = dict(
+        method="POST", path="/v1/assistant/inquiries", status=200, result={"status": "found"}
+    )
+    turn = dict(op="send", ok=True, before={}, after={}, ui={}, network=[call])
     report["rounds"].append(turn)
     assert failure_category(report) == "needs-review"
-    call = dict(
-        method="POST", path="/v1/assistant/inquiries", status=200, result={"status": "denied"}
-    )
-    turn["network"].append(call)
-    assert failure_category(report) == "needs-review"
-    call["result"]["status"] = "found"
-    assert failure_category(report) == "soft-failure"
     assert failure_category({**report, "failure": "unexpected-business-write"}) == "hard-failure"
 
 

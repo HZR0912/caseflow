@@ -2625,21 +2625,18 @@ async def test_r14_transactional_intake_conflict_does_not_call_opa(procurement):
     from apps.api.auth import subject_from_credential
     from core.procurement import intake
 
+    from tests.test_procurement_role_routing_integration import update_organization
+
     c = procurement
     root, order = await paid_stock(c, assigned=["emp"])
-    # The requester is the usual department lead; use an independent, eligible signer.
-    async with c["service"].connection() as conn:
-        await conn.execute(
-            "UPDATE org_members SET is_lead=true WHERE tenant=%s AND id='finance'",
-            (c["tenant"],),
-        )
+    await update_organization(c, managers={"lead": "other"})
     body = batch_body(order, ["peer"])
     del body["allocation_order_id"]
     created = await post(c, "/v1/procurement/requests", body, who="lead")
     assert created.is_success
     reservation = created.json()
     request_id = reservation["id"]
-    approved = await decide(c, request_id, reservation["plan_hash"], "procurement", "finance")
+    approved = await decide(c, request_id, reservation["plan_hash"], "procurement", "other")
     assert approved.is_success
     await interrupted_worker(c, request_id)
     assert await available(c, order) == 1

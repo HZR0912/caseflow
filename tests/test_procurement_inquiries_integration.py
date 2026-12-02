@@ -36,6 +36,32 @@ async def inquire(c, topic, text, who="emp", **context):
     )
 
 
+@pytest.mark.parametrize(
+    ("sku", "text"),
+    [
+        ("design-seat", "预算说明里要列 design-seat 的费用，按一席算。"),
+        ("ci-seat", "ci-seat 每席的费用是多少？"),
+    ],
+)
+async def test_catalog_cost_question_uses_actual_catalog_and_only_reads(inquiries, sku, text):
+    c, calls = inquiries
+    catalog = await c["client"].get("/v1/procurement/catalog", headers=auth("emp"))
+    item = next(i for i in catalog.json()["items"] if i["item_id"] == sku)
+    calls.clear()
+    before = c["store"].snapshot(c["tenant"])
+    response = await inquire(c, "directory_price", text)
+    answer = response.json()
+    assert (answer["status"], answer["item"]["item_id"], answer["estimate_cents"]) == (
+        "found",
+        sku,
+        item["unit_price_cents"],
+    )
+    assert calls == [("GET", "/v1/money/catalog")]
+    assert c["store"].snapshot(c["tenant"]) == before
+    cases = await c["client"].get("/v1/assistant/conversations", headers=auth("emp"))
+    assert cases.json()["items"] == []
+
+
 async def test_t01_continuous_catalog_estimate_never_creates_a_quote_or_case(inquiries):
     c, supplier_calls = inquiries
     headers = auth("emp")

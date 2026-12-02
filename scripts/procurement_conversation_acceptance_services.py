@@ -3,12 +3,30 @@
 import asyncio
 import logging
 import os
+import socket
 import sys
 from pathlib import Path
 
 import uvicorn
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import Mount
+
+
+def bind_service_socket(port: int, port_file: str | Path | None = None) -> socket.socket:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.bind(("127.0.0.1", port))
+        sock.listen(128)
+        if port_file:
+            target = Path(port_file)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temp = target.with_name(target.name + ".tmp")
+            temp.write_text(str(sock.getsockname()[1]), encoding="utf-8")
+            os.replace(temp, target)
+        return sock
+    except Exception:
+        sock.close()
+        raise
 
 
 def main():
@@ -18,6 +36,10 @@ def main():
 
     worker.QUEUE = os.environ["CASEFLOW_ACCEPTANCE_QUEUE"]
     if service == "api":
+        if budget := os.environ.get("CASEFLOW_FORMAL_BUDGET"):
+            from scripts.procurement_formal_budget import guard_product
+
+            guard_product(budget)
         from apps.api import approvals
         from apps.api import main as api
 
@@ -33,13 +55,30 @@ def main():
         assert service == "worker"
     logging.basicConfig(level=logging.INFO)
     factory = asyncio.SelectorEventLoop if sys.platform == "win32" else asyncio.new_event_loop
+    port_num = int(port)
+    port_file = os.environ.get("CASEFLOW_ACCEPTANCE_PORT_FILE")
     with asyncio.Runner(loop_factory=factory) as runner:
         if service == "worker":
             runner.run(worker.main())
+        elif port_num == 0 or port_file:
+            sock = bind_service_socket(port_num, port_file)
+            try:
+                server = uvicorn.Server(
+                    uvicorn.Config(
+                        app,
+                        host="127.0.0.1",
+                        port=sock.getsockname()[1],
+                        access_log=False,
+                        log_level="warning",
+                    )
+                )
+                runner.run(server.serve(sockets=[sock]))
+            finally:
+                sock.close()
         else:
             server = uvicorn.Server(
                 uvicorn.Config(
-                    app, host="127.0.0.1", port=int(port), access_log=False, log_level="warning"
+                    app, host="127.0.0.1", port=port_num, access_log=False, log_level="warning"
                 )
             )
             runner.run(server.serve())

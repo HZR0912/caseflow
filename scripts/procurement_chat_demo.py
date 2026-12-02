@@ -464,7 +464,7 @@ async def await_worker(redis, queue, process):
 
 
 def session_model_env(directory, dotenv):
-    if (directory / "verify-business").is_file():
+    if (directory / "verify-business").is_file() or (directory / "no-model").is_file():
         return {"PLANNING_PROVIDERS": "[]", "ASSISTANT_MODEL_ENABLED": "false"}
     return model_env(dotenv)
 
@@ -638,7 +638,7 @@ def session_dir(session):
     return directory
 
 
-def start_session(record_from=None, *, verify_business=False, company=False):
+def start_session(record_from=None, *, verify_business=False, company=False, no_model=False):
     directory = AREA / uuid4().hex
     if AREA.resolve() != AREA:
         raise SystemExit("Demo workspace must not be redirected")
@@ -648,6 +648,8 @@ def start_session(record_from=None, *, verify_business=False, company=False):
         (directory / "company").touch()
     if verify_business:
         (directory / "verify-business").touch()
+    if no_model:
+        (directory / "no-model").touch()
     if record_from is None:
         snapshot(directory, session_model_env(directory, ROOT / ".env"))
     else:
@@ -697,7 +699,12 @@ def main():
     mode.add_argument(
         "--verify-business", action="store_true", help="disable the model and expose demo roles"
     )
+    parser.add_argument(
+        "--no-model", action="store_true", help="disable paid models for this instance"
+    )
     args = parser.parse_args()
+    if args.no_model and args.action != "start":
+        parser.error("--no-model requires start")
     if args.verify_business and args.action != "start":
         parser.error("--verify-business requires start")
     if args.company and args.action != "start":
@@ -707,7 +714,9 @@ def main():
     elif args.action == "employee-next":
         employee_next()
     elif args.action == "start":
-        start_session(verify_business=args.verify_business, company=args.company)
+        start_session(
+            verify_business=args.verify_business, company=args.company, no_model=args.no_model
+        )
     elif args.action == "recording-clone":
         start_session(session_dir(args.session))
     else:

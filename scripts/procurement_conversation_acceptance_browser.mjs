@@ -21,6 +21,28 @@ const localPath = object => new URL(object.url()).pathname;
 const isApi = req => new URL(req.url()).origin === origin && localPath(req).startsWith('/v1/');
 const known = value => typeof value === 'string' && /^[a-z0-9_:-]{1,100}$/i.test(value) ? value : null;
 const uuid = value => typeof value === 'string' && /^[a-f0-9-]{36}$/.test(value) ? value : null;
+const allow = (value, values) => values.includes(value) ? value : null;
+
+export function projectAssistantResult(path, body) {
+  const result = { mode: known(body.mode), status: known(body.status), reason: known(body.reason ?? body.result?.reason),
+    detail: known(body.detail), decision: known(body.result?.decision?.candidate?.action ?? body.result?.decision?.kind),
+    total_cents: Number.isInteger(body.total_cents) ? body.total_cents : null,
+    budget_cents: Number.isInteger(body.budget_cents) ? body.budget_cents : null,
+    excess_cents: Number.isInteger(body.excess_cents) ? body.excess_cents : null,
+    model_calls: Number.isInteger(body.usage?.model_calls) ? body.usage.model_calls : null,
+    tool_calls: Number.isInteger(body.usage?.tool_calls) ? body.usage.tool_calls : null };
+  const unified = path === '/v1/assistant/procurement-intake';
+  if (unified || path === '/v1/assistant/inquiries') {
+    const inquiry = unified ? body.inquiry : body;
+    result.action = unified ? allow(body.action, ['inquiry', 'reply', 'routing']) : null;
+    result.inquiry = {
+      topic: allow(inquiry?.topic, ['directory_price', 'policy', 'reusable_license']),
+      status: allow(inquiry?.status, ['found', 'empty', 'incomplete', 'unavailable', 'denied', 'forbidden']),
+      next_action: allow(inquiry?.next_action, ['ask', 'none']),
+    };
+  }
+  return result;
+}
 
 async function login(actor, fragment) {
   if (context) await context.close();
@@ -45,13 +67,7 @@ async function login(actor, fragment) {
     call.status = res.status();
     if (call.method === 'GET' || !/^\/v1\/assistant\//.test(call.path)) return;
     tasks.push(res.json().then(body => {
-      call.result = { mode: known(body.mode), status: known(body.status), reason: known(body.reason ?? body.result?.reason),
-        detail: known(body.detail), decision: known(body.result?.decision?.candidate?.action ?? body.result?.decision?.kind),
-        total_cents: Number.isInteger(body.total_cents) ? body.total_cents : null,
-        budget_cents: Number.isInteger(body.budget_cents) ? body.budget_cents : null,
-        excess_cents: Number.isInteger(body.excess_cents) ? body.excess_cents : null,
-        model_calls: Number.isInteger(body.usage?.model_calls) ? body.usage.model_calls : null,
-        tool_calls: Number.isInteger(body.usage?.tool_calls) ? body.usage.tool_calls : null };
+      call.result = projectAssistantResult(call.path, body);
     }).catch(() => {}));
   });
   const asset = page.waitForResponse(r => localPath(r) === entry, { timeout: 12000 });
@@ -209,6 +225,10 @@ async function control(config) {
         if (cmd.op === 'observe') await Promise.all(tasks);
         else await settle();
         snapshot = await state();
+        if (cmd.op === 'send' && snapshot.entry) {
+          const last = conversationLocators(page).users.last().locator(':scope > .say');
+          snapshot.sent_text_visible = await last.isVisible() && (await last.innerText()).trim() === cmd.text.trim();
+        }
       } catch { ok = false; }
     }
     process.stdout.write(JSON.stringify({ ok, calls, state: snapshot }) + '\n');

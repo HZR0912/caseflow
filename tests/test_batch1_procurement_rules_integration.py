@@ -46,6 +46,31 @@ async def conversation(c, who="emp"):
     return ok(await post(c, "", {"business_type": "procurement"}, who))["id"]
 
 
+async def test_intake_carries_quantity_and_purpose_until_item_is_named(procurement):
+    c = procurement
+    before = c["store"].snapshot(c["tenant"])
+    result = await intake(c, "ci-seat", ["请采购两席", "用于发布评审"])
+    assert result["status"] == "ready"
+    state = result["requirement"]
+    assert (state["quantity"], state["purpose"], state["item_id"]) == (2, "发布评审", "ci-seat")
+    assert c["store"].snapshot(c["tenant"]) == before
+
+
+async def test_intake_retains_cost_limit_without_fetching_quote(procurement):
+    c = procurement
+    before = c["store"].snapshot(c["tenant"])
+    result = await intake(c, "麻烦准备两席 ci-seat，费用预算上限 86 元")
+    assert result["status"] == "ready"
+    requirement = result["requirement"]
+    assert (requirement["item_id"], requirement["quantity"], requirement["budget_cents"]) == (
+        "ci-seat",
+        2,
+        8600,
+    )
+    assert not ok(await c["client"].get(BASE, headers=auth("emp")))["items"]
+    assert c["store"].snapshot(c["tenant"]) == before
+
+
 async def turn(c, sid, version, content, who="emp", facts=None):
     return await post(
         c,
@@ -362,7 +387,15 @@ async def create_proposal(c, sid, version, request):
     )
 
 
-async def test_budget_overage_and_exact_cap_use_supplier_total_and_preserve_draft(procurement):
+async def test_budget_overage_and_exact_cap_use_supplier_total_and_preserve_draft(
+    procurement, monkeypatch
+):
+    from unittest.mock import AsyncMock
+
+    from core.procurement import supplier
+
+    supplier_quote = AsyncMock(wraps=supplier.quote)
+    monkeypatch.setattr(supplier, "quote", supplier_quote)
     c = procurement
     sid = await conversation(c, "hr")
     ok(await turn(c, sid, 0, "买 2 席 ci-seat，最多花 100 元", "hr"))
@@ -376,7 +409,20 @@ async def test_budget_overage_and_exact_cap_use_supplier_total_and_preserve_draf
     view = ok(await c["client"].get(f"{BASE}/{sid}", headers=auth("hr")))
     assert view["requirement_state"]["draft"]["lines"][0]["quantity"] == 2
     assert not view["submissions"] and not view["proposals"]
+    before = c["store"].snapshot(c["tenant"])
+    reopened = ok(await c["client"].get(f"{BASE}/{sid}/procurement-options", headers=auth("hr")))
+    assert reopened["stock_plan"] == {
+        "status": "over_budget",
+        "total_cents": 11000,
+        "budget_cents": 10000,
+        "excess_cents": 1000,
+    }
+    assert supplier_quote.await_count == 1
+    assert c["store"].snapshot(c["tenant"]) == before
     updated = ok(await turn(c, sid, draft["version"], "预算改为 110 元", "hr"))
+    changed = ok(await c["client"].get(f"{BASE}/{sid}/procurement-options", headers=auth("hr")))
+    assert (changed["stock_plan"] or {}).get("status") != "over_budget"
+    assert supplier_quote.await_count == 1
     ready = await prepare(c, sid, updated["version"])
     assert (ready["status"], ready["total_cents"], ready["budget_cents"]) == ("ready", 11000, 11000)
     proposal = ok(await create_proposal(c, sid, updated["version"], ready["request"]))

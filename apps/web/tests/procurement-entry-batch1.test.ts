@@ -3,11 +3,79 @@ import { expect, it, vi } from 'vitest';
 import Assistant from '../src/AssistantConversation.vue';
 import { capabilityFixture, employeeBusinesses } from './capability-fixture';
 
+it.each([
+  { allowed: false, turns: ['帮忙申请 ci-seat，用于版本检查'], reason: '当前身份无权办理采购。' },
+  { allowed: true, turns: ['替 back_emp 买一席 ci-seat', '还是给原来那个人，不换人。'], reason: '接收人不在可办理范围内。' },
+])('records a refused purchase and each follow-up without creating a draft: $allowed', async ({allowed, turns, reason}) => {
+  const inputs: any[] = [];
+  const api = vi.fn(async (path: string, init?: RequestInit) => {
+    if (!init?.method) return { items: [], assistant_model: {available: false} };
+    if (!path.endsWith('/procurement-intake')) throw Error('unexpected write ' + path);
+    inputs.push(JSON.parse(String(init.body)));
+    return {status: 'forbidden', ask: {question: reason}};
+  });
+  const page = mount(Assistant, {props: {api, capabilities: allowed ? capabilityFixture({businesses: employeeBusinesses}) : capabilityFixture()}});
+  try {
+    await flushPromises();
+    for (const text of turns) {
+      await page.get('textarea').setValue(text);
+      expect(page.get('form button[type=submit]').attributes('disabled')).toBeUndefined();
+      await page.get('form').trigger('submit');
+      await flushPromises();
+    }
+    expect(inputs).toEqual(turns.map((content, i) => ({content, context: turns.slice(0, i)})));
+    expect(page.findAll('article.turn.me .say').map(n => n.text())).toEqual(turns);
+    expect(page.findAll('article.turn:not(.me) .say').map(n => n.text())).toEqual(turns.map(() => reason));
+    expect(page.emitted('select')).toBeUndefined();
+  } finally { page.unmount(); }
+});
+
+it('sends a seat application with a cost limit to intake', async () => {
+  const api = vi.fn(async (path: string, init?: RequestInit) => {
+    if (!init?.method) return {items: [], assistant_model: {available: false}};
+    return {status: 'clarify', ask: {question: '请确认使用人。'}};
+  });
+  const page = mount(Assistant, {props: {api, capabilities: capabilityFixture({businesses: employeeBusinesses})}});
+  try {
+    await flushPromises();
+    await page.get('textarea').setValue('麻烦准备两席 ci-seat，费用预算上限 86 元');
+    await page.get('form').trigger('submit');
+    await flushPromises();
+    expect(api.mock.calls.filter(([, init]) => init?.method).map(([path]) => path)).toEqual(['/v1/assistant/procurement-intake']);
+    expect(page.text()).toContain('请确认使用人。');
+  } finally { page.unmount(); }
+});
+
+it.each(['预算说明里要列 design-seat 的费用，按一席算。', 'ci-seat 每席的费用是多少？'])('routes a catalog cost question without starting intake: %s', async (text) => {
+  const sku = text.includes('design-seat') ? 'design-seat' : 'ci-seat';
+  const api = vi.fn(async (path: string, init?: RequestInit) => {
+    if (!init?.method) return {items: [], assistant_model: {available: false}};
+    if (path.endsWith('/inquiries')) return {topic: 'directory_price', status: 'found', item: {item_id: sku, name: sku}, quantity: 1, unit_price_cents: 5500, estimate_cents: 5500};
+    throw Error('unexpected write ' + path);
+  });
+  const page = mount(Assistant, {props: {api, capabilities: capabilityFixture({businesses: employeeBusinesses})}});
+  try {
+    await flushPromises();
+    await page.get('textarea').setValue(text);
+    await page.get('form').trigger('submit');
+    await flushPromises();
+    expect(api.mock.calls.filter(([,init]) => init?.method).map(([path]) => path)).toEqual(['/v1/assistant/inquiries']);
+    expect(page.get('[aria-label="采购咨询记录"]').text()).toContain('目录单价 ¥55.00');
+  } finally { page.unmount(); }
+});
+
 it('keeps travel approval questions in the existing general policy search', async () => {
   const api = vi.fn(async (p: string, init?: RequestInit) => {
     if (!init?.method) return {items:[],assistant_model:{available:true}};
-    if (p.endsWith('/routing')) return {kind:'policy'};
-    if (p.endsWith('/search')) return {items:[]};
+    if (p.endsWith('/procurement-intake')) {
+      expect(JSON.parse(String(init.body))).toEqual({content: '差旅报销谁来批？', context: [], unified: true});
+      return {
+        intent: 'policy_inquiry',
+        status: 'not_handled',
+        action: 'inquiry',
+        inquiry: {topic: 'policy', status: 'empty', next_action: 'none'},
+      };
+    }
     throw Error('unexpected ' + p);
   });
   const page = mount(Assistant, {props:{api,capabilities:capabilityFixture({businesses:employeeBusinesses})}});
@@ -16,7 +84,9 @@ it('keeps travel approval questions in the existing general policy search', asyn
     await page.get('textarea').setValue('差旅报销谁来批？');
     await page.get('form').trigger('submit');
     await flushPromises();
-    expect(api.mock.calls.filter(([,i]) => i?.method).map(([p]) => p)).toEqual(['/v1/assistant/routing','/v1/policies/search']);
+    expect(api.mock.calls.filter(([,i]) => i?.method).map(([p]) => p)).toEqual(['/v1/assistant/procurement-intake']);
+    expect(page.text()).toContain('没有检索到相关的制度原文。');
+    expect(page.emitted('select')).toBeUndefined();
   } finally {page.unmount();}
 });
 
@@ -115,25 +185,40 @@ it('asks for a concrete demand after browsing when the user requests a formal qu
 });
 
 it('guides a formal quote request on the first turn without opening a business conversation', async () => {
+  const quoteText = '请为当前草稿取得正式报价，先别提交。';
   const api = vi.fn(async (path: string, init?: RequestInit) => {
-    if (init?.method) throw Error('unexpected write ' + path);
-    return {items: [], assistant_model: {available: true}};
+    if (!init?.method) return {items: [], assistant_model: {available: true}};
+    if (path === '/v1/assistant/procurement-intake') {
+      expect(JSON.parse(String(init.body))).toEqual({content: quoteText, context: [], unified: true});
+      return {
+        intent: 'procurement_quote',
+        status: 'not_handled',
+        action: 'reply',
+        reply: '请先选择商品并明确数量，可先查询采购目录。本轮未取报价或提交申请。',
+      };
+    }
+    throw Error('unexpected write ' + path);
   });
   const page = mount(Assistant, {props: {api, capabilities: capabilityFixture({businesses: employeeBusinesses})}});
   try {
     await flushPromises();
     const callsBeforeQuote = api.mock.calls.length;
-    await page.get('textarea').setValue('请为当前草稿取得正式报价，先别提交。');
+    await page.get('textarea').setValue(quoteText);
     await page.get('form').trigger('submit');
     await flushPromises();
-    expect(api.mock.calls.slice(callsBeforeQuote)).toEqual([]);
+    expect(api.mock.calls.slice(callsBeforeQuote).map(([p]) => p)).toEqual(['/v1/assistant/procurement-intake']);
     expect(page.text()).toContain('请先选择商品并明确数量');
     expect(page.text()).toContain('本轮未取报价或提交申请');
     expect(page.emitted('select')).toBeUndefined();
 
+    await page.get('textarea').setValue(quoteText);
     await page.findAll('button').find(button => button.text() === '新建办理会话')!.trigger('click');
     await flushPromises();
-    expect(api.mock.calls.slice(callsBeforeQuote)).toEqual([]);
+    expect(api.mock.calls.slice(callsBeforeQuote).map(([p]) => p)).toEqual([
+      '/v1/assistant/procurement-intake',
+      '/v1/assistant/procurement-intake',
+    ]);
+    expect(page.emitted('select')).toBeUndefined();
   } finally { page.unmount(); }
 });
 
@@ -190,15 +275,37 @@ it('keeps the chosen item for directory lookup and opens a draft only after the 
   } finally { page.unmount(); }
 });
 
+it.each([
+  ['clarify', '请确认要办理几席？'], ['not_handled', '商品'], ['forbidden', '当前身份无权办理采购'],
+])('keeps the employee message and visible intake reply for %s without creating a case', async (status, expected) => {
+  const text = '这次采购怎么安排？';
+  const api = vi.fn(async (path: string, init?: RequestInit) => {
+    if (!init?.method) return {items: [], assistant_model: {available: false}};
+    if (path.endsWith('/procurement-intake')) return {status, ask: status === 'clarify' ? {question: expected} : null};
+    throw Error('unexpected ' + path);
+  });
+  const page = mount(Assistant, {props: {api, capabilities: capabilityFixture({businesses: employeeBusinesses})}});
+  try {
+    await flushPromises();
+    await page.get('textarea').setValue(text);
+    await page.get('form').trigger('submit');
+    await flushPromises();
+    await page.get('textarea').setValue('下一条');
+    expect(page.get('article.turn.me .say').text()).toBe(text);
+    expect(page.get('article.turn:not(.me) .say').text()).toContain(expected);
+    expect(api.mock.calls.filter(([,i]) => i?.method).map(([p]) => p)).toEqual(['/v1/assistant/procurement-intake']);
+  } finally { page.unmount(); }
+});
+
 it('persists a clarification in order and rechecks the authorized intake before opening a draft', async () => {
-  const first = '给我办两三个 ci-seat', last = '两席';
+  const first = '给我办两三个 ci-seat', middle = '用于发布评审', last = '两席';
   const root = '/v1/assistant/conversations';
   const pending = { question: '要办几席？' };
   const turns: string[] = [];
   const api = vi.fn(async (path: string, init?: RequestInit) => {
     if (!init?.method) return { items: [], assistant_model: { available: false } };
     const body = JSON.parse(String(init.body));
-    if (path.endsWith('/procurement-intake')) return body.content === first
+    if (path.endsWith('/procurement-intake')) return body.content !== last
       ? { status: 'clarify', ask: pending } : { status: 'ready', requirement: { item_id: 'ci-seat' } };
     if (path === root) return { id: 'case', version: 0 };
     if (path.endsWith('/turns')) { turns.push(body.content); return { version: turns.length }; }
@@ -207,15 +314,15 @@ it('persists a clarification in order and rechecks the authorized intake before 
   const page = mount(Assistant, { props: { api, capabilities: capabilityFixture({ businesses: employeeBusinesses }) } });
   try {
     await flushPromises();
-    for (const value of [first, last]) {
+    for (const value of [first, middle, last]) {
       await page.get('textarea').setValue(value);
       await page.get('form').trigger('submit');
       await flushPromises();
       if (value === first) { expect(page.text()).toContain(pending.question); expect(turns).toEqual([]); }
     }
     const create = api.mock.calls.find(([p,i]) => p === root && i?.method === 'POST');
-    expect(JSON.parse(String(create?.[1]?.body))).toMatchObject({ procurement_intake: { content: last, context: [first] } });
-    expect(turns).toEqual([first, last]);
+    expect(JSON.parse(String(create?.[1]?.body))).toMatchObject({ procurement_intake: { content: last, context: [first, middle] } });
+    expect(turns).toEqual([first, middle, last]);
     expect(page.emitted('select')).toEqual([['case']]);
     expect(api.mock.calls.some(([p]) => p.endsWith('/runs'))).toBe(false);
   } finally { page.unmount(); }
@@ -269,8 +376,24 @@ it('keeps the inquiry and hands the exact exploratory draft request to procureme
   const intake = '/v1/assistant/procurement-intake';
   const api = vi.fn(async (path: string, init?: RequestInit) => {
     if (!init?.method) return {items: [], assistant_model: {available: true}};
-    if (path.endsWith('/inquiries')) return {topic: 'directory_price', status: 'found', item: {item_id: 'code-seat', name: '代码托管席位'}, quantity: 1, unit_price_cents: 120000, estimate_cents: 120000};
-    if (path === intake) return {status: 'ready', requirement: {item_id: 'code-seat', lines: [{item_id: 'code-seat', quantity: 1}, {item_id: 'ci-seat', quantity: 1}], budget_cents: 140000}};
+    if (path === intake) {
+      const payload = JSON.parse(String(init.body));
+      if (payload.content === question) {
+        return {
+          intent: 'procurement_inquiry',
+          status: 'not_handled',
+          action: 'inquiry',
+          inquiry: {topic: 'directory_price', status: 'found', next_action: 'none', item: {item_id: 'code-seat', name: '代码托管席位'}, quantity: 1, unit_price_cents: 120000, estimate_cents: 120000, currency: 'CNY'},
+        };
+      }
+      return {
+        intent: 'procurement_start',
+        status: 'ready',
+        action: 'start_procurement',
+        requirement: {item_id: 'code-seat', lines: [{item_id: 'code-seat', quantity: 1}, {item_id: 'ci-seat', quantity: 1}], budget_cents: 140000},
+        intake_key: 'ik-multi-1',
+      };
+    }
     if (path === root) return {id: 'case', version: 0};
     if (path === root + '/case/turns') return {version: 1};
     throw Error('unexpected write ' + path);
@@ -284,11 +407,12 @@ it('keeps the inquiry and hands the exact exploratory draft request to procureme
       await flushPromises();
     }
     const writes = api.mock.calls.filter(([, init]) => init?.method === 'POST');
-    expect(writes.map(([path]) => path)).toEqual(['/v1/assistant/inquiries', intake, root, root + '/case/turns']);
+    expect(writes.map(([path]) => path)).toEqual([intake, intake, root, root + '/case/turns']);
     const body = (i: number) => JSON.parse(String(writes[i][1]?.body));
-    expect(body(1)).toEqual({content: draft, context: []});
-    expect(body(2)).toEqual({business_type: 'procurement', procurement_intake: body(1)});
-    expect(body(3)).toMatchObject({content: draft, expected_version: 0});
+    expect(body(0)).toEqual({content: question, context: [], unified: true});
+    expect(body(1)).toEqual({content: draft, context: ['code-seat'], item_id: 'code-seat', unified: true});
+    expect(body(2)).toEqual({business_type: 'procurement', procurement_intake: {...body(1), intake_key: 'ik-multi-1'}});
+    expect(body(3)).toMatchObject({content: draft, expected_version: 0, intake_key: 'ik-multi-1'});
     expect(body(3).facts).toBeUndefined();
     expect(page.get('[aria-label="采购咨询记录"]').text()).toContain(question);
     expect(page.emitted('select')).toEqual([['case']]);

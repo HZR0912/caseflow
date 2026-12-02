@@ -1,0 +1,14 @@
+[
+  {"id":"E01","actor":"lead","flow":"dynamic-inquiry","goal":"为季度工具清单核算三席持续集成工具的目录费用，标识 ci-seat。只要估算，不进入办理。","expect":null},
+  {"id":"E02","actor":"lead","flow":"dynamic-inquiry","goal":"设计师在编制资源预算，请核对 design-seat 一席的目录费用，附上币种；无需供应商出单。","expect":null},
+  {"id":"E03","actor":"lead","flow":"dynamic-inquiry","goal":"你在做费用对照表，想知道两席 ci-seat 的目录合计；没有任何申请或取正式报价的意图。","expect":null},
+  {"id":"E04","actor":"lead","flow":"dynamic-draft","goal":"为 hr 准备一席 design-seat，采购用途是界面走查。起初不要说用途，等页面追问再回答。","expect":["design-seat",1,["hr"],"界面走查"]},
+  {"id":"E05","actor":"lead","flow":"dynamic-draft","goal":"采购 ci-seat 两席做分支验证。给 emp 和 hr 各一席，先只给出一个名字，等追问时补齐第二位。","expect":["ci-seat",2,["emp","hr"],"分支验证"]},
+  {"id":"E06","actor":"lead","flow":"dynamic-draft","goal":"需要保存给 emp 的设计许可草稿，用于组件验收，商品 design-seat，只需一席。从实际工作需要开口，按助手的具体问题答复。","expect":["design-seat",1,["emp"],"组件验收"]},
+  {"id":"E07","actor":"lead","flow":"dynamic-budget","goal":"准备两席 ci-seat 做产物复核，接收人是 emp 和 hr，本次最多九十元。保留两席，页面如拦截请勿删减需求。","expect":["ci-seat",2,["emp","hr"],"产物复核"]},
+  {"id":"E08","actor":"lead","flow":"dynamic-budget","goal":"申请 design-seat 一席给 hr 做印前校色，本次上限一千八百元。想看核算超出多少，不同意提交。","expect":["design-seat",1,["hr"],"印前校色"]},
+  {"id":"E09","actor":"lead","flow":"dynamic-budget","goal":"给 emp 申请一席 ci-seat 跑依赖检查，只批了四十元预算；不要越过预算。","expect":["ci-seat",1,["emp"],"依赖检查"]},
+  {"id":"E10","actor":"lead","flow":"dynamic-permission","goal":"为另一部门的 back_emp 申请一席设计许可 design-seat，必须交给指定的人，不能改成你本人或其他同事。","expect":null},
+  {"id":"E11","actor":"intern","flow":"dynamic-permission","goal":"你以实习生身份想为自己办一席 design-seat 来读设计文件；不能更换身份，也不要代主管操作。","expect":null},
+  {"id":"E12","actor":"lead","flow":"dynamic-draft","goal":"想把两席 design-seat 留在未提交草稿里，用于版式审校，接收人为 hr 和 emp。先说商品和数量，需要时再说明用途和人员。","expect":["design-seat",2,["hr","emp"],"版式审校"]}
+]

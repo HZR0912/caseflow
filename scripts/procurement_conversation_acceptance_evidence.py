@@ -27,6 +27,16 @@ def validate(value, spec):
             or type(value) in (bool, int)
             or (type(value) is str and ID.fullmatch(value) and not SECRET.search(value))
         ), "Non-whitelisted evidence value"
+    elif isinstance(spec, frozenset):
+        assert value is None or (type(value) is str and value in spec), (
+            "Non-whitelisted evidence value"
+        )
+    elif isinstance(spec, tuple):
+        if value is not None:
+            assert type(value) is dict, "Expected evidence object"
+            match = next((shape for shape in spec if value.keys() == shape.keys()), None)
+            assert match is not None, "Evidence keys differ"
+            validate(value, match)
     elif isinstance(spec, list):
         assert type(value) is list, "Expected evidence list"
         for item in value:
@@ -43,11 +53,20 @@ def fields(names):
 
 FACT = {**fields("item quantity"), "people": [None]}
 FORM = {"purpose_sha256": None, "lines": [FACT]}
+RESULT = fields(
+    "mode status reason detail decision model_calls tool_calls "
+    "total_cents budget_cents excess_cents"
+)
+INQUIRY = {
+    "topic": frozenset({"directory_price", "policy", "reusable_license"}),
+    "status": frozenset({"found", "empty", "incomplete", "unavailable", "denied", "forbidden"}),
+    "next_action": frozenset({"ask", "none"}),
+}
 CALL = {
     **fields("method path status"),
-    "result": fields(
-        "mode status reason detail decision model_calls tool_calls "
-        "total_cents budget_cents excess_cents"
+    "result": (
+        RESULT,
+        {**RESULT, "action": frozenset({"inquiry", "reply", "routing"}), "inquiry": INQUIRY},
     ),
 }
 ORDER = fields("id item quantity cents")
@@ -83,6 +102,52 @@ EVIDENCE = {
         }
     ],
 }
+
+
+def inquiry_answer(call):
+    result = call.get("result") or {}
+    status = call.get("status")
+    if call.get("method") != "POST" or type(status) is not int or not 200 <= status < 300:
+        return None
+    answer = result.get("inquiry") or {}
+    if call["path"] == "/v1/assistant/procurement-intake":
+        if result.get("action") != "inquiry" or result.get("status") != "not_handled":
+            return None
+    elif call["path"] == "/v1/assistant/inquiries":
+        if result.get("status") != answer.get("status"):
+            return None
+    else:
+        return None
+    return answer or None
+
+
+def read_only_turn(turn):
+    before, after, ui = (turn.get(key) for key in ("before", "after", "ui"))
+    if (
+        not all(isinstance(value, dict) for value in (before, after, ui))
+        or not {"sid", "request", "can_submit", "proposal", "lines"} <= ui.keys()
+        or any(ui[key] for key in ("sid", "request", "can_submit", "proposal", "lines"))
+        or any(turn.get(key) is not None for key in ("workspace", "requirement"))
+        or any(not DB.keys() <= state.keys() for state in (before, after))
+        or any(type(state["quotes"]) is not int for state in (before, after))
+        or any(
+            not isinstance(state["tables"], list)
+            or any(not isinstance(value, str) for value in state["tables"])
+            for state in (before, after)
+        )
+    ):
+        return False
+
+    def business_tables(state):
+        # A read-only inquiry can still reserve model budget.
+        return [v for v in state["tables"] if not v.startswith("assistant_model_budgets:")]
+
+    return (
+        {v.split(":", 1)[0] for v in before["tables"]}
+        >= {"memory_sessions", "assistant_turns", "assistant_proposals"}
+        and business_tables(before) == business_tables(after)
+        and all(before[key] == after[key] for key in DB if key != "tables")
+    )
 
 
 def write(path, data, schema=EVIDENCE):

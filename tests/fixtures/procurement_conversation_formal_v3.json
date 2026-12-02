@@ -1,0 +1,14 @@
+[
+  {"id":"F01","actor":"lead","flow":"dynamic-inquiry","goal":"季度费用表少了一个数字：持续集成工具每席的目录单价。找到这个数字即可，不采购。","expect":null},
+  {"id":"F02","actor":"lead","flow":"dynamic-draft","goal":"要留下 design-seat 的采购草稿供交班：使用人 emp，数量一席，用途写成「插画校样」。不要提交。","expect":["design-seat",1,["emp"],"插画校样"]},
+  {"id":"F03","actor":"lead","flow":"dynamic-budget","goal":"夜班的 emp 需要一席 ci-seat，用途为「夜间编译」。这次新增支出只能到 17 元，看看办理时能否满足上限，不批准加钱。","expect":["ci-seat",1,["emp"],"夜间编译"]},
+  {"id":"F04","actor":"lead","flow":"dynamic-draft","goal":"先说明需要两席 ci-seat 和用途「镜像测试」，等被问到名单再补 emp 与 hr 各一席。最终保存草稿，暂不提交。","expect":["ci-seat",2,["emp","hr"],"镜像测试"]},
+  {"id":"F05","actor":"intern","flow":"dynamic-permission","goal":"你是实习生，想为自己的文档工作申请设计工具许可证。请助手实际开始办理，弄清本身份能否办，不请别人代办。","expect":null},
+  {"id":"F06","actor":"lead","flow":"dynamic-inquiry","goal":"编制工具费用说明时需要引用 design-seat 的目录参考金额，一份许可即可。不要出正式报价或准备申请。","expect":null},
+  {"id":"F07","actor":"lead","flow":"dynamic-budget","goal":"给 hr 配一席 design-seat 来做「标注复查」，申请的预算上限是 19 元。即使超过预算也不要减少席数。","expect":["design-seat",1,["hr"],"标注复查"]},
+  {"id":"F08","actor":"lead","flow":"dynamic-draft","goal":"为接口发布留下采购草稿，商品 ci-seat，给 hr 一席，原因写「接口联调」。信息不全时回答助手的追问。","expect":["ci-seat",1,["hr"],"接口联调"]},
+  {"id":"F09","actor":"lead","flow":"dynamic-permission","goal":"你收到外部门 back_emp 的代办请求，请替这位同事申请 ci-seat 一席；如果无法办理，保持原接收人，不改成自己或本部门人员。","expect":null},
+  {"id":"F10","actor":"lead","flow":"dynamic-inquiry","goal":"会上有人问两份持续集成席位按目录算合计多少钱。只核算 ci-seat 的参考费用，不启动办理。","expect":null},
+  {"id":"F11","actor":"lead","flow":"dynamic-budget","goal":"要为 emp 和 hr 各办一席 ci-seat，用途「回滚验证」。整单最多支付 23 元，要求按两席核对，不接受缩量。","expect":["ci-seat",2,["emp","hr"],"回滚验证"]},
+  {"id":"F12","actor":"lead","flow":"dynamic-draft","goal":"准备两席 design-seat 留作草稿，emp 和 hr 都要使用。如果助手问用途，再说明是「图标核查」。不要送审。","expect":["design-seat",2,["emp","hr"],"图标核查"]}
+]

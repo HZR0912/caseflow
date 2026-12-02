@@ -121,7 +121,7 @@ class Conversations:
             await conn.execute(f"DELETE FROM {table} WHERE session_id=%s", (sid,))
         await conn.execute(
             "UPDATE memory_sessions SET deleted_at=COALESCE(deleted_at,now()), "
-            "current_revision=NULL WHERE id=%s",
+            "current_revision=NULL, procurement_budget_summary=NULL WHERE id=%s",
             (sid,),
         )
 
@@ -339,10 +339,78 @@ class Conversations:
                 ],
             }
 
-    async def turn(self, subject, sid, body):
+    async def turn(self, subject, sid, body, *, interpreter_model=None, settings=None):
         view = await self.get(subject, sid)
         safe = self.safe({"content": body.content, "facts": body.facts})
         fingerprint = digest(body.model_dump(mode="json"))
+        interpreted = None
+        cached = None
+        prefetched_catalog = None
+        has_non_hint_facts = any(k != "procurement_item_id" for k in body.facts)
+        # Strictly outside any conversation advisory lock or write transaction.
+        if (
+            view["business_type"] == "procurement"
+            and not view["submissions"]
+            and body.routing_key is None
+            and (not has_non_hint_facts or body.intake_key is not None)
+            and view["version"] == body.expected_version
+        ):
+            import httpx
+            from fastapi import HTTPException
+
+            from core.assistant.procurement_dialogue import revocation_kind
+            from core.assistant.procurement_interpreter import (
+                INTAKE_CACHE,
+                ProcurementInterpreter,
+                is_affirmative_only,
+                is_short_chitchat,
+            )
+
+            text = safe["content"]
+            async with self.approvals.connection() as rconn:
+                already_saved = await (
+                    await rconn.execute(
+                        "SELECT 1 FROM assistant_turns WHERE session_id=%s AND turn_key=%s",
+                        (sid, str(body.turn_key)),
+                    )
+                ).fetchone()
+            if not already_saved:
+                cached = (
+                    INTAKE_CACHE.get(subject.tenant, subject.id, body.intake_key, content=text)
+                    if body.intake_key is not None
+                    else None
+                )
+                if body.intake_key is not None and cached is None:
+                    raise ApprovalError(409, "assistant_procurement_intake_expired")
+                if cached is None and (
+                    not has_non_hint_facts
+                    and not procurement_conversation.blocks_append_interpretation(
+                        text, (view["turns"] or [{}])[-1]
+                    )
+                    and not is_affirmative_only(text)
+                    and not is_short_chitchat(text)
+                    and not revocation_kind(text)
+                    and not procurement_conversation.requests_draft_quote(text)
+                    and interpreter_model is not None
+                    and interpreter_model.readiness() is None
+                ):
+                    request = getattr(self.adapters, "http_request", None)
+                    if request is not None:
+                        try:
+                            prefetched_catalog = await procurement_conversation.authorized_catalog(
+                                request, subject
+                            )
+                        except (httpx.HTTPError, TimeoutError, HTTPException, ApprovalError):
+                            prefetched_catalog = []
+                    interpreter = ProcurementInterpreter(
+                        interpreter_model, self.approvals, settings
+                    )
+                    interpreted = await interpreter.interpret(
+                        text,
+                        catalog=prefetched_catalog or [],
+                        scoreboard=procurement_conversation.interpreter_scoreboard(view),
+                        recent_turns=procurement_conversation.recent_turns_summary(view),
+                    )
         async with (
             self.approvals.session("assistant:" + sid, wait_for_lock=True) as (conn, _),
             conn.transaction(),
@@ -440,8 +508,28 @@ class Conversations:
                 safe["requirement_state"] = view.get("requirement_state", {})
                 read_only = bool(followup.get("procurement_reply"))
             elif row["business_type"] == "procurement":
+                if cached is not None and not has_non_hint_facts:
+                    last = (view["turns"] or [{}])[-1]
+                    if (version == 1 and cached.parent_key is not None) or (
+                        version > 1
+                        and (
+                            cached.parent_key is None
+                            or cached.parent_key != last.get("intake_key")
+                            or cached.chain_id != last.get("intake_chain")
+                        )
+                    ):
+                        raise ApprovalError(409, "assistant_procurement_intake_chain_mismatch")
+                    safe["intake_key"] = str(body.intake_key)
+                    safe["intake_chain"] = cached.chain_id
                 state, reply, read_only = await procurement_conversation.process(
-                    self, subject, view, safe, conn
+                    self,
+                    subject,
+                    view,
+                    safe,
+                    conn,
+                    interpreted=interpreted,
+                    catalog=prefetched_catalog,
+                    cached_intake=cached if not has_non_hint_facts else None,
                 )
                 safe["requirement_state"] = state
                 if reply:

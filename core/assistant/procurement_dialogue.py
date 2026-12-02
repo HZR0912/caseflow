@@ -7,10 +7,12 @@ from core.assistant.procurement_goal import (
     BUDGET,
     CONDITIONAL,
     FILL,
+    FUZZY,
     INQUIRY,
     MONEY,
     NAMED_PURCHASE_APPLICATION,
     NEGATED,
+    NO_NEW_PURCHASE,
     NUMBER,
     QUANTITY,
     SELF_NAMES,
@@ -72,7 +74,7 @@ _SELF_HOLD = re.compile(rf"(?P<recipient>{_SELF_NAME})\s*(?:预留|留)\s*(?:{NU
 _PRONOUN = rf"(?:他们|她们|这两位|这几位|两人|他|她|这位|那位|此人|{_SELF_NAME})"
 _BUY_FOR = re.compile(
     r"^(?:请|麻烦|帮忙|我要|我想|帮我|先|就|只|这次|直接|\s)*"
-    r"(?:给|为|替|帮)\s*(?P<recipient>.+?)\s*(?:申请(?:采购)?|办理|购买|订购|采购|买|办|预留|留)"
+    r"(?:给|为|替|帮)\s*(?P<recipient>.+?)\s*(?:申请(?:采购)?|办理|购买|订购|采购|买|办|开|来|预留|留)"
     rf"\s*(?=(?:{NUMBER})\s*{UNITS}|[`“‘「『《\"']?[A-Za-z0-9_-]+-seat(?![A-Za-z0-9_-])|$)"
 )
 _REQUESTER = re.compile(rf"(?:{_SELF_NAME})\s*(?:办理?|购买|订购|采购|申请|买|预留|留)")
@@ -417,6 +419,17 @@ def _line_update(text, prior, directory, subject_id, *, bare_roster=False):
             return _department_roster_update(local, group, directory)
         local["assignees_unmatched"] = True
         return local
+    if not bare_roster:
+        tokens, _ = _recipient_tokens(directory)
+        for raw in _explicit_recipient_slots(text):
+            parts = [
+                part for name in _RECIPIENT_JOIN.split(raw) if (part := _clean_recipient(name))
+            ]
+            known = [p for p in parts if p in tokens or re.fullmatch(_PRONOUN, p)]
+            unspecified = any(_UNSPECIFIED_RECIPIENT.fullmatch(p) for p in parts)
+            if unspecified or (known and len(parts) > len(known) and raw not in tokens):
+                local["assignees_unmatched"] = True
+                return local
     ids, named, unmatched = _roster(text, local, directory, subject_id, bare=bare_roster)
     if ids or "assignee_ids" in local:
         local["assignee_ids"] = ids
@@ -529,13 +542,47 @@ def _bare_department_roster(text):
     )
 
 
-def recipient_scope_blocked(text, directory):
+def _clean_recipient(raw):
+    return raw.strip(" \t\r\n，。；！!\"'“”‘’")
+
+
+def _recipient_noise(raw):
+    return bool(
+        re.search(
+            r"-seat$|^sku[-_]|许可|席位|工具|预算|用途|项目|流水线|构建|测试|系统|软件", raw, re.I
+        )
+    )
+
+
+def _explicit_unknown_person(raw, tokens):
+    return bool(
+        raw
+        and raw not in tokens
+        and not re.fullmatch(_PRONOUN, raw)
+        and not _UNSPECIFIED_RECIPIENT.fullmatch(raw)
+        and not _recipient_noise(raw)
+        and (
+            _EXPLICIT_RECIPIENT.fullmatch(raw)
+            or re.match(r"(?:外部|外包|供应商|客户|其他部门)", raw)
+        )
+    )
+
+
+def recipient_scope_blocked(text, directory, *, bare=False):
     """Only the selectable directory can verify an explicit person, never a hidden lookup."""
     tokens, _ = _recipient_tokens(directory)
-    bare = text.strip(" ，。；！!")
-    if _bare_department_roster(bare):
-        return _mixed_department_scope_blocked(bare, tokens)
-    for raw in _explicit_recipient_slots(text):
+    label = text.strip(" ，。；！!")
+    if _bare_department_roster(label):
+        return _mixed_department_scope_blocked(label, tokens)
+    slots = (
+        [label]
+        if bare
+        and _BARE_ROSTER.fullmatch(label)
+        and not QUANTITY.search(label)
+        and _action_part(label) == label
+        else []
+    )
+    for raw in [*_explicit_recipient_slots(text), *slots]:
         if _DEPARTMENT_ROSTER.search(raw):
             if _mixed_department_scope_blocked(raw, tokens):
                 return True
@@ -547,19 +594,197 @@ def recipient_scope_blocked(text, directory):
             department, raw = qualified["department"], qualified["name"]
         if annotated := _ANNOTATED_RECIPIENT_ID.fullmatch(raw):
             raw = annotated[1]
-        names = [raw] if raw in tokens else _RECIPIENT_JOIN.split(raw)
-        if not all(
-            name in tokens
-            or re.fullmatch(_PRONOUN, name)
-            or (_EXPLICIT_RECIPIENT.fullmatch(name) and not _UNSPECIFIED_RECIPIENT.fullmatch(name))
-            for name in names
-        ):
-            continue
-        if department and department not in {directory["department_id"], "本部门", "我们部门"}:
+        names = (
+            [_clean_recipient(raw)]
+            if raw in tokens
+            else [_clean_recipient(name) for name in _RECIPIENT_JOIN.split(raw)]
+        )
+        if department and department not in {
+            directory["department_id"],
+            "本部门",
+            "我们部门",
+            "同部门",
+            "我同部门",
+        }:
             return True
-        if any(name not in tokens and not re.fullmatch(_PRONOUN, name) for name in names):
+        if any(_explicit_unknown_person(name, tokens) for name in names):
             return True
     return False
+
+
+def resolve_interpreted_recipients(recipients, directory, subject_id) -> tuple[list[str], bool]:
+    """Resolve interpreter-extracted recipients strictly against caller's visible directory."""
+    if not recipients:
+        return [], False
+    tokens, _ = _recipient_tokens(directory)
+    visible = {
+        p["id"] for p in directory["items"] if p["department_id"] == directory["department_id"]
+    }
+    resolved: list[str] = []
+    for entry in recipients:
+        raw = entry.strip(" \t\r\n，。；！!\"'“”‘’") if isinstance(entry, str) else ""
+        if not raw:
+            continue
+        if _DEPARTMENT_ROSTER.search(raw):
+            if _mixed_department_scope_blocked(raw, tokens):
+                return [], True
+            continue
+        if _UNSPECIFIED_RECIPIENT.fullmatch(raw) or re.search(r"(?:部门|部|组|团队)$", raw):
+            continue
+        department = None
+        if qualified := _DEPT_RECIPIENT.fullmatch(raw):
+            department, raw = qualified["department"], qualified["name"]
+            if department not in {
+                directory["department_id"],
+                "本部门",
+                "我们部门",
+                "同部门",
+                "我同部门",
+            }:
+                return [], True
+        if annotated := _ANNOTATED_RECIPIENT_ID.fullmatch(raw):
+            raw = annotated[1]
+        parts = [raw] if raw in tokens or raw in SELF_NAMES else _RECIPIENT_JOIN.split(raw)
+        for part in parts:
+            part = part.strip()
+            if not part:
+                continue
+            if part in SELF_NAMES:
+                if subject_id not in visible:
+                    return [], True
+                resolved.append(subject_id)
+            elif part in tokens:
+                resolved.append(tokens[part])
+            elif (
+                re.fullmatch(_PRONOUN, part)
+                or _UNSPECIFIED_RECIPIENT.fullmatch(part)
+                or _recipient_noise(part)
+            ):
+                continue
+            elif _explicit_unknown_person(part, tokens):
+                return [], True
+    return list(dict.fromkeys(resolved)), False
+
+
+def merge_interpreted_procurement(
+    state: dict,
+    prior: dict,
+    interpreted,
+    *,
+    text: str,
+    catalog: list[dict],
+    resolved_assignees: list[str],
+) -> dict:
+    """Deterministically merge schema-validated, catalog-checked interpreter slots onto state."""
+    state = dict(state or {})
+    if state.get("intent") == "withdrawn" or revocation_kind(text) or is_procurement_question(text):
+        return state
+    if state.get("intent") not in {"start", "conditional"}:
+        state["intent"] = "start"
+    valid_skus = {item["item_id"] for item in catalog if item.get("item_id")}
+    interp_item = (
+        interpreted.item_id if interpreted.item_id and interpreted.item_id in valid_skus else None
+    )
+    lines = _load_lines(state)
+    prior_lines = _load_lines(prior or {})
+    active = state.get("active_item_id")
+    target = None
+    if interp_item:
+        if interp_item in lines:
+            target = interp_item
+        elif None in lines:
+            previous = list(lines.items())
+            lines.clear()
+            lines.update((interp_item if k is None else k, v) for k, v in previous)
+            target = interp_item
+        elif not lines:
+            lines[interp_item] = {}
+            target = interp_item
+        elif (
+            active in lines
+            and active != interp_item
+            and (_REPLACE_SKU.search(text) or re.search(r"换成|换为|改为|改买|改用|替换", text))
+        ):
+            lines = {
+                interp_item if k == active else k: (
+                    {**v, "topup": "none", "topup_limit": None} if k == active else v
+                )
+                for k, v in lines.items()
+            }
+            target = interp_item
+        elif len(lines) < _MAX_LINES:
+            lines[interp_item] = {}
+            target = interp_item
+        else:
+            return state
+    else:
+        if _APPEND.search(text):
+            return state
+        if active in lines:
+            target = active
+        elif len(lines) == 1:
+            target = next(iter(lines))
+        elif None in lines:
+            target = None
+        elif (
+            interpreted.quantity is not None
+            or resolved_assignees
+            or interpreted.prefer_reuse is True
+        ):
+            lines[None] = {}
+            target = None
+
+    if target in lines:
+        line = dict(lines[target])
+        prior_line = prior_lines.get(target) or {}
+        if interpreted.quantity is not None and not FUZZY.search(text):
+            old_qty = prior_line.get("quantity")
+            if line.get("quantity") is None or line.get("quantity") == old_qty:
+                if 1 <= interpreted.quantity <= 10:
+                    if old_qty is not None and interpreted.quantity != old_qty:
+                        line.update(topup="none", topup_limit=None)
+                    line["quantity"] = interpreted.quantity
+                    line["quantity_pending"] = False
+                else:
+                    line["quantity"] = None
+                    line["quantity_pending"] = True
+        if (
+            resolved_assignees
+            and not line.get("assignees_unmatched")
+            and not line.get("department_roster_issue")
+            and not _ROSTER_EDIT.search(text)
+            and not has_department_roster_request(text)
+        ):
+            if _ROSTER_SET.search(text) or not line.get("assignee_ids"):
+                line["assignee_ids"] = list(dict.fromkeys(resolved_assignees))
+            else:
+                line["assignee_ids"] = list(
+                    dict.fromkeys([*(line.get("assignee_ids") or []), *resolved_assignees])
+                )
+            line.pop("assignees_unmatched", None)
+            line.pop("department_roster_issue", None)
+        if interpreted.prefer_reuse is True and not line.get("reuse"):
+            line["reuse"] = "preferred"
+            line.setdefault("topup", "none")
+        lines[target] = line
+        if target is not None:
+            state["active_item_id"] = target
+
+    if interpreted.purpose and (
+        not state.get("purpose") or state.get("purpose") == (prior or {}).get("purpose")
+    ):
+        state["purpose"] = interpreted.purpose[:200]
+    if interpreted.budget_cents is not None and (
+        state.get("budget_pending")
+        or state.get("budget_cents") is None
+        or state.get("budget_cents") == (prior or {}).get("budget_cents")
+    ):
+        state["budget_cents"] = interpreted.budget_cents
+        state["budget_pending"] = False
+
+    _project_lines(state, lines)
+    _pending_purpose(state, lines)
+    return state
 
 
 def _shared_update(state, text, action):
@@ -800,7 +1025,9 @@ def apply_procurement_turn(
         if not clause or _NEGATED_EDIT.search(clause):
             continue
         matches = list(dict.fromkeys(item for _, _, item in _mentions(clause, catalog)))
-        if NEGATED.search(clause) and not _REVOKE_TOPUP.search(clause):
+        if NEGATED.search(clause) and not (
+            _REVOKE_TOPUP.search(clause) or NO_NEW_PURCHASE.search(clause)
+        ):
             continue
         parallel = QUANTITY.search(clause) and (
             cold_order or START.search(clause) or clause.startswith(("以及", "和", "及"))

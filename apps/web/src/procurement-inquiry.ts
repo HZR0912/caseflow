@@ -46,12 +46,52 @@ export function requestProcurementInquiry(
   return write("/v1/assistant/inquiries", input);
 }
 
-export type ProcurementIntakeInput = { content: string; context: string[] };
-type ProcurementIntakeResult = {
-  status: 'ready' | 'clarify' | 'condition_not_met' | 'unavailable' | 'forbidden' | 'not_handled';
-  requirement?: { item_id?: string; lines?: { item_id: string }[] };
-  ask?: { question: string } | null;
+export type ProcurementIntakeInput = {
+  content: string;
+  context: string[];
+  item_id?: string;
+  unified?: boolean;
+  intake_key?: string;
 };
+
+export type ProcurementIntakeRouting = {
+  kind: 'business' | 'elsewhere';
+  business?: 'procurement' | 'onboarding' | 'offboarding' | 'role_change' | null;
+  second?: 'procurement' | 'onboarding' | 'offboarding' | 'role_change' | null;
+  target?: 'cancel' | 'refund' | null;
+  can_start?: boolean;
+  can_start_second?: boolean;
+  message?: string | null;
+};
+
+export type ProcurementIntakeResult = {
+  intent: string;
+  status: 'ready' | 'clarify' | 'condition_not_met' | 'forbidden' | 'unavailable' | 'not_handled';
+  requirement?: Record<string, unknown> & {
+    item_id?: string;
+    lines?: Array<{ item_id?: string }>;
+  };
+  ask?: {
+    type?: string;
+    question: string;
+    options?: Array<{ value: string; label: string }>;
+  } | null;
+  inventory?: Record<string, unknown>;
+  action?:
+    | 'start_procurement'
+    | 'clarify'
+    | 'inquiry'
+    | 'reply'
+    | 'route_business'
+    | 'forbidden'
+    | 'condition_not_met'
+    | 'unavailable';
+  reply?: string | null;
+  inquiry?: ProcurementInquiryResult | null;
+  routing?: ProcurementIntakeRouting | null;
+  intake_key?: string | null;
+};
+
 export function requestProcurementIntake(
   write: (path: string, body: ProcurementIntakeInput) => Promise<ProcurementIntakeResult>,
   input: ProcurementIntakeInput,

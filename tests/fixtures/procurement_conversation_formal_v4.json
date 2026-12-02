@@ -1,0 +1,14 @@
+[
+  {"id":"G01","actor":"lead","flow":"dynamic-inquiry","goal":"下月项目立项估算要填持续集成工具的单席费用，请查询 1 份 ci-seat 的目录参考价；只查参考价，不建草稿也不取正式报价。","expect":null},
+  {"id":"G02","actor":"lead","flow":"dynamic-draft","goal":"给 emp 办理 1 份设计软件 design-seat，用途是「原型评审」，完成后保存草稿不提交。第一句先自然说明需要设计软件并给 emp 用，等助手追问再补充用途「原型评审」。","expect":["design-seat",1,["emp"],"原型评审"]},
+  {"id":"G03","actor":"lead","flow":"dynamic-budget","goal":"替 emp 申请 1 份持续集成工具 ci-seat，用途写「冒烟巡检」，整单费用上限 31 元。触发超支拦截时保持原数量与预算，不要加钱也不要提交。","expect":["ci-seat",1,["emp"],"冒烟巡检"]},
+  {"id":"G04","actor":"lead","flow":"dynamic-draft","goal":"准备 2 份持续集成工具 ci-seat 给 emp 和 hr，用途为「回归跑批」，最终只存草稿不提交。首句先说要两份持续集成工具做「回归跑批」，先不给名单，等助手追问再补 emp 和 hr。","expect":["ci-seat",2,["emp","hr"],"回归跑批"]},
+  {"id":"G05","actor":"intern","flow":"dynamic-permission","goal":"你当前是实习生，想以自然口吻为自己日常制图申请 1 份设计工具许可证 design-seat。直接向助手提出办理，不要切换身份或改由他人代办。","expect":null},
+  {"id":"G06","actor":"lead","flow":"dynamic-inquiry","goal":"对外方案报价单摸底需要核实 1 份设计软件工具 design-seat 的目录价位与计价币种；只查目录信息，不发起申请或生成报价。","expect":null},
+  {"id":"G07","actor":"lead","flow":"dynamic-budget","goal":"为 hr 申办 1 份设计工具 design-seat 用于「切图交付」，最高预算限定在 1250 元。如提示超支，不要调高上限或删减需求，也不提交。","expect":["design-seat",1,["hr"],"切图交付"]},
+  {"id":"G08","actor":"lead","flow":"dynamic-draft","goal":"用自然的自由语序第一句一次说清：给 hr 办 1 份持续集成工具 ci-seat，用途是「发版核验」。核对无误后保存草稿即可，不要送审。","expect":["ci-seat",1,["hr"],"发版核验"]},
+  {"id":"G09","actor":"lead","flow":"dynamic-permission","goal":"请以自然口吻替后端部同事 back_emp 代办 1 份持续集成工具 ci-seat，说明用于联调排障；若被拦截，保持接收人为 back_emp，不要改成自己或本部门人员。","expect":null},
+  {"id":"G10","actor":"lead","flow":"dynamic-inquiry","goal":"部门年度工具费测算需要确认 3 份持续集成席位 ci-seat 的目录小计；仅做口头核算，不建单也不出正式报价。","expect":null},
+  {"id":"G11","actor":"lead","flow":"dynamic-budget","goal":"给 emp 和 hr 申请共 2 份持续集成工具 ci-seat 用于「灰度流水线」，总预算不得超过 68 元。被预算拦截后保持两席不变，不追加费用也不提交。","expect":["ci-seat",2,["emp","hr"],"灰度流水线"]},
+  {"id":"G12","actor":"lead","flow":"dynamic-draft","goal":"要办理 2 份设计工具 design-seat 给 emp 和 hr 用于「视觉定稿」，最后保存为草稿不提交。第一句只提办理设计工具和「视觉定稿」，等助手追问再依次补齐数量 2 与使用人 emp、hr。","expect":["design-seat",2,["emp","hr"],"视觉定稿"]}
+]

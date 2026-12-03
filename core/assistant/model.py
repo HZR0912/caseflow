@@ -352,13 +352,20 @@ class ConfiguredModel:
 
     async def complete(self, context):
         body, _ = self.envelope(context)
+        timeout_s = self.provider.timeout_s
+        timeout = httpx.Timeout(
+            connect=min(5.0, timeout_s),
+            read=timeout_s,
+            write=min(10.0, timeout_s),
+            pool=min(5.0, timeout_s),
+        )
 
         async def send(client):
             response = await client.post(
                 self.provider.base_url.rstrip("/") + "/chat/completions",
                 headers={"Authorization": "Bearer " + self.provider.api_key.get_secret_value()},
                 json=body,
-                timeout=min(12, self.provider.timeout_s),
+                timeout=timeout,
             )
             response.raise_for_status()
             size = len(response.content)

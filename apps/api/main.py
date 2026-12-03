@@ -80,11 +80,16 @@ async def lifespan(app: FastAPI):
     )
     try:
         await pool.open()
-        async with httpx.AsyncClient(follow_redirects=False, trust_env=False) as supplier_client:
+        async with (
+            httpx.AsyncClient(follow_redirects=False, trust_env=False) as supplier_client,
+            httpx.AsyncClient(follow_redirects=False, trust_env=False) as assistant_model_client,
+        ):
             app.state.supplier_client = supplier_client
+            app.state.assistant_model_client = assistant_model_client
             yield
     finally:
         app.state.supplier_client = None
+        app.state.assistant_model_client = None
         await pool.close()
         await app.state.policy.aclose()
         await app.state.observability.close()

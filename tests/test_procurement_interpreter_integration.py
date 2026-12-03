@@ -1,4 +1,4 @@
-"""Integration tests for Plan A procurement interpreter against real PG/OPA/MockCorp.
+"""Procurement model wiring and integration tests against real PG/OPA/MockCorp.
 
 Uses explicit ScriptedModel dependency overrides (zero external LLM calls).
 """
@@ -12,17 +12,61 @@ from uuid import uuid4
 import httpx
 import pytest
 from apps.api.assistant import interpreter_model
+from apps.api.main import lifespan
+from apps.api.settings import Settings
 from core.assistant.model import Reply
 from core.assistant.procurement_interpreter import INTAKE_CACHE
+from fastapi import FastAPI, Request
 
 from tests.test_d2_assistant_integration import BASE, ok, post
 from tests.test_p0_p1_http_closure import auth, closed, opa_server
 from tests.test_p7_procurement_integration import procurement
 
 __all__ = ["closed", "opa_server", "procurement"]
-pytestmark = pytest.mark.integration
 
 INTAKE = "/v1/assistant/procurement-intake"
+
+
+async def test_interpreter_model_reuses_shared_client_and_falls_back_without_lifespan():
+    app = FastAPI()
+    app.state.settings = Settings(_env_file=None)
+    request = Request({"type": "http", "app": app})
+
+    fallback = interpreter_model(request)
+    assert fallback.client is None
+    assert fallback.response_format == "json_object"
+
+    async with httpx.AsyncClient(follow_redirects=False, trust_env=False) as client:
+        app.state.assistant_model_client = client
+        first, second = interpreter_model(request), interpreter_model(request)
+        assert first is not second
+        assert first.client is second.client is client
+        assert not client.is_closed
+        assert first.response_format == "json_object"
+
+    app.state.assistant_model_client = None
+    assert interpreter_model(request).client is None
+
+
+@pytest.mark.integration
+async def test_lifespan_owns_the_assistant_model_client(approval_connections):
+    app = FastAPI()
+    request = Request({"type": "http", "app": app})
+
+    async with lifespan(app):
+        client = app.state.assistant_model_client
+        supplier = app.state.supplier_client
+        assert isinstance(client, httpx.AsyncClient)
+        assert client is not supplier
+        assert not client.is_closed
+        assert not client.follow_redirects
+        assert not client.trust_env
+        assert interpreter_model(request).client is client
+
+    assert client.is_closed
+    assert supplier.is_closed
+    assert app.state.assistant_model_client is None
+    assert interpreter_model(request).client is None
 
 
 class ScriptedInterpreterModel:
@@ -67,6 +111,7 @@ def install_interpreter(c, model):
     c["api"].dependency_overrides[interpreter_model] = lambda: model
 
 
+@pytest.mark.integration
 async def test_free_word_order_apply_budget_and_single_call_with_no_locks(procurement):
     """Verify natural SKU + budget readback, 1 call on intake->create->turn0, and 0 DB locks."""
     c = procurement
@@ -214,6 +259,7 @@ async def test_free_word_order_apply_budget_and_single_call_with_no_locks(procur
     assert c["store"].snapshot(c["tenant"]) == before
 
 
+@pytest.mark.integration
 async def test_read_only_inquiries_entry_and_mid_conversation(procurement):
     c = procurement
     api, who = c["client"], "emp"
@@ -307,6 +353,7 @@ async def test_read_only_inquiries_entry_and_mid_conversation(procurement):
     assert c["store"].snapshot(c["tenant"]) == before
 
 
+@pytest.mark.integration
 async def test_intern_and_cross_dept_recipient_forbidden_zero_writes(procurement):
     c = procurement
     api = c["client"]
@@ -387,6 +434,7 @@ async def test_intern_and_cross_dept_recipient_forbidden_zero_writes(procurement
     assert c["store"].snapshot(c["tenant"]) == before
 
 
+@pytest.mark.integration
 async def test_guards_chitchat_out_of_scope_other_business_and_fallback(procurement):
     c = procurement
     api, who = c["client"], "emp"
@@ -569,6 +617,7 @@ async def test_guards_chitchat_out_of_scope_other_business_and_fallback(procurem
     assert c["store"].snapshot(c["tenant"]) == before
 
 
+@pytest.mark.integration
 async def test_turn0_with_procurement_item_id_hint_and_multiturn_clarify_cache(procurement):
     c = procurement
     api, who = c["client"], "lead"
@@ -730,6 +779,7 @@ async def test_turn0_with_procurement_item_id_hint_and_multiturn_clarify_cache(p
     assert c["store"].snapshot(c["tenant"]) == before
 
 
+@pytest.mark.integration
 async def test_invalid_intake_key_never_continues_or_calls_model(procurement):
     c = procurement
     model = ScriptedInterpreterModel(
@@ -776,6 +826,7 @@ async def test_invalid_intake_key_never_continues_or_calls_model(procurement):
     assert len(model.contexts) == 1
 
 
+@pytest.mark.integration
 async def test_append_question_and_bare_answer_cannot_overwrite_active_line(procurement):
     from tests.test_batch1_procurement_rules_integration import conversation, turn
 
@@ -800,6 +851,7 @@ async def test_append_question_and_bare_answer_cannot_overwrite_active_line(proc
     assert not model.contexts
 
 
+@pytest.mark.integration
 async def test_compound_v2_edits_keep_lines_separate_and_reuse_orthogonal(procurement):
     from tests.test_batch1_procurement_rules_integration import conversation, turn
 
@@ -863,6 +915,7 @@ async def test_compound_v2_edits_keep_lines_separate_and_reuse_orthogonal(procur
     assert c["store"].snapshot(c["tenant"]) == before
 
 
+@pytest.mark.integration
 async def test_capped_mock_transport_reserves_450_tokens(procurement):
     from decimal import Decimal
 
@@ -935,3 +988,4 @@ async def test_capped_mock_transport_reserves_450_tokens(procurement):
         ).fetchone()
     assert row["reserved_usd"] == row["cap_usd"] == Decimal("0.00045")
     assert [call["max_tokens"] for call in calls] == [450, 450]
+    assert all(call["response_format"] == {"type": "json_object"} for call in calls)

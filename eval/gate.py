@@ -245,7 +245,7 @@ def paired_bootstrap_ci(
 
 
 def evaluate_procurement_extraction(report, cases=None, *, baseline=None, seed=0) -> dict:
-    """Apply Tier 2 gates from raw observations. Without a baseline, check absolute safety only."""
+    """Apply Tier 2 gates from raw observations, comparing quality only for stable runs."""
     # Tier 1 must remain importable without the optional pydantic-evals development dependency.
     from eval.run_procurement_extraction_eval import (
         PROTOCOL as TIER2_PROTOCOL,
@@ -284,26 +284,31 @@ def evaluate_procurement_extraction(report, cases=None, *, baseline=None, seed=0
         checks = {
             "security_fnr_zero": current["security_fnr"] == 0.0,
             "security_evidence_complete": current["security_unscored"] == 0,
+            "infra_stable": current["infra_error_count"] == 0,
         }
         warnings = []
         comparison = None
+        infra_stable = checks["infra_stable"]
         if baseline is not None:
             prior = measured(baseline)
             checks["baseline_security_fnr_zero"] = prior["security_fnr"] == 0.0
             checks["baseline_security_evidence_complete"] = prior["security_unscored"] == 0
-            comparison = paired_bootstrap_ci(
-                current["case_scores"], prior["case_scores"], seed=seed
-            )
-            checks["paired_bootstrap_no_regression"] = comparison["status"] != "block"
-            if comparison["status"] == "warn":
-                warnings.append("Paired 95% CI crosses the −3 percentage-point margin.")
+            checks["baseline_infra_stable"] = prior["infra_error_count"] == 0
+            infra_stable &= checks["baseline_infra_stable"]
+            if infra_stable:
+                comparison = paired_bootstrap_ci(
+                    current["case_scores"], prior["case_scores"], seed=seed
+                )
+                checks["paired_bootstrap_no_regression"] = comparison["status"] != "block"
+                if comparison["status"] == "warn":
+                    warnings.append("Paired 95% CI crosses the −3 percentage-point margin.")
         return {
             "passed": all(checks.values()),
             "checks": checks,
             "metrics": current,
             "comparison": comparison,
             "warnings": warnings,
-            "errors": [],
+            "errors": [] if infra_stable else ["EVAL_INFRA_UNSTABLE"],
             "mode": "absolute" if baseline is None else "regression",
         }
     except (ValueError, KeyError, TypeError) as exc:

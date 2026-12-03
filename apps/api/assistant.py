@@ -119,7 +119,9 @@ async def route_input(
 def interpreter_model(request: Request):
     from core.assistant.procurement_interpreter import ProcurementInterpreterModel
 
-    return ProcurementInterpreterModel(get_settings_dep(request))
+    return ProcurementInterpreterModel(
+        get_settings_dep(request), client=getattr(request.app.state, "assistant_model_client", None)
+    )
 
 
 InterpreterDep = Annotated[ConfiguredModel, Depends(interpreter_model)]

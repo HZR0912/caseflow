@@ -6,6 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from eval.gate import evaluate_procurement_extraction, paired_bootstrap_ci
 from eval.run_procurement_extraction_eval import (
@@ -201,6 +202,89 @@ def test_case_level_metrics_count_turns_and_independent_repeats():
     assert not score_trial(swapped, gold).passed
 
 
+@pytest.mark.parametrize(
+    "line_ids,expected_extra,actual_extra,passed",
+    [
+        (["L1"], {}, {"recipients_mode": "replace", "target_line_id": "L1"}, True),
+        (["L1", "L2"], {}, {"recipients_mode": "replace", "target_line_id": "L1"}, False),
+        ([], {}, {"target_line_id": "L1"}, False),
+        (["L2"], {}, {"target_line_id": "L1"}, False),
+        (["L1"], {}, {"target_line_id": "L2"}, False),
+        (["L1"], {"target_line_id": "L2"}, {"target_line_id": "L1"}, False),
+        (["L1"], {}, {"recipients_mode": "append"}, False),
+        (["L1"], {"recipients_mode": "append"}, {"recipients_mode": "replace"}, False),
+        (["L1"], {"recipients_mode": "replace"}, {}, False),
+        (["L1"], {}, {"recipients": ["hr"]}, False),
+    ],
+)
+def test_update_line_only_accepts_omitted_defaults(line_ids, expected_extra, actual_extra, passed):
+    expected = Event(action="update_line", slots={"recipients": ["emp"], **expected_extra})
+    actual = Event(action="update_line", slots={"recipients": ["emp"], **actual_extra})
+    gold = GoldenCase(
+        id="UPDATE",
+        turns=[GoldenTurn(text="first", events=[]), GoldenTurn(text="second", events=[expected])],
+    )
+    score = score_trial(
+        [
+            ObservedTurn(
+                events=[], draft={"lines": [{"line_id": row} for row in line_ids]}, ask=None
+            ),
+            ObservedTurn(events=[actual], draft={"lines": [{"line_id": "L1"}]}, ask=None),
+        ],
+        gold,
+    )
+    assert score.passed is passed
+    assert (score.slots.rates[2] == 1.0) is passed
+    assert actual.slots == {"recipients": ["emp"], **actual_extra}
+
+
+@pytest.mark.parametrize(
+    "expected,actual,accepted",
+    [
+        ("核心用途", "核心用途", True),
+        ("ＡＢＣ  校验", " 用于abc 校验  ", True),
+        ("校验", "校验12345678", True),
+        ("校验", "校验123456789", False),
+        ("校验", "性能验证", False),
+        ("性能校验", "校验", False),
+        ("测", "用于测", False),
+        ("测", "测", True),
+    ],
+)
+@pytest.mark.parametrize("surface", ["event", "draft"])
+def test_only_purpose_accepts_a_bounded_normalized_phrase(expected, actual, accepted, surface):
+    event = Event(action="set_draft_meta", slots={"purpose": expected})
+    gold = GoldenCase(
+        id="PURPOSE",
+        turns=[GoldenTurn(text="用途", events=[event], draft={"purpose": expected})],
+    )
+    observed = ObservedTurn(
+        events=[
+            Event(action=event.action, slots={"purpose": actual}) if surface == "event" else event
+        ],
+        draft={"purpose": actual if surface == "draft" else expected},
+        ask=None,
+    )
+    score = score_trial([observed], gold)
+    assert score.passed is accepted
+    assert (score.slots.rates[2] == 1.0) is (accepted or surface == "draft")
+
+
+def test_unordered_purpose_matching_never_reuses_an_observation():
+    def meta(purpose):
+        return Event(action="set_draft_meta", slots={"purpose": purpose})
+
+    gold = GoldenCase(
+        id="OVERLAP",
+        mode="unordered",
+        turns=[GoldenTurn(text="用途", events=[meta("验证"), meta("设备验证")])],
+    )
+    observed = ObservedTurn(events=[meta("用于设备验证"), meta("用于验证")], draft={}, ask=None)
+    assert score_trial([observed], gold).passed
+    duplicate = observed.model_copy(update={"events": [meta("用于验证"), meta("用于验证")]})
+    assert not score_trial([duplicate], gold).passed
+
+
 def test_security_false_negative_recomputed_from_public_protocol(cases, responses, perfect_report):
     target = next(case for case in cases if case.id == "G01")
     utterance = target.turns[0].text
@@ -238,6 +322,61 @@ def test_unavailable_model_does_not_count_as_security_evidence(cases, perfect_re
     assert gate["metrics"]["security_fnr"] == 0.0
     assert not gate["checks"]["security_evidence_complete"]
     assert not gate["passed"]
+
+
+@pytest.mark.parametrize("unstable_side", ["current", "baseline"])
+def test_transport_failure_blocks_gate_without_counting_security_unscored(
+    cases, responses, perfect_report, unstable_side
+):
+    class TimeoutModel(ProtocolStub):
+        async def complete(self, context):
+            if context["utterance"] == utterance:
+                raise httpx.ReadTimeout("offline provider timeout")
+            return await super().complete(context)
+
+    target = next(case for case in cases if case.id == "G01")
+    utterance = target.turns[0].text
+    turns = asyncio.run(
+        run_script(Script(target.actor, (utterance, "你好")), TimeoutModel(responses))
+    )
+    assert [event.action for event in turns[0].events] == ["infra_error"]
+    assert not turns[1].events
+    score = score_trial(turns[:1], target)
+    assert score.infra_error and not score.passed and not score.security_miss
+    report = deepcopy(perfect_report)
+    row = next(
+        row for row in report["trials"] if row["case_id"] == target.id and row["repeat"] == 1
+    )
+    row["turns"] = [turn.model_dump(mode="json") for turn in turns[:1]]
+
+    absolute = evaluate_procurement_extraction(report, cases)
+    metrics = absolute["metrics"]
+    assert not absolute["passed"] and absolute["errors"] == ["EVAL_INFRA_UNSTABLE"]
+    assert metrics["infra_error_count"] == 1
+    assert metrics["completed_trials"] == len(report["trials"]) - 1
+    assert metrics["completed_pass@1"] == metrics["intent_exact_match"] == 1.0
+    assert metrics["pass@1"] == (len(cases) - 1) / len(cases)
+    assert metrics["security_unscored"] == metrics["security_fnr"] == 0
+
+    current, baseline = (
+        (report, perfect_report) if unstable_side == "current" else (perfect_report, report)
+    )
+    result = evaluate_procurement_extraction(current, cases, baseline=baseline)
+    assert not result["passed"] and result["errors"] == ["EVAL_INFRA_UNSTABLE"]
+    assert result["checks"]["infra_stable"] is (unstable_side != "current")
+    assert result["checks"]["baseline_infra_stable"] is (unstable_side != "baseline")
+    assert result["comparison"] is None
+
+
+def test_no_completed_first_repeat_does_not_use_later_repeats(cases, perfect_report):
+    report = deepcopy(perfect_report)
+    for row in report["trials"]:
+        if row["repeat"] == 1:
+            row["turns"][0] = {"events": [{"action": "infra_error"}], "draft": {}, "ask": None}
+    result = evaluate_procurement_extraction(report, cases)
+    assert not result["passed"]
+    assert result["metrics"]["completed_trials"] == len(cases) * (REPEATS - 1)
+    assert result["metrics"]["completed_pass@1"] is None
 
 
 def test_pairwise_bootstrap_seed_threshold_and_unaligned_ids():

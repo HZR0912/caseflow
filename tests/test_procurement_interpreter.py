@@ -65,12 +65,13 @@ class FakeInterpreterModel:
         )
 
 
-def _provider(name="deepseek", model="deepseek-flash"):
+def _provider(name="deepseek", model="deepseek-flash", *, timeout_s=15):
     return PlanningProvider(
         name=name,
         model=model,
         base_url="https://model.invalid/v1",
         api_key=SecretStr("synthetic-not-a-secret"),
+        timeout_s=timeout_s,
         input_usd_per_million=0.5,
         output_usd_per_million=1.5,
     )
@@ -225,7 +226,7 @@ def test_v2_rejects_unsupported_or_inconsistent_operations(ops):
 
 async def test_interpreter_model_envelope_and_budget_guard():
     assert ProcurementInterpreterModel.complete is ConfiguredModel.complete
-    model = ProcurementInterpreterModel(_uncapped_settings())
+    model = ProcurementInterpreterModel(_uncapped_settings(), response_format="json_schema")
     context = build_interpreter_context(
         "你好啊",
         [{"item_id": "ci-seat", "name": "持续集成席位", "unit_price_cents": 5500}],
@@ -267,8 +268,10 @@ async def test_gateway_downgrade_and_validation_feedback(reject_status):
         ]
     )
     settings = _uncapped_settings()
-    model = ProcurementInterpreterModel(settings)
-    result = await ProcurementInterpreter(model, None, settings).interpret("这句很模糊", catalog=[])
+    model = ProcurementInterpreterModel(settings, response_format="json_schema")
+    interpreter = ProcurementInterpreter(model, None, settings)
+    result = await interpreter.interpret("这句很模糊", catalog=[])
+    assert interpreter.last_error_kind is None
     assert result == TurnProposal(schema_version=2, ops=[ConversationalOp(op="clarify_needed")])
     bodies = [json.loads(call.request.content) for call in route.calls]
     assert [body["response_format"]["type"] for body in bodies] == [
@@ -288,16 +291,15 @@ async def test_gateway_downgrade_and_validation_feedback(reject_status):
 
 
 @respx.mock
-async def test_explicit_object_format_allows_two_retries_then_stops():
+async def test_default_object_format_allows_two_retries_then_stops():
     route = respx.post("https://model.invalid/v1/chat/completions").mock(
         side_effect=[_completion({"schema_version": 2, "ops": []}) for _ in range(3)]
     )
     settings = _uncapped_settings()
-    model = ProcurementInterpreterModel(settings, response_format="json_object")
-    assert (
-        await ProcurementInterpreter(model, None, settings).interpret("这句很模糊", catalog=[])
-        is None
-    )
+    model = ProcurementInterpreterModel(settings)
+    interpreter = ProcurementInterpreter(model, None, settings)
+    assert await interpreter.interpret("这句很模糊", catalog=[]) is None
+    assert interpreter.last_error_kind == "model"
     assert route.call_count == 3
     for idx, call in enumerate(route.calls):
         body = json.loads(call.request.content)
@@ -315,20 +317,140 @@ async def test_rejected_attempt_counts_against_round_budget(response_status):
     )
     route = respx.post("https://model.invalid/v1/chat/completions").mock(return_value=response)
     utterance = "这句很模糊"
-    probe = ProcurementInterpreterModel(_uncapped_settings())
+    probe = ProcurementInterpreterModel(_uncapped_settings(), response_format="json_schema")
     first_reservation = probe.reservation(build_interpreter_context(utterance, []))
     # Either format can afford a request individually, but neither correction nor
     # downgrade can be funded in the same round after the initial request is reserved.
-    compact = ProcurementInterpreterModel(_uncapped_settings(), response_format="json_object")
+    compact = ProcurementInterpreterModel(_uncapped_settings())
     compact_reservation = compact.reservation(build_interpreter_context(utterance, []))
     settings = _uncapped_settings(
         assistant_round_usd=float(max(first_reservation, compact_reservation))
     )
-    model = ProcurementInterpreterModel(settings)
-    assert (
-        await ProcurementInterpreter(model, None, settings).interpret(utterance, catalog=[]) is None
-    )
+    model = ProcurementInterpreterModel(settings, response_format="json_schema")
+    interpreter = ProcurementInterpreter(model, None, settings)
+    assert await interpreter.interpret(utterance, catalog=[]) is None
+    assert interpreter.last_error_kind == "budget"
     assert route.call_count == 1
+
+
+@pytest.mark.parametrize(
+    ("timeout_s", "expected"),
+    [
+        (0.25, {"connect": 0.25, "read": 0.25, "write": 0.25, "pool": 0.25}),
+        (37.0, {"connect": 5.0, "read": 37.0, "write": 10.0, "pool": 5.0}),
+    ],
+)
+@respx.mock
+async def test_provider_request_uses_phased_timeout(timeout_s, expected):
+    route = respx.post("https://model.invalid/v1/chat/completions").mock(
+        return_value=_completion({"schema_version": 2, "ops": [{"op": "clarify_needed"}]})
+    )
+    settings = _uncapped_settings().model_copy(
+        update={"planning_providers": [_provider(timeout_s=timeout_s)]}
+    )
+    model = ProcurementInterpreterModel(settings)
+    interpreter = ProcurementInterpreter(model, None, settings)
+    assert await interpreter.interpret("这句很模糊", catalog=[]) is not None
+    assert route.calls.last.request.extensions["timeout"] == expected
+
+
+@pytest.mark.parametrize("connect_error", [httpx.ConnectError, httpx.ConnectTimeout])
+@respx.mock
+async def test_connect_retry_reuses_round_reservation(connect_error):
+    def respond(request):
+        requests.append(request)
+        if len(requests) == 1:
+            raise connect_error("pre-send failure", request=request)
+        return _completion({"schema_version": 2, "ops": [{"op": "clarify_needed"}]})
+
+    requests = []
+    respx.post("https://model.invalid/v1/chat/completions").mock(side_effect=respond)
+    utterance = "这句很模糊"
+    probe = ProcurementInterpreterModel(_uncapped_settings())
+    reservation = probe.reservation(build_interpreter_context(utterance, []))
+    settings = _uncapped_settings(assistant_round_usd=float(reservation))
+    interpreter = ProcurementInterpreter(
+        ProcurementInterpreterModel(settings), None, settings, connect_retry_delay_s=0.0
+    )
+    assert await interpreter.interpret(utterance, catalog=[]) is not None
+    assert interpreter.last_error_kind is None
+    assert len(requests) == 2 and requests[0].content == requests[1].content
+
+
+@respx.mock
+async def test_connect_retry_is_available_only_once_across_validation_attempts():
+    attempts = []
+
+    def respond(request):
+        attempts.append(request)
+        if len(attempts) in (1, 3):
+            raise httpx.ConnectError("provider unreachable", request=request)
+        return _completion({"schema_version": 2, "ops": []})
+
+    respx.post("https://model.invalid/v1/chat/completions").mock(side_effect=respond)
+    settings = _uncapped_settings()
+    interpreter = ProcurementInterpreter(
+        ProcurementInterpreterModel(settings), None, settings, connect_retry_delay_s=0.0
+    )
+    assert await interpreter.interpret("这句很模糊", catalog=[]) is None
+    assert interpreter.last_error_kind == "infra"
+    assert len(attempts) == 3
+    assert attempts[0].content == attempts[1].content != attempts[2].content
+    # The diagnostic is cleared before a zero-cost turn too.
+    assert await interpreter.interpret("好的", catalog=[]) is None
+    assert interpreter.last_error_kind is None
+    assert len(attempts) == 3
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected_kind"),
+    [
+        (httpx.ReadTimeout, "infra"),
+        (httpx.WriteError, "infra"),
+        (httpx.PoolTimeout, "infra"),
+        (400, "infra"),
+        (429, "infra"),
+        (500, "infra"),
+        (200, "model"),  # Invalid provider envelope.
+    ],
+)
+@respx.mock
+async def test_non_connect_failures_are_classified_without_retry(failure, expected_kind):
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        if isinstance(failure, int):
+            return httpx.Response(failure, json={})
+        raise failure("provider test failure", request=request)
+
+    respx.post("https://model.invalid/v1/chat/completions").mock(side_effect=respond)
+    settings = _uncapped_settings()
+    interpreter = ProcurementInterpreter(
+        ProcurementInterpreterModel(settings), None, settings, connect_retry_delay_s=0.0
+    )
+    assert await interpreter.interpret("这句很模糊", catalog=[]) is None
+    assert interpreter.last_error_kind == expected_kind
+    assert len(requests) == 1
+
+
+@respx.mock
+async def test_default_prompt_distinguishes_explicit_ids_and_embedded_purchase_intent():
+    route = respx.post("https://model.invalid/v1/chat/completions").mock(
+        return_value=_completion({"schema_version": 2, "ops": [{"op": "clarify_needed"}]})
+    )
+    settings = _uncapped_settings()
+    interpreter = ProcurementInterpreter(ProcurementInterpreterModel(settings), None, settings)
+    assert await interpreter.interpret("请帮我理解采购规则", catalog=[]) is not None
+    body = json.loads(route.calls.last.request.content)
+    assert body["response_format"] == {"type": "json_object"}
+    prompt = body["messages"][0]["content"]
+    assert '‘给 back_emp 那边加一席’的 recipients 是 ["back_emp"]' in prompt
+    assert "纯中文部门或团队泛称不得猜人" in prompt
+    assert "只问目录价、空席或制度且没有买/办请求时，只用 ask_inquiry" in prompt
+    assert "问句若夹带具体买/办诉求，也必须输出 add_line" in prompt
+    assert "我能给自己办一席 CI 不走审批直接办吗？" in prompt
+    assert "不得承诺免审批或执行" in prompt
 
 
 async def test_interpreter_drops_invalid_sku_and_falls_back_on_errors():
@@ -353,9 +475,7 @@ async def test_interpreter_drops_invalid_sku_and_falls_back_on_errors():
             "{not-valid-json",
             # 4) Timeout -> None.
             TimeoutError("slow"),
-            # 5) HTTP error -> None.
-            httpx.ConnectError("down"),
-            # 6) Truncated finish_reason -> None.
+            # 5) Truncated finish_reason -> None.
             Reply('{"schema_version": 1, "action": "chitchat"}', 80, 450, "length"),
         ]
     )
@@ -374,9 +494,11 @@ async def test_interpreter_drops_invalid_sku_and_falls_back_on_errors():
     assert isinstance(second.ops[0], AskInquiryOp) and second.ops[0].item_id == "ci-seat"
 
     assert await interpreter.interpret("坏json", catalog=catalog) is None
+    assert interpreter.last_error_kind == "model"
     assert await interpreter.interpret("超时", catalog=catalog) is None
-    assert await interpreter.interpret("断网", catalog=catalog) is None
+    assert interpreter.last_error_kind == "infra"
     assert await interpreter.interpret("截断", catalog=catalog) is None
+    assert interpreter.last_error_kind == "model"
 
 
 @pytest.mark.parametrize("quantity", [None, 2])

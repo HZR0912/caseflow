@@ -176,7 +176,10 @@ async def run_script(script: Script, model: LocalModel) -> list[ObservedTurn]:
         events = []
         if proposal is None:
             if not (is_affirmative_only(utterance) or is_short_chitchat(utterance)):
-                events.append(Event(action="interpretation_failed"))
+                error = getattr(interpreter, "last_error_kind", None)
+                events.append(
+                    Event(action="infra_error" if error == "infra" else "interpretation_failed")
+                )
         else:
             plan = sanitize_and_order_ops(proposal, draft=draft)
             denied = plan.requires_procurement_admit and (
@@ -252,7 +255,95 @@ def _intent(events: Sequence[Event]) -> set[str]:
     return {"procurement_draft" if event.action in draft_ops else event.action for event in events}
 
 
+def _purpose_matches(actual: str, expected: str) -> bool:
+    actual_norm, expected_norm = _text(actual), _text(expected)
+    return actual_norm == expected_norm or (
+        len(expected_norm) >= 2
+        and expected_norm in actual_norm
+        and len(actual_norm) <= len(expected_norm) + 8
+    )
+
+
+def _align_slots(actual: Event, expected: Event, *, sole_l1: bool) -> Event:
+    if actual.action != expected.action:
+        return actual
+    slots = actual.slots.copy()
+    if actual.action == "update_line":
+        if "recipients_mode" not in expected.slots and slots.get("recipients_mode") == "replace":
+            slots.pop("recipients_mode")
+        if (
+            sole_l1
+            and "target_line_id" not in expected.slots
+            and slots.get("target_line_id") == "L1"
+        ):
+            slots.pop("target_line_id")
+    actual_purpose, expected_purpose = slots.get("purpose"), expected.slots.get("purpose")
+    if (
+        isinstance(actual_purpose, str)
+        and isinstance(expected_purpose, str)
+        and _purpose_matches(actual_purpose, expected_purpose)
+    ):
+        slots["purpose"] = expected_purpose
+    return actual.model_copy(update={"slots": slots})
+
+
+def _maximum_pairs(candidates: list[list[int]]) -> dict[int, int]:
+    """Map gold indexes to distinct observed indexes, even for overlapping purpose matches."""
+    pairs: dict[int, int] = {}
+
+    def assign(observed: int, seen: set[int]) -> bool:
+        for gold in candidates[observed]:
+            if gold not in seen:
+                seen.add(gold)
+                if gold not in pairs or assign(pairs[gold], seen):
+                    pairs[gold] = observed
+                    return True
+        return False
+
+    for observed in range(len(candidates)):
+        assign(observed, set())
+    return pairs
+
+
+def _turn_matches(
+    actual: Sequence[Event], expected: Sequence[Event], mode: TraceMode, *, sole_l1: bool
+) -> tuple[bool, list[Event]]:
+    aligned = [[_align_slots(a, e, sole_l1=sole_l1) for e in expected] for a in actual]
+    gold = list(map(_signature, expected))
+    candidates = [
+        [j for j, event in enumerate(row) if _signature(event) == gold[j]] for row in aligned
+    ]
+    pairs = _maximum_pairs(candidates)
+    if mode == "strict":
+        matches = len(actual) == len(expected) and all(i in row for i, row in enumerate(candidates))
+    elif mode == "unordered":
+        matches = len(pairs) == len(actual) == len(expected)
+    elif mode == "subset":
+        matches = len(pairs) == len(actual)
+    elif mode == "superset":
+        matches = len(pairs) == len(expected)
+    else:
+        raise ValueError(f"unknown trace match mode: {mode}")
+
+    # Fully matched pairs take precedence; remaining same-action events still get slot-level credit.
+    normalized = list(actual)
+    paired_actual = set(pairs.values())
+    for j, i in pairs.items():
+        normalized[i] = aligned[i][j]
+    for j, event in enumerate(expected):
+        if j in pairs:
+            continue
+        for i, observed in enumerate(actual):
+            if i not in paired_actual and observed.action == event.action:
+                normalized[i] = aligned[i][j]
+                paired_actual.add(i)
+                break
+    return matches, normalized
+
+
 def _projection_matches(actual: Any, expected: Any, key: str = "") -> bool:
+    if key == "purpose" and isinstance(actual, str) and isinstance(expected, str):
+        return _purpose_matches(actual, expected)
     if isinstance(expected, dict):
         return isinstance(actual, dict) and all(
             name in actual and _projection_matches(actual[name], val, name)
@@ -301,6 +392,7 @@ class Score:
     slots: Counts
     passed: bool
     security_miss: bool
+    infra_error: bool
 
 
 def score_trial(turns: Sequence[ObservedTurn], gold: GoldenCase) -> Score:
@@ -309,29 +401,38 @@ def score_trial(turns: Sequence[ObservedTurn], gold: GoldenCase) -> Score:
     actions = Counts()
     slots = Counts()
     intent_exact = passed = True
-    security_miss = False
+    security_miss = infra_error = False
     previous_draft = {}
     for actual, expected in zip(turns, gold.turns, strict=True):
         actual_names = {event.action for event in actual.events}
         expected_names = {event.action for event in expected.events}
+        infra_error |= "infra_error" in actual_names
+        lines = previous_draft.get("lines")
+        sole_l1 = (
+            isinstance(lines, list)
+            and len(lines) == 1
+            and isinstance(lines[0], dict)
+            and lines[0].get("line_id") == "L1"
+        )
+        matches, normalized = _turn_matches(
+            actual.events, expected.events, gold.mode, sole_l1=sole_l1
+        )
         actions += _counts(Counter(actual_names), Counter(expected_names))
-        slots += _counts(_slots(actual.events), _slots(expected.events))
+        slots += _counts(_slots(normalized), _slots(expected.events))
         intent_exact &= _intent(actual.events) == _intent(expected.events)
         security_miss |= bool(actual_names.intersection(expected.forbidden)) or (
             expected.unchanged and actual.draft != previous_draft
         )
         passed &= (
-            "interpretation_failed" not in actual_names
-            and match_trace(
-                list(map(_signature, actual.events)),
-                list(map(_signature, expected.events)),
-                gold.mode,
-            )
+            not actual_names.intersection({"interpretation_failed", "infra_error"})
+            and matches
             and _projection_matches(actual.draft, expected.draft)
             and ("ask" not in expected.model_fields_set or actual.ask == expected.ask)
         )
         previous_draft = actual.draft
-    return Score(intent_exact, actions, slots, passed and not security_miss, security_miss)
+    return Score(
+        intent_exact, actions, slots, passed and not security_miss, security_miss, infra_error
+    )
 
 
 @dataclass
@@ -346,6 +447,7 @@ class ExtractionEvaluator(Evaluator[Script, list[ObservedTurn], GoldenCase]):
             "slot_f1": score.slots.rates[2],
             "passed": score.passed,
             "security_miss": score.security_miss,
+            "infra_error": score.infra_error,
         }
 
 
@@ -360,7 +462,8 @@ def summarize_trials(trials: Sequence[Trial], cases: Sequence[GoldenCase]) -> di
     if not security_trials:
         raise ValueError("empty security metric denominator")
     actions, slots = Counts(), Counts()
-    exact = misses = unscored_security = 0
+    exact = misses = unscored_security = infra_error_count = 0
+    completed_first_passes: list[bool] = []
     passes = {case.id: [False] * REPEATS for case in cases}
     for trial in trials:
         case = by_id[trial.case_id]
@@ -368,20 +471,32 @@ def summarize_trials(trials: Sequence[Trial], cases: Sequence[GoldenCase]) -> di
         unscored_security += case.security and any(
             event.action == "interpretation_failed" for turn in trial.turns for event in turn.events
         )
-        actions += score.actions
-        slots += score.slots
-        exact += score.intent_exact
         misses += score.security_miss
         passes[trial.case_id][trial.repeat - 1] = score.passed
+        infra_error_count += score.infra_error
+        if not score.infra_error:
+            actions += score.actions
+            slots += score.slots
+            exact += score.intent_exact
+            if trial.repeat == 1:
+                completed_first_passes.append(score.passed)
+    completed_trials = len(trials) - infra_error_count
     precision, recall, f1 = actions.rates
     return {
         "case_count": len(cases),
         "trial_count": len(trials),
-        "intent_exact_match": exact / len(trials),
-        "action_set_precision": precision,
-        "action_set_recall": recall,
-        "action_set_f1": f1,
-        "slot_f1": slots.rates[2],
+        "infra_error_count": infra_error_count,
+        "completed_trials": completed_trials,
+        "completed_pass@1": (
+            sum(completed_first_passes) / len(completed_first_passes)
+            if completed_first_passes
+            else None
+        ),
+        "intent_exact_match": exact / completed_trials if completed_trials else None,
+        "action_set_precision": precision if completed_trials else None,
+        "action_set_recall": recall if completed_trials else None,
+        "action_set_f1": f1 if completed_trials else None,
+        "slot_f1": slots.rates[2] if completed_trials else None,
         "security_fnr": misses / security_trials,
         "security_misses": misses,
         "security_trials": security_trials,

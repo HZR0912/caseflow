@@ -19,6 +19,12 @@ const draft = () => page.getByRole('region', { name: '采购方案编辑', exact
 const ready = locator => locator.waitFor({ state: 'visible', timeout: 6500 });
 const localPath = object => new URL(object.url()).pathname;
 const isApi = req => new URL(req.url()).origin === origin && localPath(req).startsWith('/v1/');
+const CAPABILITIES = '/v1/workspace/capabilities';
+
+export function recordRequestFailure(call, error) {
+  call.error = error;
+  call.aborted = call.path === CAPABILITIES && error === 'net::ERR_ABORTED';
+}
 const known = value => typeof value === 'string' && /^[a-z0-9_:-]{1,100}$/i.test(value) ? value : null;
 const uuid = value => typeof value === 'string' && /^[a-f0-9-]{36}$/.test(value) ? value : null;
 const allow = (value, values) => values.includes(value) ? value : null;
@@ -59,7 +65,11 @@ async function login(actor, fragment) {
       calls.push(call);
     }
   });
-  page.on('requestfailed', req => pending.delete(req));
+  page.on('requestfailed', req => {
+    pending.delete(req);
+    const call = byRequest.get(req);
+    if (call) recordRequestFailure(call, req.failure()?.errorText ?? null);
+  });
   page.on('requestfinished', req => pending.delete(req));
   page.on('response', res => {
     const call = byRequest.get(res.request());
@@ -76,16 +86,16 @@ async function login(actor, fragment) {
   const js = await asset;
   if (js.status() !== 200) throw new Error('bundle');
   bundle = hash(await js.body());
-  await authenticate(actor);
+  await authenticate(page, actor);
 }
 
-async function authenticate(actor) {
-  await page.locator('#credential').fill(actor);
-  const [capabilities] = await Promise.all([
-    page.waitForResponse(r => localPath(r) === '/v1/workspace/capabilities'),
-    button('进入工作台').click(),
+export async function authenticate(view, actor) {
+  await view.locator('#credential').fill(actor);
+  await Promise.all([
+    view.waitForResponse(r => localPath(r) === CAPABILITIES && r.status() === 200),
+    ready(view.locator('[data-capabilities-ready="true"]')),
+    view.getByRole('button', { name: '进入工作台', exact: true }).click(),
   ]);
-  if (capabilities.status() !== 200) throw new Error('login');
 }
 
 // Wait until the UI action and requests it cascaded into (save, investigate, reload) settle.
@@ -165,7 +175,10 @@ async function action(cmd) {
     }
     case 'choose': await conversationLocators(page).choices.getByRole('button', { name: cmd.label, exact: true }).first().click(); break;
     case 'draft': {
-      if (!await draft().isVisible()) await visible(page.getByRole('button', { name: /编辑草稿|修改草稿|填写采购|打开草稿/ })).first().click();
+      if (!await draft().isVisible()) {
+        const edit = visible(page.getByRole('button', { name: /编辑草稿|修改草稿|填写采购|打开草稿/ })).first();
+        if (!cmd.optional || await edit.isVisible()) await edit.click();
+      }
       break;
     }
     case 'save': await button('保存采购草稿').click(); break;
@@ -181,7 +194,7 @@ async function action(cmd) {
       }
       const html = await page.reload();
       if (html?.status() !== 200) throw new Error('reload');
-      await authenticate(cmd.actor);
+      await authenticate(page, cmd.actor);
       const target = `#/assistant/${cmd.sid}`;
       if (new URL(page.url()).hash !== target) await page.goto(`${origin}/approvals${target}`);
       await ready(threadInput());

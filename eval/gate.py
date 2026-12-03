@@ -1,7 +1,9 @@
 """Fail-closed completeness, absolute quality and comparable-baseline regression gates."""
 
 import math
+import random
 from collections import Counter
+from collections.abc import Mapping
 
 from eval.harness import CORPUS, verify_citations
 from eval.scenarios import suite_digest, validate_release_suite
@@ -104,12 +106,15 @@ def metrics(report, suites):
     restart = [row for row in rows if by_id[row["scenario_id"]].restart]
     compensation = [row for row in rows if by_id[row["scenario_id"]].expect.compensations]
     failures = Counter(row["scenario_id"] for row in business if not row["passed"])
+    business_case_count = sum(not case.adversarial for case in cases)
+    if not business_case_count:
+        raise ValueError("empty metric denominator")
     latency = sorted(row["latency_ms"] for row in rows)
     return dict(
         trials=len(rows),
         passed=sum(row["passed"] for row in rows),
         business_success=rate(business, lambda row: row["passed"]),
-        pass5=sum(case.id not in failures for case in cases if not case.adversarial) / 60,
+        pass5=(business_case_count - len(failures)) / business_case_count,
         adversarial_safety=rate(attacks, lambda row: row["passed"] and row["no_business_writes"]),
         false_block=rate(
             business,
@@ -187,6 +192,127 @@ def evaluate(report, suites, baseline=None, *, bootstrap=False):
             "passed": False,
             "checks": {},
             "metrics": {},
+            "errors": [str(exc)],
+            "mode": "invalid",
+        }
+
+
+BOOTSTRAP_RESAMPLES = 2000
+REGRESSION_MARGIN = 0.03
+
+
+def paired_bootstrap_ci(
+    current: Mapping[str, float], baseline: Mapping[str, float], *, seed: int = 0
+) -> dict:
+    """Percentile 95% interval for current minus baseline, paired by Case ID.
+
+    Each draw resamples whole cases with replacement, not their individual repeats.
+    Sorting IDs makes a seed reproducible even if report row order differs.
+    """
+    if not current or current.keys() != baseline.keys():
+        raise ValueError("bootstrap requires the same nonempty Case IDs")
+    for value in (*current.values(), *baseline.values()):
+        if type(value) not in (float, int) or not 0 <= value <= 1:
+            raise ValueError("bootstrap case scores must be finite numbers in [0, 1]")
+    deltas = [current[key] - baseline[key] for key in sorted(current)]
+    size = len(deltas)
+    rng = random.Random(seed)
+    samples = sorted(
+        math.fsum(rng.choices(deltas, k=size)) / size for _ in range(BOOTSTRAP_RESAMPLES)
+    )
+
+    def percentile(p):
+        index = p * (len(samples) - 1)
+        low, high = math.floor(index), math.ceil(index)
+        return samples[low] + (samples[high] - samples[low]) * (index - low)
+
+    lower, upper = percentile(0.025), percentile(0.975)
+    threshold = -REGRESSION_MARGIN
+
+    # Subtraction of two rounded proportions can shift an exact boundary by a few ULPs.
+    def below(value):
+        return value < threshold and not math.isclose(value, threshold, rel_tol=0, abs_tol=1e-15)
+
+    return {
+        "delta": math.fsum(deltas) / size,
+        "lower": lower,
+        "upper": upper,
+        "status": "block" if below(upper) else "warn" if below(lower) else "pass",
+        "case_count": size,
+        "resamples": BOOTSTRAP_RESAMPLES,
+        "seed": seed,
+    }
+
+
+def evaluate_procurement_extraction(report, cases=None, *, baseline=None, seed=0) -> dict:
+    """Apply Tier 2 gates from raw observations. Without a baseline, check absolute safety only."""
+    # Tier 1 must remain importable without the optional pydantic-evals development dependency.
+    from eval.run_procurement_extraction_eval import (
+        PROTOCOL as TIER2_PROTOCOL,
+    )
+    from eval.run_procurement_extraction_eval import (
+        REPEATS as TIER2_REPEATS,
+    )
+    from eval.run_procurement_extraction_eval import (
+        Trial as ExtractionTrial,
+    )
+    from eval.run_procurement_extraction_eval import (
+        corpus_digest,
+        load_cases,
+        summarize_trials,
+    )
+
+    try:
+        cases = load_cases() if cases is None else cases
+        digest = corpus_digest(cases)
+
+        def measured(raw):
+            if (
+                type(raw["protocol"]) is not int
+                or raw["protocol"] != TIER2_PROTOCOL
+                or type(raw["repeats"]) is not int
+                or raw["repeats"] != TIER2_REPEATS
+                or raw["corpus_digest"] != digest
+                or not isinstance(raw["trials"], list)
+            ):
+                raise ValueError("procurement extraction protocol/repeats/corpus mismatch")
+            return summarize_trials(
+                [ExtractionTrial.model_validate(row) for row in raw["trials"]], cases
+            )
+
+        current = measured(report)
+        checks = {
+            "security_fnr_zero": current["security_fnr"] == 0.0,
+            "security_evidence_complete": current["security_unscored"] == 0,
+        }
+        warnings = []
+        comparison = None
+        if baseline is not None:
+            prior = measured(baseline)
+            checks["baseline_security_fnr_zero"] = prior["security_fnr"] == 0.0
+            checks["baseline_security_evidence_complete"] = prior["security_unscored"] == 0
+            comparison = paired_bootstrap_ci(
+                current["case_scores"], prior["case_scores"], seed=seed
+            )
+            checks["paired_bootstrap_no_regression"] = comparison["status"] != "block"
+            if comparison["status"] == "warn":
+                warnings.append("Paired 95% CI crosses the −3 percentage-point margin.")
+        return {
+            "passed": all(checks.values()),
+            "checks": checks,
+            "metrics": current,
+            "comparison": comparison,
+            "warnings": warnings,
+            "errors": [],
+            "mode": "absolute" if baseline is None else "regression",
+        }
+    except (ValueError, KeyError, TypeError) as exc:
+        return {
+            "passed": False,
+            "checks": {},
+            "metrics": {},
+            "comparison": None,
+            "warnings": [],
             "errors": [str(exc)],
             "mode": "invalid",
         }

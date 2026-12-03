@@ -33,6 +33,7 @@ dev = [
     "respx>=0.21",
     "testcontainers[postgres,redis]>=4.8",
     "ruff>=0.7",
+    "pydantic-evals>=2.78.0",
 ]
 
 [tool.uv]

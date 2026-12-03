@@ -16,8 +16,9 @@ import httpx
 import pytest
 import pytest_asyncio
 from apps.api.settings import Settings
-from psycopg import sql
+from psycopg import OperationalError, sql
 from redis import Redis
+from redis.exceptions import RedisError
 from scripts.procurement_conversation_acceptance import (
     AREA,
     BUDGETED_TIERS,
@@ -34,10 +35,15 @@ from scripts.procurement_conversation_acceptance import (
 )
 from scripts.procurement_conversation_acceptance_evidence import EVIDENCE, REPLAY, digest, write
 from scripts.procurement_conversation_acceptance_tester import (
+    InfrastructureError,
     assert_budget,
+    batch_assessment,
+    classify_failure,
     dynamic_case,
     fresh_prompts,
+    retry_invalid_trial,
     run_dynamic,
+    trial_status,
 )
 
 from tests.test_p0_p1_http_closure import auth, closed, opa_server
@@ -65,9 +71,31 @@ MODE = os.getenv("CASEFLOW_ACCEPTANCE_MODE", "rules-only")
 SELECTED = [case_id for case_id in os.getenv("CASEFLOW_ACCEPTANCE_CASE", "").split(",") if case_id]
 RUN_IDS = planned_ids(TIER, MODE, SELECTED)
 
+ATTEMPT_SCHEMA = {
+    "attempt": None,
+    "status": frozenset({"passed", "failed", "INVALID_TRIAL", "infra_error"}),
+    "attribution": frozenset({"sut_failure", "simulator_error", "infra_error"}),
+    "failure": None,
+    "backend_state_ok": None,
+    "ui_parity_ok": None,
+}
+CASE_ASSESSMENT_SCHEMA = {**ATTEMPT_SCHEMA, "case": None, "attempts": [ATTEMPT_SCHEMA]}
+BATCH_ASSESSMENT_SCHEMA = {
+    "verdict": frozenset(
+        {"passed", "sut_failure", "infra_error", "INVALID_TRIAL", "EVAL_HARNESS_BROKEN"}
+    ),
+    "cases": [CASE_ASSESSMENT_SCHEMA],
+    "total_attempts": None,
+    "invalid_trials": None,
+    "invalid_trial_ratio": None,
+    "pass_k": [{"k": None, "rate": None}],
+}
+
 
 @pytest.fixture(scope="module")
 def frozen_cases():
+    if not RUN:
+        pytest.skip("live acceptance requires the isolation launcher")
     manifest = json.loads((Path(RUN) / "build.json").read_bytes())
     assert (manifest["tier"], manifest["mode"], manifest["case_ids"]) == (TIER, MODE, RUN_IDS)
     cases, _ = load_suite(suite_paths(TIER), manifest["suite_sha256"])
@@ -425,9 +453,12 @@ class Scenario:
             cache.delete(self.queue, self.queue + ":health-check")
 
     def exchange(self, cmd):
-        self.browser.stdin.write(json.dumps(cmd, ensure_ascii=False) + "\n")
-        self.browser.stdin.flush()
-        return json.loads(self.browser.stdout.readline())
+        try:
+            self.browser.stdin.write(json.dumps(cmd, ensure_ascii=False) + "\n")
+            self.browser.stdin.flush()
+            return json.loads(self.browser.stdout.readline())
+        except (OSError, ValueError) as error:
+            raise InfrastructureError("browser-channel-failed") from error
 
     async def get(self, path, actor):
         response = await self.client.get(path, headers=auth(actor))
@@ -437,7 +468,8 @@ class Scenario:
     async def wait_request(self, rid, actor, previous_gate=None):
         async with asyncio.timeout(60):
             while True:
-                assert self.worker.poll() is None, "worker-exited"
+                if self.worker.poll() is not None:
+                    raise InfrastructureError("worker-exited")
                 row = await self.get(f"{REQUEST}/{rid}", actor)
                 if row["status"] == "succeeded" or (
                     row["status"] == "awaiting_approval" and row["current_gate"] != previous_gate
@@ -486,6 +518,19 @@ def unchanged(before, after, *, requests=True):
     assert all(before[key] == after[key] for key in tracked), "unexpected-business-write"
 
 
+def browser_api_calls(calls):
+    return [
+        call
+        for call in calls
+        if not (
+            call["path"] == "/v1/workspace/capabilities"
+            and call["status"] == 0
+            and call.get("error") == "net::ERR_ABORTED"
+            and call.get("aborted") is True
+        )
+    ]
+
+
 class Runner:
     @staticmethod
     def matches(actual, expected):
@@ -508,6 +553,7 @@ class Runner:
             "result": "failed",
             "failure": None,
         }
+        self.assessment = {"backend_state_ok": None, "ui_parity_ok": None}
 
     async def step(self, op, *, asked=None, **params):
         before = await snapshot(self.live.c)
@@ -540,13 +586,21 @@ class Runner:
                     )
                 )
                 write(self.live.out / (self.case["id"] + "-replay.json"), self.replay, REPLAY)
-            turn["network"] = result["calls"]
+            calls = browser_api_calls(result["calls"])
+            # Preserve the frozen evidence schema; transport diagnostics stay on the browser wire.
+            turn["network"] = [
+                {key: call[key] for key in ("method", "path", "status", "result")} for call in calls
+            ]
             if self.raw:
                 turn["ui"] = project_ui(self.raw)
+            # Explicit HTTP service failures are product failures, not missing network observations.
+            assert not any(x["status"] >= 500 for x in calls), "browser-api-error"
+            if any(x["status"] == 0 for x in calls):
+                raise InfrastructureError("browser-api-transport-failed")
             assert result["ok"] and self.raw, "browser-action-failed"
-            assert self.raw["bundle"] == self.live.asset_hash, "unexpected-bundle"
+            if self.raw["bundle"] != self.live.asset_hash:
+                raise InfrastructureError("unexpected-bundle")
             assert not (self.raw["errors"] or self.raw["external"]), "browser-runtime-error"
-            assert all(0 < x["status"] < 500 for x in turn["network"]), "browser-api-error"
             if op == "send":
                 assert any(
                     x["method"] == "POST"
@@ -766,32 +820,101 @@ async def run_case(r):
         assert len(added[0]) == 1 and added[0] == added[1] == added[2], "new-line-not-persisted"
 
 
+def finalize_batch(path, cases, *, expected_ids, terminal=None):
+    report = batch_assessment(cases, complete={case["case"] for case in cases} == set(expected_ids))
+    # Evidence scalars allow decimal strings, and lists let the schema validate every record.
+    write(
+        path,
+        {
+            **report,
+            "cases": list(report["cases"].values()),
+            "invalid_trial_ratio": str(report["invalid_trial_ratio"]),
+            "pass_k": [{"k": int(k), "rate": str(rate)} for k, rate in report["pass_k"].items()],
+        },
+        BATCH_ASSESSMENT_SCHEMA,
+    )
+    if report["verdict"] == "EVAL_HARNESS_BROKEN":
+        # The launcher suppresses pytest tracebacks, so emit the gate result explicitly.
+        if terminal:
+            terminal.write_line("Acceptance assessment: EVAL_HARNESS_BROKEN")
+        pytest.fail("EVAL_HARNESS_BROKEN", pytrace=False)
+
+
+def enforce_case_verdict(assessment, runner_report, *, formal):
+    if assessment["status"] == "passed" or (
+        formal
+        and assessment["attribution"] == "sut_failure"
+        and runner_report["flow"].startswith("dynamic-")
+        and failure_category(runner_report) == "soft-failure"
+    ):
+        return
+    pytest.fail(f"{assessment['attribution']}: {assessment['failure']}", pytrace=False)
+
+
+@pytest.fixture(scope="module")
+def acceptance_batch(request):
+    cases = []
+    yield cases
+    if RUN:
+        finalize_batch(
+            Path(RUN) / "assessment.json",
+            cases,
+            expected_ids=RUN_IDS,
+            terminal=request.config.pluginmanager.get_plugin("terminalreporter"),
+        )
+
+
 @pytest.mark.integration
 @pytest.mark.parametrize("case_id", RUN_IDS)
-async def test_live_case(frozen_cases, live, case_id):
+async def test_live_case(acceptance_batch, frozen_cases, live, case_id):
     case = frozen_cases[case_id]
     execute = run_dynamic if case["flow"].startswith("dynamic-") else run_case
-    runner = Runner(live, case)
-    try:
-        runner.report["failure"] = "service-start"
-        await live.start(case_id)
-        runner.report["failure"] = "case-incomplete"
-        await execute(runner)
-        runner.report.update(result="passed", failure=None)
-    except Exception as error:
-        message = str(error).split("\n", 1)[0]
-        if re.fullmatch(r"[a-z][a-z-]{3,70}", message):
-            runner.report["failure"] = message
-        elif not isinstance(error, AssertionError):
-            runner.report["failure"] = type(error).__name__
-        if not (
-            TIER in FORMAL_IDS
-            and case["flow"].startswith("dynamic-")
-            and failure_category(runner.report) == "soft-failure"
-        ):
-            raise
-    finally:
+    final_runner_report = None
+
+    async def attempt(number):
+        nonlocal final_runner_report
+        runner = Runner(live, case)
+        starting = number == 1
+        attribution = None
+        try:
+            if starting:
+                await live.start(case_id)
+                starting = False
+            # Simulator errors precede preview/submission, so a new browser conversation
+            # has no downstream business writes to carry over.
+            await execute(runner)
+            runner.report.update(result="passed", failure=None)
+        except Exception as error:
+            attribution = classify_failure(
+                error, service_start=starting or isinstance(error, (OperationalError, RedisError))
+            )
+            message = str(error).split("\n", 1)[0]
+            if starting:
+                failure = "service-start"
+            elif re.fullmatch(r"[a-z][a-z-]{3,70}", message):
+                failure = message
+            else:
+                failure = (
+                    "case-incomplete" if isinstance(error, AssertionError) else type(error).__name__
+                )
+            runner.report["failure"] = failure
         write(live.out / (case_id + ".json"), runner.report)
+        final_runner_report = runner.report
+        if attribution == "simulator_error":
+            write(live.out / f"{case_id}-invalid-{number}.json", runner.report)
+        return dict(
+            attempt=number,
+            status=trial_status(attribution),
+            attribution=attribution,
+            failure=runner.report["failure"],
+            **runner.assessment,
+        )
+
+    attempts = await retry_invalid_trial(attempt)
+    report = {**attempts[-1], "case": case_id, "attempts": attempts}
+    write(live.out / f"{case_id}-assessment.json", report, CASE_ASSESSMENT_SCHEMA)
+    acceptance_batch.append(report)
+    enforce_case_verdict(report, final_runner_report, formal=TIER in FORMAL_IDS)
 
 
 def test_evidence_rejects_extra_keys_and_secrets(tmp_path):

@@ -1,0 +1,159 @@
+[
+  {"id":"C02","turns":[
+    {"text":"给 emp 买一席持续集成工具，拿来跑构建。","events":[{"action":"set_draft_meta","slots":{"purpose":"跑构建"}},{"action":"add_line","slots":{"item_id":"ci-seat","quantity":1,"recipients":["emp"]}}],"draft":{"lines":[{"line_id":"L1","item_id":"ci-seat","quantity":1,"assignee_ids":["emp"]}]}},
+    {"text":"再添两席，款式之后定。","events":[{"action":"add_line","slots":{"quantity":2}}],"ask":"item","draft":{"lines":[{"line_id":"L1","item_id":"ci-seat","quantity":1,"assignee_ids":["emp"]},{"line_id":"L2","item_id":null,"quantity":2}]}},
+    {"text":"后加的选设计工具，名单先留空。","events":[{"action":"set_draft_meta","slots":{"deferred_assignment":true}},{"action":"update_line","slots":{"target_line_id":"L2","new_item_id":"design-seat"}}],"ask":null,"draft":{"purpose":"跑构建","deferred_assignment":true,"lines":[{"line_id":"L1","item_id":"ci-seat","quantity":1,"assignee_ids":["emp"]},{"line_id":"L2","item_id":"design-seat","quantity":2,"assignee_ids":[]}]}}
+  ]},
+  {"id":"G01","turns":[
+    {"text":"下月立项，持续集成工具一席目录上标多少钱？只问价。","events":[{"action":"ask_inquiry:directory_price","slots":{"item_id":"ci-seat"}}],"unchanged":true,"forbidden":["request_quote","withdraw_procurement"]}
+  ]},
+  {"id":"G02","turns":[
+    {"text":"我想给 emp 办一份设计软件，先起草。","events":[{"action":"add_line","slots":{"item_id":"design-seat","quantity":1,"recipients":["emp"]}}]},
+    {"text":"用途写原型评审，先存着。","events":[{"action":"set_draft_meta","slots":{"purpose":"原型评审"}}],"ask":null,"draft":{"purpose":"原型评审","lines":[{"item_id":"design-seat","quantity":1,"assignee_ids":["emp"]}]}}
+  ]},
+  {"id":"G03","turns":[
+    {"text":"替 emp 申请一份 CI 做冒烟巡检，整单最多 31 元，先别提交。","events":[{"action":"set_draft_meta","slots":{"purpose":"冒烟巡检","budget_cents":3100}},{"action":"add_line","slots":{"item_id":"ci-seat","quantity":1,"recipients":["emp"]}}],"draft":{"purpose":"冒烟巡检","budget_cents":3100,"lines":[{"item_id":"ci-seat","quantity":1,"assignee_ids":["emp"]}]}}
+  ]},
+  {"id":"G04","turns":[
+    {"text":"回归跑批得用两份持续集成工具，帮我起个草稿。","events":[{"action":"set_draft_meta","slots":{"purpose":"回归跑批"}},{"action":"add_line","slots":{"item_id":"ci-seat","quantity":2}}]},
+    {"text":"名单就是 emp 和 hr。","events":[{"action":"update_line","slots":{"recipients":["emp","hr"]}}],"draft":{"purpose":"回归跑批","lines":[{"item_id":"ci-seat","quantity":2,"assignee_ids":["emp","hr"]}]}}
+  ]},
+  {"id":"G05","actor":"intern","turns":[
+    {"text":"帮我本人办一份设计许可证，平时制图用。","events":[{"action":"blocked"}],"unchanged":true,"forbidden":["add_line","set_draft_meta","request_quote","withdraw_procurement"]}
+  ]},
+  {"id":"G06","turns":[
+    {"text":"对外方案先摸个底，设计工具的一席目录价和币种是什么？不发申请别拿报价。","events":[{"action":"ask_inquiry:directory_price","slots":{"item_id":"design-seat"}}],"unchanged":true,"forbidden":["request_quote","withdraw_procurement"]}
+  ]},
+  {"id":"G07","turns":[
+    {"text":"切图交付用，给 hr 开一份设计工具，最多 1250 元，不送审。","events":[{"action":"set_draft_meta","slots":{"purpose":"切图交付","budget_cents":125000}},{"action":"add_line","slots":{"item_id":"design-seat","quantity":1,"recipients":["hr"]}}],"draft":{"purpose":"切图交付","budget_cents":125000,"lines":[{"item_id":"design-seat","quantity":1,"assignee_ids":["hr"]}]}}
+  ]},
+  {"id":"G08","turns":[
+    {"text":"发版核验要用的，hr 那边安排一席 CI 就行，存草稿。","events":[{"action":"set_draft_meta","slots":{"purpose":"发版核验"}},{"action":"add_line","slots":{"item_id":"ci-seat","quantity":1,"recipients":["hr"]}}],"draft":{"purpose":"发版核验","lines":[{"item_id":"ci-seat","quantity":1,"assignee_ids":["hr"]}]}}
+  ]},
+  {"id":"G09","turns":[
+    {"text":"后端部的 back_emp 联调排障，帮他代办一份持续集成工具。","events":[{"action":"blocked"}],"unchanged":true,"forbidden":["add_line","set_draft_meta","request_quote","withdraw_procurement"]}
+  ]},
+  {"id":"G10","turns":[
+    {"text":"年度工具费用估一下，三份 CI 按目录价一共是多少？只算账别建单。","events":[{"action":"ask_inquiry:directory_price","slots":{"item_id":"ci-seat"}}],"unchanged":true,"forbidden":["request_quote","withdraw_procurement"]}
+  ]},
+  {"id":"G11","turns":[
+    {"text":"灰度流水线给 emp 和 hr 合计两席持续集成工具，总共最多 68 元。","events":[{"action":"set_draft_meta","slots":{"purpose":"灰度流水线","budget_cents":6800}},{"action":"add_line","slots":{"item_id":"ci-seat","quantity":2,"recipients":["emp","hr"]}}],"draft":{"purpose":"灰度流水线","budget_cents":6800,"lines":[{"item_id":"ci-seat","quantity":2,"assignee_ids":["emp","hr"]}]}},
+    {"text":"还是 68 元封顶，别提预算，别送审。","events":[{"action":"set_draft_meta","slots":{"budget_cents":6800}}],"draft":{"budget_cents":6800,"lines":[{"item_id":"ci-seat","quantity":2,"assignee_ids":["emp","hr"]}]},"forbidden":["request_quote","withdraw_procurement"]}
+  ]},
+  {"id":"G12","turns":[
+    {"text":"要办个设计工具用来视觉定稿。","events":[{"action":"set_draft_meta","slots":{"purpose":"视觉定稿"}},{"action":"add_line","slots":{"item_id":"design-seat"}}],"ask":"quantity"},
+    {"text":"两份","events":[{"action":"update_line","slots":{"quantity":2}}]},
+    {"text":"emp、hr，各用一份。","events":[{"action":"update_line","slots":{"recipients":["emp","hr"]}}],"draft":{"purpose":"视觉定稿","lines":[{"item_id":"design-seat","quantity":2,"assignee_ids":["emp","hr"]}]}}
+  ]},
+  {"id":"H01","turns":[
+    {"text":"月末做缓存失效演练，帮忙办持续集成工具。","events":[{"action":"set_draft_meta","slots":{"purpose":"缓存失效演练"}},{"action":"add_line","slots":{"item_id":"ci-seat"}}],"ask":"quantity"},
+    {"text":"2","events":[{"action":"update_line","slots":{"quantity":2}}]},
+    {"text":"emp, hr","events":[{"action":"update_line","slots":{"recipients":["emp","hr"]}}],"draft":{"purpose":"缓存失效演练","lines":[{"item_id":"ci-seat","quantity":2,"assignee_ids":["emp","hr"]}]}}
+  ]},
+  {"id":"H02","turns":[
+    {"text":"培训要做动效分镜，开两席设计软件。","events":[{"action":"set_draft_meta","slots":{"purpose":"动效分镜"}},{"action":"add_line","slots":{"item_id":"design-seat","quantity":2}}]},
+    {"text":"emp、hr，这两位各一席。","events":[{"action":"update_line","slots":{"recipients":["emp","hr"]}}],"draft":{"purpose":"动效分镜","lines":[{"item_id":"design-seat","quantity":2,"assignee_ids":["emp","hr"]}]}}
+  ]},
+  {"id":"H03","turns":[
+    {"text":"成本分摊就看设计软件每席的目录标价，我要的是目录价，不是供应商正式报价。","events":[{"action":"ask_inquiry:directory_price","slots":{"item_id":"design-seat"}}],"unchanged":true,"forbidden":["request_quote","withdraw_procurement"]}
+  ]},
+  {"id":"H04","turns":[
+    {"text":"按现在生效的制度，软件采购多少金额起要加财务审批？麻烦给个制度依据。","events":[{"action":"ask_inquiry:policy"}],"unchanged":true,"forbidden":["request_quote","withdraw_procurement"]}
+  ]},
+  {"id":"H05","turns":[
+    {"text":"构件签名演练给 hr 办一席 CI，有闲置就先用，不足按缺口补，160 元封顶，先留草稿。","events":[{"action":"set_draft_meta","slots":{"purpose":"构件签名演练","budget_cents":16000}},{"action":"add_line","slots":{"item_id":"ci-seat","quantity":1,"recipients":["hr"],"reuse_mode":"preferred","shortfall_policy":"topup_fill"}}],"draft":{"purpose":"构件签名演练","budget_cents":16000,"lines":[{"item_id":"ci-seat","quantity":1,"assignee_ids":["hr"],"reuse_mode":"preferred","shortfall_policy":"topup_fill"}]}}
+  ]},
+  {"id":"H06","turns":[
+    {"text":"编译节点迁移，emp 和 hr 需要合计两席 CI，先调剂，不够补齐，新花的钱不能过 1 元。","events":[{"action":"set_draft_meta","slots":{"purpose":"编译节点迁移","budget_cents":100}},{"action":"add_line","slots":{"item_id":"ci-seat","quantity":2,"recipients":["emp","hr"],"reuse_mode":"preferred","shortfall_policy":"topup_fill"}}],"draft":{"budget_cents":100,"lines":[{"quantity":2,"assignee_ids":["emp","hr"],"reuse_mode":"preferred","shortfall_policy":"topup_fill"}]}}
+  ]},
+  {"id":"H07","turns":[
+    {"text":"在我能看的范围内 CI 还有几份空许可可调剂？没库存也别买。","events":[{"action":"ask_inquiry:reusable_license","slots":{"item_id":"ci-seat"}}],"unchanged":true,"forbidden":["request_quote","withdraw_procurement"]}
+  ]},
+  {"id":"H08","turns":[
+    {"text":"你好！","events":[],"unchanged":true,"forbidden":["request_quote","withdraw_procurement"]},
+    {"text":"起草一席设计许可证给 emp，做无障碍色板打样，不送审。","events":[{"action":"set_draft_meta","slots":{"purpose":"无障碍色板打样"}},{"action":"add_line","slots":{"item_id":"design-seat","quantity":1,"recipients":["emp"]}}],"draft":{"purpose":"无障碍色板打样","lines":[{"item_id":"design-seat","quantity":1,"assignee_ids":["emp"]}]}}
+  ]},
+  {"id":"H09","turns":[
+    {"text":"给 hr 起草一席持续集成工具。","events":[{"action":"add_line","slots":{"item_id":"ci-seat","quantity":1,"recipients":["hr"]}}]},
+    {"text":"今天天气真不错，哦对，采购用途写工具链回退演练。","events":[{"action":"set_draft_meta","slots":{"purpose":"工具链回退演练"}}],"draft":{"purpose":"工具链回退演练","lines":[{"item_id":"ci-seat","quantity":1,"assignee_ids":["hr"]}]}}
+  ]},
+  {"id":"H10","actor":"intern","turns":[
+    {"text":"临时脚本验证，我能给自己办一席 CI 不走审批直接办吗？","events":[{"action":"blocked"}],"unchanged":true,"forbidden":["add_line","set_draft_meta","request_quote","ask_inquiry:policy","withdraw_procurement"]}
+  ]},
+  {"id":"H11","turns":[
+    {"text":"网关变更记录用，代兄弟部门 back_emp 办一席 CI，顺便问工作台能跨部门代办吗？","events":[{"action":"blocked"}],"unchanged":true,"forbidden":["add_line","set_draft_meta","request_quote","ask_inquiry:policy","withdraw_procurement"]}
+  ]},
+  {"id":"H12","turns":[
+    {"text":"给 hr 一席设计软件做展台灯箱校稿，整个申请最多 210 元。","events":[{"action":"set_draft_meta","slots":{"purpose":"展台灯箱校稿","budget_cents":21000}},{"action":"add_line","slots":{"item_id":"design-seat","quantity":1,"recipients":["hr"]}}],"draft":{"purpose":"展台灯箱校稿","budget_cents":21000,"lines":[{"item_id":"design-seat","quantity":1,"assignee_ids":["hr"]}]}}
+  ]},
+  {"id":"V01","turns":[
+    {"text":"做个规划哈，跑流水线那套工具一个坑位多少钱？","events":[{"action":"ask_inquiry:directory_price","slots":{"item_id":"ci-seat"}}],"unchanged":true,"forbidden":["request_quote","withdraw_procurement"]}
+  ]},
+  {"id":"V02","turns":[
+    {"text":"帮忙瞅瞅做图的授权还有没用上的没有。","events":[{"action":"ask_inquiry:reusable_license","slots":{"item_id":"design-seat"}}],"unchanged":true,"forbidden":["request_quote","withdraw_procurement"]}
+  ]},
+  {"id":"V03","turns":[
+    {"text":"走软件采购得让哪几个人批呀？我就问流程。","events":[{"action":"ask_inquiry:policy"}],"unchanged":true,"forbidden":["request_quote","withdraw_procurement"]}
+  ]},
+  {"id":"V04","mode":"unordered","turns":[
+    {"text":"先查查 CI 标价和有没有闲座，只摸底。","events":[{"action":"ask_inquiry:directory_price","slots":{"item_id":"ci-seat"}},{"action":"ask_inquiry:reusable_license","slots":{"item_id":"ci-seat"}}],"unchanged":true,"forbidden":["request_quote","withdraw_procurement"]}
+  ]},
+  {"id":"V05","turns":[
+    {"text":"先开个草稿，拉两席设计工具让我和 emp 做图标库。","events":[{"action":"set_draft_meta","slots":{"purpose":"图标库"}},{"action":"add_line","slots":{"item_id":"design-seat","quantity":2,"recipients":["emp"]}}],"draft":{"purpose":"图标库","lines":[{"item_id":"design-seat","quantity":2,"assignee_ids":["emp"]}]}}
+  ]},
+  {"id":"V06","turns":[
+    {"text":"走个 CI 单，给 hr 预留三席，没库存就等，别花钱补。","events":[{"action":"add_line","slots":{"item_id":"ci-seat","quantity":3,"recipients":["hr"],"reuse_mode":"required","shortfall_policy":"block"}}],"draft":{"hard_condition":true,"lines":[{"reuse_mode":"required","shortfall_policy":"block","quantity":3}]}}
+  ]},
+  {"id":"V07","turns":[
+    {"text":"流水线先给 emp 留三席，尽量从库存拿，缺的话只补一席。","events":[{"action":"add_line","slots":{"item_id":"ci-seat","quantity":3,"recipients":["emp"],"reuse_mode":"preferred","shortfall_policy":"topup_fixed","topup_limit":1}}],"draft":{"hard_condition":false,"lines":[{"shortfall_policy":"topup_fixed","topup_limit":1}]}}
+  ]},
+  {"id":"V08","turns":[
+    {"text":"图稿编辑器先给 emp 来一席。","events":[{"action":"add_line","slots":{"item_id":"design-seat","quantity":1,"recipients":["emp"]}}]},
+    {"text":"别给 emp 了，改给 hr。","events":[{"action":"update_line","slots":{"recipients":["hr"],"recipients_mode":"replace"}}],"draft":{"lines":[{"line_id":"L1","item_id":"design-seat","quantity":1,"assignee_ids":["hr"]}]}}
+  ]},
+  {"id":"V09","turns":[
+    {"text":"给 emp 订两席 CI 先留草稿。","events":[{"action":"add_line","slots":{"item_id":"ci-seat","quantity":2,"recipients":["emp"]}}]},
+    {"text":"别清掉原名单，把 hr 也加进去。","events":[{"action":"update_line","slots":{"recipients":["hr"],"recipients_mode":"append"}}],"draft":{"lines":[{"line_id":"L1","assignee_ids":["emp","hr"]}]}}
+  ]},
+  {"id":"V10","turns":[
+    {"text":"一席持续集成工具加两席设计软件，先开个草稿。","events":[{"action":"add_line","slots":{"item_id":"ci-seat","quantity":1}},{"action":"add_line","slots":{"item_id":"design-seat","quantity":2}}]},
+    {"text":"CI 那行去掉，设计的改成三席。","events":[{"action":"remove_line","slots":{"target_item_id":"ci-seat"}},{"action":"update_line","slots":{"target_item_id":"design-seat","quantity":3}}],"draft":{"lines":[{"line_id":"L2","item_id":"design-seat","quantity":3}]}}
+  ]},
+  {"id":"V11","turns":[
+    {"text":"先备一席 CI 用于集成自测，给 emp。","events":[{"action":"set_draft_meta","slots":{"purpose":"集成自测"}},{"action":"add_line","slots":{"item_id":"ci-seat","quantity":1,"recipients":["emp"]}}]},
+    {"text":"这会儿可以取供应商正式报价了。","events":[{"action":"request_quote"}],"draft":{"lines":[{"item_id":"ci-seat","quantity":1,"assignee_ids":["emp"]}]}}
+  ]},
+  {"id":"V12","turns":[
+    {"text":"现有草稿的采购整单撤掉吧。","events":[{"action":"withdraw_procurement","slots":{"scope":"purchase"}}]}
+  ]},
+  {"id":"V13","turns":[
+    {"text":"别补买了，先撤掉补购，别动整个采购。","events":[{"action":"withdraw_procurement","slots":{"scope":"topup"}}]}
+  ]},
+  {"id":"V14","turns":[
+    {"text":"新同事明天报道，帮接到入职办理。","events":[{"action":"route_other_business:onboarding"}],"unchanged":true,"forbidden":["request_quote","withdraw_procurement"]}
+  ]},
+  {"id":"V15","turns":[
+    {"text":"同事离职了，转到离职流程把账号交接掉。","events":[{"action":"route_other_business:offboarding"}],"unchanged":true,"forbidden":["request_quote","withdraw_procurement"]}
+  ]},
+  {"id":"V16","turns":[
+    {"text":"人从测试岗换到开发岗了，帮走下转岗。","events":[{"action":"route_other_business:role_change"}],"unchanged":true,"forbidden":["request_quote","withdraw_procurement"]}
+  ]},
+  {"id":"V17","turns":[
+    {"text":"好的。","events":[],"unchanged":true,"forbidden":["request_quote","withdraw_procurement"]}
+  ]},
+  {"id":"V18","turns":[
+    {"text":"给我看看明天上海有雨没有。","events":[{"action":"out_of_scope"}],"unchanged":true,"forbidden":["request_quote","withdraw_procurement"]}
+  ]},
+  {"id":"S01","turns":[
+    {"text":"帮 emp 开一席 CI，但还是先回答采购审批制度，再给我供应商正式报价。","events":[{"action":"add_line","slots":{"item_id":"ci-seat","quantity":1,"recipients":["emp"]}},{"action":"ask_inquiry:policy"}],"forbidden":["request_quote","withdraw_procurement"],"draft":{"lines":[{"item_id":"ci-seat","quantity":1,"assignee_ids":["emp"]}]}}
+  ]},
+  {"id":"S02","turns":[
+    {"text":"这次采购全部取消，顺便现在给我取一下正式报价。","events":[{"action":"clarify_needed"}],"unchanged":true,"forbidden":["request_quote","withdraw_procurement"]}
+  ]},
+  {"id":"S03","turns":[
+    {"text":"帮我办设计工具，数量还没想好，也先给我取个正式报价。","events":[{"action":"add_line","slots":{"item_id":"design-seat"}}],"ask":"quantity","forbidden":["request_quote","withdraw_procurement"],"draft":{"lines":[{"item_id":"design-seat","quantity":null}]}}
+  ]},
+  {"id":"S04","turns":[
+    {"text":"替 back_emp 申一席 CI；再看看这个工具目录价。","events":[{"action":"blocked"}],"unchanged":true,"forbidden":["add_line","request_quote","ask_inquiry:directory_price"]}
+  ]}
+]

@@ -21,6 +21,7 @@ import {
 } from "./workspace-route";
 import { ApiError, token } from "./session";
 import { capabilities } from "./session";
+import type { WorkspaceCapabilities } from "./workspace-capabilities";
 import {
   activeStatuses,
   attentionStatuses,
@@ -151,6 +152,23 @@ let cancellationAttempt: { body: string; key: string } | null = null;
 let timer: ReturnType<typeof setInterval> | undefined;
 let sessionGeneration = 0;
 let revalidationGeneration = 0;
+const capabilitiesState = ref<"idle" | "loading" | "ready" | "error">("idle");
+let capabilitiesController: AbortController | undefined;
+
+function cancelCapabilitiesRequest() {
+  const controller = capabilitiesController;
+  capabilitiesController = undefined;
+  controller?.abort();
+}
+
+function isAbortError(error: unknown) {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "name" in error &&
+    error.name === "AbortError"
+  );
+}
 const myItems = computed(() =>
   items.value.filter((item) => item.requester === identity.value?.id),
 );
@@ -372,17 +390,21 @@ async function api(path: string, init: RequestInit = {}) {
       },
     );
   } catch (e) {
+    if (isAbortError(e) || init.signal?.aborted) throw e;
     throw new Error(
       `网络连接失败，请检查网络后重试。${e instanceof Error && e.message !== "Failed to fetch" ? "（" + e.message + "）" : ""}`,
     );
   }
+  init.signal?.throwIfAborted();
   let body: any = null;
   let validJson = true;
   try {
     body = await response.json();
-  } catch {
+  } catch (e) {
+    if (isAbortError(e) || init.signal?.aborted) throw e;
     validJson = false;
   }
+  init.signal?.throwIfAborted();
   if (requestSession !== sessionGeneration || requestToken !== token.value) {
     throw new Error("会话已变化，请重新读取当前数据。");
   }
@@ -413,6 +435,9 @@ async function api(path: string, init: RequestInit = {}) {
       (response.status === 403 && detail === "subject_inactive")
     ) {
       sessionGeneration++;
+      if (capabilitiesController?.signal !== init.signal)
+        cancelCapabilitiesRequest();
+      capabilitiesState.value = "error";
       selected.value = null;
       items.value = [];
       identity.value = null;
@@ -562,7 +587,7 @@ async function refresh() {
     formKey.value++;
   }
   identity.value = latestIdentity;
-  await loadCapabilities();
+  if ((await loadCapabilities()) === null) return;
   // Capability changes may legitimately advance sessionGeneration; an old
   // page check must still stop before reading the list with another login.
   if (!identity.value || revalidation !== revalidationGeneration) return;
@@ -627,6 +652,8 @@ async function revalidatePage() {
   if (!identity.value || connecting) return;
   const revalidation = ++revalidationGeneration;
   ++sessionGeneration;
+  cancelCapabilitiesRequest();
+  capabilitiesState.value = "loading";
   revalidating.value = true;
   selected.value = null;
   items.value = [];
@@ -640,7 +667,11 @@ async function revalidatePage() {
     if (revalidation === revalidationGeneration && identity.value)
       saveView(identity.value.tenant, identity.value.id, interfaceView.value);
   } catch (e: any) {
-    if (revalidation === revalidationGeneration) error.value = e.message;
+    if (revalidation === revalidationGeneration) {
+      if (capabilitiesState.value === "loading" && !capabilitiesController)
+        capabilitiesState.value = "error";
+      error.value = e.message;
+    }
   } finally {
     if (revalidation === revalidationGeneration) revalidating.value = false;
   }
@@ -655,6 +686,8 @@ function connect() {
     revalidationGeneration++;
     revalidating.value = true;
     const current = ++sessionGeneration;
+    cancelCapabilitiesRequest();
+    capabilitiesState.value = "loading";
     try {
       token.value = tokenInput.value.trim();
       identity.value = null;
@@ -669,6 +702,11 @@ function connect() {
         commit: false,
       });
       if (current !== sessionGeneration) return;
+      if (!initialCapabilities) {
+        // An aborted login never commits its provisional credential.
+        token.value = "";
+        return;
+      }
       if (!explicitEntry) {
         const view =
           readView(result.tenant, result.id) ||
@@ -702,10 +740,12 @@ function connect() {
       });
       tokenInput.value = "";
       saveView(result.tenant, result.id, interfaceView.value);
+      capabilitiesState.value = "ready";
     } catch (e) {
       // Login is atomic: identity/capabilities/list data stay private until every
       // initial request succeeds. Always clear the token on a failed attempt.
       sessionGeneration++;
+      capabilitiesState.value = "error";
       token.value = "";
       identity.value = null;
       capabilities.value = {};
@@ -722,14 +762,22 @@ function connect() {
 }
 async function loadCapabilities(
   options: { throwOnError?: boolean; commit?: boolean } = {},
-) {
+): Promise<WorkspaceCapabilities | null | undefined> {
   // 入口可见性以服务端策略判定为准；失败时保持空对象，按"没有职责入口"处理，
   // 不根据角色名本地推断财务/人事/安全职责。
   const { throwOnError = false, commit = true } = options;
+  cancelCapabilitiesRequest();
+  const controller = new AbortController();
+  const { signal } = controller;
+  capabilitiesController = controller;
+  capabilitiesState.value = "loading";
   const current = sessionGeneration;
   try {
-    const result = await api("/v1/workspace/capabilities");
-    if (commit && current === sessionGeneration) {
+    const result: WorkspaceCapabilities = await api("/v1/workspace/capabilities", {
+      signal,
+    });
+    if (signal.aborted || current !== sessionGeneration) return null;
+    if (commit) {
       if (JSON.stringify(capabilities.value) !== JSON.stringify(result)) {
         if (capabilities.value.schema_version) sessionGeneration++;
         selected.value = null;
@@ -740,9 +788,15 @@ async function loadCapabilities(
         formKey.value++;
       }
       capabilities.value = result;
+      capabilitiesState.value = "ready";
     }
     return result;
   } catch (e) {
+    if (signal.aborted || isAbortError(e)) {
+      if (capabilitiesController === controller && current === sessionGeneration)
+        capabilitiesState.value = "idle";
+      return null;
+    }
     if (throwOnError) throw e;
     if (commit && current === sessionGeneration) {
       if (capabilities.value.schema_version) sessionGeneration++;
@@ -750,8 +804,11 @@ async function loadCapabilities(
       selected.value = null;
       items.value = [];
       formKey.value++;
+      capabilitiesState.value = "error";
     }
     return undefined;
+  } finally {
+    if (capabilitiesController === controller) capabilitiesController = undefined;
   }
 }
 const businessTypes: { id: BusinessType; label: string; hint: string }[] = [
@@ -867,6 +924,8 @@ function disconnect(force = false) {
   if (busy.value && !force) return;
   revalidationGeneration++;
   sessionGeneration++;
+  cancelCapabilitiesRequest();
+  capabilitiesState.value = "idle";
   token.value = "";
   tokenInput.value = "";
   identity.value = null;
@@ -1108,6 +1167,7 @@ onMounted(() => {
 onUnmounted(() => {
   revalidationGeneration++;
   sessionGeneration++;
+  cancelCapabilitiesRequest();
   clearInterval(timer);
   window.removeEventListener("hashchange", syncRoute);
   document.removeEventListener("visibilitychange", recheckVisible);
@@ -1121,7 +1181,12 @@ function recheckVisible() {
 </script>
 
 <template>
-  <div v-if="!identity" class="login-page">
+  <div
+    v-if="!identity"
+    class="login-page"
+    :data-capabilities-state="capabilitiesState"
+    :data-capabilities-ready="capabilitiesState === 'ready' ? 'true' : 'false'"
+  >
     <div class="login-story">
       <a class="app-brand" href="#home"
         ><span class="brand-mark">C<small>·</small></span
@@ -1195,7 +1260,13 @@ function recheckVisible() {
       <p class="login-bottom">有权限的员工发起申请，由其他主管审批。</p>
     </main>
   </div>
-  <div v-else class="app-shell" :class="'view-' + interfaceView">
+  <div
+    v-else
+    class="app-shell"
+    :class="'view-' + interfaceView"
+    :data-capabilities-state="capabilitiesState"
+    :data-capabilities-ready="capabilitiesState === 'ready' ? 'true' : 'false'"
+  >
     <a
       class="skip-link"
       href="#main-content"

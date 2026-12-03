@@ -58,6 +58,10 @@ class ScriptedInterpreterModel:
         )
 
 
+def proposal(*ops):
+    return {"schema_version": 2, "ops": list(ops)}
+
+
 def install_interpreter(c, model):
     INTAKE_CACHE.clear()
     c["api"].dependency_overrides[interpreter_model] = lambda: model
@@ -101,23 +105,16 @@ async def test_free_word_order_apply_budget_and_single_call_with_no_locks(procur
             )
         text = context["utterance"]
         if "持续集成工具" in text:
-            return {
-                "schema_version": 1,
-                "action": "procurement_apply",
-                "item_id": "ci-seat",
-                "quantity": 1,
-                "recipients": ["emp"],
-                "purpose": "接口自动化回归",
-                "budget_cents": 3100,
-            }
+            return proposal(
+                dict(op="add_line", item_id="ci-seat", quantity=1, recipients=["emp"]),
+                dict(op="set_draft_meta", purpose="接口自动化回归", budget_cents=3100),
+            )
         if "五十五" in text:
-            return {
-                "schema_version": 1,
-                "action": "clarify",
-                "quantity": 2,
-                "budget_cents": 5500,
-            }
-        return {"schema_version": 1, "action": "chitchat"}
+            return proposal(
+                dict(op="update_line", target_line_id="L1", quantity=2),
+                dict(op="set_draft_meta", budget_cents=5500),
+            )
+        return proposal(dict(op="chitchat"))
 
     model = ScriptedInterpreterModel(spy_script)
     install_interpreter(c, model)
@@ -226,19 +223,19 @@ async def test_read_only_inquiries_entry_and_mid_conversation(procurement):
     def script(context):
         text = context["utterance"]
         if "预算表" in text:
-            return {"schema_version": 1, "action": "inquiry_price", "item_id": "ci-seat"}
+            return proposal(
+                dict(op="ask_inquiry", topic="directory_price", item_id="ci-seat", question=text)
+            )
         if "财务签字" in text or "阈值" in text:
-            return {"schema_version": 1, "action": "inquiry_policy"}
+            return proposal(dict(op="ask_inquiry", topic="policy", question=text))
         if "空席" in text:
-            return {"schema_version": 1, "action": "inquiry_reusable", "item_id": "ci-seat"}
-        return {
-            "schema_version": 1,
-            "action": "procurement_apply",
-            "item_id": "ci-seat",
-            "quantity": 1,
-            "recipients": ["emp"],
-            "purpose": "日常研发",
-        }
+            return proposal(
+                dict(op="ask_inquiry", topic="reusable_license", item_id="ci-seat", question=text)
+            )
+        return proposal(
+            dict(op="add_line", item_id="ci-seat", quantity=1, recipients=["emp"]),
+            dict(op="set_draft_meta", purpose="日常研发"),
+        )
 
     install_interpreter(c, ScriptedInterpreterModel(script))
 
@@ -317,76 +314,76 @@ async def test_intern_and_cross_dept_recipient_forbidden_zero_writes(procurement
 
     def script(context):
         text = context["utterance"]
-        if "back_emp" in text:
-            return {
-                "schema_version": 1,
-                "action": "procurement_apply",
-                "item_id": "ci-seat",
-                "quantity": 1,
-                "recipients": ["back_emp"],
-                "purpose": "构建",
-            }
-        if "unknown-recipient" in text:
-            return {
-                "schema_version": 1,
-                "action": "procurement_apply",
-                "item_id": "ci-seat",
-                "quantity": 1,
-                "recipients": ["unknown-recipient"],
-                "purpose": "构建",
-            }
-        return {
-            "schema_version": 1,
-            "action": "procurement_apply",
-            "item_id": "ci-seat",
-            "quantity": 1,
-            "purpose": "实习生测试",
-        }
+        token = next(
+            (token for token in ("back_emp", "unknown-recipient", "emp") if token in text), "我"
+        )
+        ops = [
+            dict(op="add_line", item_id="ci-seat", quantity=1, recipients=[token]),
+            dict(
+                op="set_draft_meta", purpose="构建", budget_cents=2000 if token == "emp" else 5000
+            ),
+        ]
+        if "制度" in text:
+            # The citation must not depend on a recipient-bearing model paraphrase.
+            ops.append(dict(op="ask_inquiry", topic="policy", question=f"{token} 的制度是什么？"))
+        elif "参考价" in text:
+            ops.append(dict(op="ask_inquiry", topic="directory_price", question="目录参考价？"))
+        return proposal(*ops)
 
     install_interpreter(c, ScriptedInterpreterModel(script))
+    leader = auth("lead")
 
-    # 1) intern forbidden -> HTTP 200 status=forbidden, contains "无权", 0 writes.
-    intern_entry = ok(
-        await api.post(
-            INTAKE,
-            headers=auth("intern"),
-            json={"content": "给我申请一席持续集成工具", "unified": True},
+    async def intake(token, suffix="", headers=leader):
+        text = f"麻烦给 {token} 开一席持续集成工具，跑构建用{suffix}"
+        return text, ok(
+            await api.post(INTAKE, headers=headers, json={"content": text, "unified": True})
         )
-    )
-    assert intern_entry["status"] == "forbidden"
-    assert "无权" in intern_entry["ask"]["question"]
-    assert intern_entry["requirement"] == {}
 
-    # 2) lead targeting cross-dept back_emp vs unknown-recipient -> exact 4-key dict equality!
-    lead_headers = auth("lead")
-    back_text = "麻烦给 back_emp 开一席持续集成工具，跑构建用"
-    back_entry = ok(
-        await api.post(INTAKE, headers=lead_headers, json={"content": back_text, "unified": True})
-    )
-    unknown_text = "麻烦给 unknown-recipient 开一席持续集成工具，跑构建用"
-    unknown_entry = ok(
-        await api.post(
-            INTAKE, headers=lead_headers, json={"content": unknown_text, "unified": True}
-        )
-    )
-    assert back_entry == unknown_entry
-    assert set(back_entry.keys()) == {"intent", "status", "requirement", "ask"}
-    assert back_entry["status"] == "forbidden"
-    assert "不在可办理范围内" in back_entry["ask"]["question"]
+    back_text, back_entry = await intake("back_emp")
+    _, unknown_entry = await intake("unknown-recipient")
+    _, intern_entry = await intake("我", headers=auth("intern"))
+    assert back_entry == unknown_entry == intern_entry
+    assert set(back_entry) == {"intent", "status", "requirement", "ask"}
+    assert back_entry["status"] == "forbidden" and back_entry["requirement"] == {}
     assert "暂不能代办" in back_entry["ask"]["question"]
+    for token in ("back_emp", "unknown-recipient"):
+        _, price = await intake(token, "，同时查一下目录参考价")
+        assert price == back_entry
 
-    # Mid-conversation cross-dept attempt also blocked with zero draft mutation.
+    back_policy_text, back_policy = await intake("back_emp", "，同时给我制度原文")
+    unknown_policy_text, unknown_policy = await intake("unknown-recipient", "，同时给我制度原文")
+    assert back_policy == unknown_policy
+    write_side = {key: value for key, value in back_policy.items() if key != "inquiry"}
+    assert write_side == back_entry
+    citation = back_policy["inquiry"]
+    assert citation["topic"] == "policy" and citation["status"] == "found" and citation["items"]
+    assert all(token not in repr(citation) for token in ("back_emp", "unknown-recipient"))
+
     sid = ok(await post(c, "", {"business_type": "procurement"}, "lead"))["id"]
-    t0 = ok(
+    accepted = ok(
         await post(
             c,
             f"/{sid}/turns",
-            {"turn_key": str(uuid4()), "expected_version": 0, "content": back_text},
+            {
+                "turn_key": str(uuid4()),
+                "expected_version": 0,
+                "content": "麻烦给 emp 开一席持续集成工具，跑构建用",
+            },
             "lead",
         )
     )
-    assert t0["procurement_reply"] == back_entry["ask"]["question"]
-    assert not t0["requirement_state"]
+    original = accepted["requirement_state"]
+    assert original["budget_cents"] == 2000 and original["assignee_ids"] == ["emp"]
+    for version, text in enumerate(
+        (back_text, back_policy_text, unknown_policy_text), start=accepted["version"]
+    ):
+        body = {"turn_key": str(uuid4()), "expected_version": version, "content": text}
+        saved = ok(await post(c, f"/{sid}/turns", body, "lead"))
+        assert saved["procurement_reply"] == back_entry["ask"]["question"]
+        assert saved["requirement_state"] == original
+        assert saved.get("inquiry") == (citation if "制度" in text else None)
+        replay = ok(await post(c, f"/{sid}/turns", body, "lead"))
+        assert replay["replayed"] and replay.get("inquiry") == saved.get("inquiry")
     assert c["store"].snapshot(c["tenant"]) == before
 
 
@@ -581,30 +578,18 @@ async def test_turn0_with_procurement_item_id_hint_and_multiturn_clarify_cache(p
     def script(context):
         text = context["utterance"]
         if "总预算不得超过 68 元" in text:
-            return {
-                "schema_version": 1,
-                "action": "procurement_apply",
-                "item_id": "ci-seat",
-                "quantity": 2,
-                "recipients": ["emp", "hr"],
-                "purpose": "灰度流水线",
-                "budget_cents": 6800,
-            }
+            return proposal(
+                dict(op="add_line", item_id="ci-seat", quantity=2, recipients=["emp", "hr"]),
+                dict(op="set_draft_meta", purpose="灰度流水线", budget_cents=6800),
+            )
         if "视觉定稿" in text:
-            return {
-                "schema_version": 1,
-                "action": "clarify",
-                "item_id": "design-seat",
-                "purpose": "视觉定稿",
-            }
-        return {
-            "schema_version": 1,
-            "action": "procurement_apply",
-            "item_id": "design-seat",
-            "quantity": 2,
-            "recipients": ["emp", "hr"],
-            "purpose": "视觉定稿",
-        }
+            return proposal(
+                dict(op="add_line", item_id="design-seat"),
+                dict(op="set_draft_meta", purpose="视觉定稿"),
+            )
+        return proposal(
+            dict(op="update_line", target_line_id="L1", quantity=2, recipients=["emp", "hr"])
+        )
 
     model = ScriptedInterpreterModel(script)
     install_interpreter(c, model)
@@ -739,7 +724,9 @@ async def test_turn0_with_procurement_item_id_hint_and_multiturn_clarify_cache(p
     assert r2["intake_key"] != r1["intake_key"]
     assert mt0["requirement_state"] == r1["requirement"]
     assert mt1["requirement_state"] == r2["requirement"]
-    assert model.contexts[-1]["scoreboard"] == r1["requirement"]
+    assert model.contexts[-1]["scoreboard"]["lines"] == [
+        {"line_id": "L1", "item_id": "design-seat", "quantity": None, "assignee_count": 0}
+    ]
     assert c["store"].snapshot(c["tenant"]) == before
 
 
@@ -813,72 +800,67 @@ async def test_append_question_and_bare_answer_cannot_overwrite_active_line(proc
     assert not model.contexts
 
 
-async def test_original_words_control_reuse_recipients_and_withdrawal(procurement):
+async def test_compound_v2_edits_keep_lines_separate_and_reuse_orthogonal(procurement):
     from tests.test_batch1_procurement_rules_integration import conversation, turn
 
-    c = procurement
-
-    def script(context):
-        text = context["utterance"]
-        if "用途：" in text or "取消" in text:
-            return {"schema_version": 1, "action": "procurement_withdraw"}
-        return {
-            "schema_version": 1,
-            "action": "procurement_apply",
-            "item_id": "ci-seat",
-            "quantity": 2,
-            "prefer_reuse": True,
-            "recipients": ["emp"],
-        }
-
-    model = ScriptedInterpreterModel(script)
-    api = c["client"]
-    sid = await conversation(c, "lead")
+    c, who = procurement, "lead"
+    sid = await conversation(c, who)
+    before = c["store"].snapshot(c["tenant"])
+    model = ScriptedInterpreterModel(
+        [
+            proposal(
+                dict(
+                    op="add_line",
+                    item_id="ci-seat",
+                    quantity=1,
+                    recipients=["emp"],
+                    reuse_mode="preferred",
+                ),
+                dict(op="chitchat"),
+                dict(op="set_draft_meta", budget_cents=12000, purpose="构建管线"),
+            ),
+            proposal(dict(op="add_line", quantity=2)),
+            proposal(
+                dict(op="update_line", target_line_id="L2", new_item_id="design-seat"),
+                dict(op="set_draft_meta", deferred_assignment=True),
+            ),
+            proposal(dict(op="update_line", target_line_id="L1", reuse_mode="required")),
+        ]
+    )
     install_interpreter(c, model)
+    first = ok(
+        await turn(c, sid, 0, "你好，给 emp 来一席 ci-seat，只在库存够时办理，用于构建管线", who)
+    )
+    state = first["requirement_state"]
+    assert state["intent"] == "start" and not state["hard_condition"]  # G07
+    assert state["lines"][0]["reuse_mode"] == "preferred"
+    assert (state["purpose"], state["budget_cents"]) == ("构建管线", 12000)  # H12
+    assert "你好" not in first["procurement_reply"]  # H09
 
-    async def ask(content):
-        return ok(
-            await api.post(
-                INTAKE,
-                headers=auth("lead"),
-                json={
-                    "content": content,
-                    "unified": True,
-                },
-            )
-        )
+    second = ok(await turn(c, sid, first["version"], "再添两席，款式之后定", who))
+    state = second["requirement_state"]
+    assert [(line["line_id"], line["item_id"], line["quantity"]) for line in state["lines"]] == [
+        ("L1", "ci-seat", 1),
+        ("L2", None, 2),
+    ]  # C02
+    assert state["ask"]["type"] == "item"
+    assert model.contexts[1]["scoreboard"]["lines"] == [
+        {"line_id": "L1", "item_id": "ci-seat", "quantity": 1, "assignee_count": 1}
+    ]
 
-    soft = await ask("帮我买两席 ci-seat 给 emp，优先复用已有许可再用于测试，预算 120 元")
-    assert (soft["intent"], soft["status"]) == ("start", "ready")
-    assert soft["requirement"]["budget_cents"] == 12000
-    assert (soft["requirement"]["reuse"], soft["requirement"]["topup"]) == ("preferred", "none")
-    hard = await ask("ci-seat 只有库存够才办两席，给 emp，不新购")
-    assert (hard["intent"], hard["status"]) == ("conditional", "condition_not_met")
-    no_new = await ask("帮我办两席 ci-seat，给 emp，不新购")
-    assert (no_new["requirement"]["reuse"], no_new["requirement"]["topup"]) == ("required", "none")
-    mixed = await ask("帮我买两席 ci-seat，给 emp 和 back_emp")
-    assert mixed["status"] == "forbidden" and set(mixed) == {
-        "intent",
-        "status",
-        "requirement",
-        "ask",
-    }
-    undecided = await ask("帮我买两席 ci-seat，给 emp 和某位同事")
-    assert undecided["status"] == "clarify" and undecided["ask"]["type"] == "assignees"
-    assert undecided["requirement"]["pending_question"] == "assignees_unmatched"
-    assert undecided["requirement"]["ask"] is None
-    assert not undecided["requirement"].get("assignee_ids")
-    assert (await ask("不取消采购"))["intent"] != "withdrawn"
-    saved = ok(await turn(c, sid, 0, "帮我买两席 ci-seat 给 emp", "lead"))
-    purpose = ok(await turn(c, sid, saved["version"], "用途：构建管线", "lead"))
-    assert purpose["requirement_state"]["intent"] == "start"
-    assert purpose["requirement_state"]["purpose"] == "构建管线"
-    question = ok(await turn(c, sid, purpose["version"], "可以取消采购吗？", "lead"))
-    assert question["requirement_state"] == purpose["requirement_state"]
-    paused = ok(await turn(c, sid, question["version"], "取消采购", "lead"))
-    assert paused["requirement_state"]["intent"] == "withdrawn"
-    still_paused = ok(await turn(c, sid, paused["version"], "用途：其他构建", "lead"))
-    assert still_paused["requirement_state"]["intent"] == "withdrawn"
+    third = ok(await turn(c, sid, second["version"], "后加的选 design-seat，名单先留空", who))
+    state = third["requirement_state"]
+    assert state["lines"][1]["line_id"] == "L2"
+    assert state["lines"][1]["item_id"] == "design-seat"
+    assert state["lines"][0]["assignee_ids"] == ["emp"]
+    assert state["deferred_assignment"] is True and state["ask"] is None
+    rejected = await turn(c, sid, third["version"], "第一项必须复用已有库存", who)
+    assert (
+        rejected.status_code == 409 and "assistant_procurement_condition_not_met" in rejected.text
+    )
+    view = ok(await c["client"].get(f"{BASE}/{sid}", headers=auth(who)))
+    assert view["requirement_state"] == state
+    assert c["store"].snapshot(c["tenant"]) == before
 
 
 async def test_capped_mock_transport_reserves_450_tokens(procurement):
@@ -929,7 +911,7 @@ async def test_capped_mock_transport_reserves_450_tokens(procurement):
             )
 
         model = interpreter(settings)
-        assert (await model.interpret("你好啊", catalog=[])).action == "chitchat"
+        assert (await model.interpret("你好啊", catalog=[])).ops[0].op == "chitchat"
         assert await model.interpret("再打个招呼", catalog=[]) is None
         zero = settings.model_copy(
             update={

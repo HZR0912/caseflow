@@ -429,20 +429,20 @@ async def procurement_intake(
     model: InterpreterDep,
 ):
     from core.assistant.procurement_conversation import (
-        RECIPIENT_SCOPE_REPLY,
+        ProcurementWriteBlocked,
+        blocked_proposal,
+        interpreter_scoreboard,
         invalid_intake_snapshot,
+        plan_proposal,
+        project_proposal,
+        proposal_ask,
+        proposal_recipients,
+        proposed_edits,
         requests_draft_quote,
+        unmet_proposal_condition,
     )
-    from core.assistant.procurement_dialogue import (
-        apply_procurement_turn,
-        has_department_roster_request,
-        merge_interpreted_procurement,
-        recipient_scope_blocked,
-        resolve_interpreted_recipients,
-        revocation_kind,
-    )
-    from core.assistant.procurement_draft import check_condition
-    from core.assistant.procurement_goal import catalog_matches, requirement_update
+    from core.assistant.procurement_dialogue import revocation_kind
+    from core.assistant.procurement_goal import requirement_update
     from core.assistant.procurement_interpreter import (
         INTAKE_CACHE,
         ProcurementInterpreter,
@@ -451,7 +451,6 @@ async def procurement_intake(
     )
 
     from apps.api import procurement_inquiries
-    from apps.api.procurement import people, procurement_chat_directory
 
     service.safe(body.model_dump(mode="json"))
 
@@ -501,11 +500,6 @@ async def procurement_intake(
         return _expired_intake()
     previous = parent.requirement if parent is not None else {}
     history = parent.texts if parent is not None else tuple(body.context)
-    if parent is None and not requirement_update(body.content).get("intent"):
-        for earlier in history:
-            previous = requirement_update(earlier, previous)
-    rules_state = requirement_update(body.content, previous)
-    rules_intent = rules_state.get("intent", "none")
 
     def issue(result, interpretation=None):
         if result["status"] not in {"ready", "clarify"}:
@@ -543,78 +537,98 @@ async def procurement_intake(
 
     interpreted = None
     prefetched_catalog: list[dict] | None = None
-    if not revoked and (body.unified or rules_intent == "none") and model.readiness() is None:
+    catalog_error = None
+    if not revoked and model.readiness() is None:
         try:
             prefetched_catalog = await _fetch_catalog(request, subject)
-        except (ApprovalError, HTTPException, httpx.HTTPError, TimeoutError):
+        except (ApprovalError, HTTPException, httpx.HTTPError, TimeoutError) as exc:
             prefetched_catalog = []
+            catalog_error = exc
         recent = [{"user": item} for item in history] if history else None
         interpreter = ProcurementInterpreter(model, service.approvals, get_settings_dep(request))
         interpreted = await interpreter.interpret(
             body.content,
             catalog=prefetched_catalog,
-            scoreboard=previous or None,
+            scoreboard=interpreter_scoreboard({"requirement_state": previous}),
             recent_turns=recent,
         )
 
     if interpreted is not None:
-        action = interpreted.action
-        if action == "procurement_withdraw" or (
-            (rules_intent == "conditional" or rules_state.get("reuse") == "required")
-            and action not in {"procurement_apply", "clarify"}
-        ):
-            interpreted = None
+        plan = plan_proposal(interpreted, previous)
+        catalog = prefetched_catalog or []
+        base = {"intent": "none", "status": "not_handled", "requirement": {}, "ask": None}
+        directory, assignees = None, {}
+        if plan.requires_procurement_admit:
+            try:
+                await service.admit(subject, "procurement")
+                directory, assignees = await proposal_recipients(
+                    plan, previous, (body.content, *history), subject, service.approvals
+                )
+                if assignees is None:
+                    raise await blocked_proposal(plan, request, subject, service.approvals)
+                if catalog_error is not None and proposed_edits(plan):
+                    raise catalog_error
+                if parent and invalid_intake_snapshot(previous, catalog, directory) == "item":
+                    return _expired_intake()
+            except ProcurementWriteBlocked as exc:
+                return exc.response()
+            except (ApprovalError, HTTPException, httpx.HTTPError, TimeoutError) as exc:
+                if getattr(exc, "status", getattr(exc, "status_code", None)) in (401, 403):
+                    return (
+                        await blocked_proposal(plan, request, subject, service.approvals)
+                    ).response()
+                return {**base, "intent": "start", "status": "unavailable"}
 
-    if interpreted is not None:
-        action = interpreted.action
-        if action in {"inquiry_price", "inquiry_policy", "inquiry_reusable"}:
-            topic = {
-                "inquiry_price": "directory_price",
-                "inquiry_policy": "policy",
-                "inquiry_reusable": "reusable_license",
-            }[action]
-            target_item = interpreted.item_id or body.item_id
-            payload = await procurement_inquiries.inquiry_result(
-                procurement_inquiries.Inquiry(topic=topic, text=body.content, item_id=target_item),
+        edits = proposed_edits(plan)
+        state, ask, inventory = previous, None, None
+        if edits:
+            state = project_proposal(previous, edits, catalog, assignees)
+            ask = state.get("ask") or proposal_ask(state, catalog)
+            if ask is None:
+                try:
+                    inventory = await unmet_proposal_condition(
+                        service.approvals, subject, previous, state, directory["department_id"]
+                    )
+                except (ApprovalError, HTTPException, httpx.HTTPError, TimeoutError) as exc:
+                    if getattr(exc, "status", getattr(exc, "status_code", None)) in (401, 403):
+                        return (
+                            await blocked_proposal(plan, request, subject, service.approvals)
+                        ).response()
+                    return {**base, "intent": state["intent"], "status": "unavailable"}
+
+        inquiry = None
+        if plan.inquiries:
+            # The intake protocol has one consultation field; preserve op order.
+            op = plan.inquiries[0]
+            inquiry = await procurement_inquiries.inquiry_result(
+                procurement_inquiries.Inquiry(
+                    topic=op.topic, text=op.question, item_id=op.item_id or body.item_id
+                ),
                 request,
                 subject,
                 service.approvals,
-                allow_explicit_item=target_item is not None,
+                allow_explicit_item=bool(op.item_id or body.item_id),
             )
+        read = {"inquiry": inquiry} if inquiry is not None else {}
+        if plan.conflict_clarify:
             return {
-                "intent": "none",
-                "status": "not_handled",
-                "requirement": {},
-                "ask": None,
-                "action": "inquiry",
-                "inquiry": payload,
-            }
-        if action == "chitchat":
-            return {
-                "intent": "none",
-                "status": "not_handled",
-                "requirement": {},
-                "ask": None,
+                **base,
+                **read,
+                "status": "clarify",
                 "action": "reply",
-                "reply": (
-                    "你好！我可以帮你查询软件目录参考价、可复用席位与采购制度，"
-                    "或起草和办理软件采购申请。请直接说明你的需求。"
-                ),
+                "reply": "本轮采购操作相互冲突，本轮未更改采购需求。请确认要保留哪项操作。",
             }
-        if action == "out_of_scope":
-            return {
-                "intent": "none",
-                "status": "not_handled",
-                "requirement": {},
-                "ask": None,
-                "action": "reply",
-                "reply": (
-                    "这个问题不在软件采购办理范围内。我可以帮你查询软件目录参考价、"
-                    "可复用席位、采购制度，或办理软件采购申请。"
-                ),
-            }
-        if action == "other_business":
-            biz = interpreted.other_business
+        if edits:
+            result = {**base, **read, "intent": state["intent"], "requirement": state}
+            if ask:
+                return issue({**result, "status": "clarify", "ask": ask}, interpreted)
+            if inventory:
+                return {**result, "status": "condition_not_met", "inventory": inventory}
+            return issue({**result, "status": "ready"}, interpreted)
+        if inquiry is not None:
+            return {**base, **read, "action": "inquiry"}
+        if plan.routing_ops:
+            biz = plan.routing_ops[0].business
             caps = await service.capabilities(subject)
             can_start = bool((caps.get(biz) or {}).get("can_start"))
             label = _OTHER_BUSINESS_LABELS.get(biz, biz)
@@ -624,10 +638,7 @@ async def procurement_intake(
                 else f"你的需求属于{label}业务，当前身份无权发起该业务，未创建采购会话。"
             )
             return {
-                "intent": "none",
-                "status": "not_handled",
-                "requirement": {},
-                "ask": None,
+                **base,
                 "action": "route_business",
                 "routing": {
                     "kind": "business",
@@ -639,143 +650,45 @@ async def procurement_intake(
                     "message": message,
                 },
             }
-        if action == "procurement_quote":
+        if plan.ordered_write_ops and plan.requested_withdraw:
             return {
-                "intent": "none",
-                "status": "not_handled",
-                "requirement": {},
-                "ask": None,
+                **base,
+                "intent": "withdrawn",
                 "action": "reply",
-                "reply": (
-                    "当前还没有采购草稿，请先说明需要采购的商品和数量，"
-                    "起草后再申请正式报价。本轮未取报价或提交申请。"
-                ),
+                "reply": "采购办理已暂停。本轮未创建或更改采购申请。",
             }
-        # procurement_apply / clarify: admit first, then recipient scope, then deterministic merge.
-        intent = rules_intent if rules_intent in {"start", "conditional"} else "start"
-        try:
-            await service.admit(subject, "procurement")
-        except (ApprovalError, HTTPException) as exc:
-            status = exc.status if isinstance(exc, ApprovalError) else exc.status_code
-            if status in (401, 403):
-                return {
-                    "intent": "start",
-                    "status": "forbidden",
-                    "requirement": {},
-                    "ask": {
-                        "type": "permission",
-                        "question": "当前身份无权办理采购，本轮未创建申请。",
-                        "options": [],
-                    },
-                }
-            return {"intent": intent, "status": "unavailable", "requirement": {}, "ask": None}
-
-        try:
-            group_request = intent == "start" and has_department_roster_request(body.content)
-            directory = await (procurement_chat_directory if group_request else people)(
-                subject, service.approvals
-            )
-            resolved_assignees, interpreted_blocked = resolve_interpreted_recipients(
-                interpreted.recipients, directory, subject.id
-            )
-            recipient_texts = (body.content, *history)
-            if interpreted_blocked or any(
-                recipient_scope_blocked(text, directory) for text in recipient_texts
-            ):
-                return {
-                    "intent": intent,
-                    "status": "forbidden",
-                    "requirement": {},
-                    "ask": {"type": "assignees", "question": RECIPIENT_SCOPE_REPLY, "options": []},
-                }
-            catalog = (
-                prefetched_catalog if prefetched_catalog else await _fetch_catalog(request, subject)
-            )
-            if parent is not None:
-                invalid = invalid_intake_snapshot(previous, catalog, directory)
-                if invalid == "assignees":
-                    return {
-                        "intent": intent,
-                        "status": "forbidden",
-                        "requirement": {},
-                        "ask": {
-                            "type": "assignees",
-                            "question": RECIPIENT_SCOPE_REPLY,
-                            "options": [],
-                        },
-                    }
-                if invalid == "item":
-                    return _expired_intake()
-            seed = dict(previous)
-            if (
-                body.item_id
-                and parent is None
-                and any(item["item_id"] == body.item_id for item in catalog)
-            ):
-                seed.setdefault("item_id", body.item_id)
-            if not seed.get("item_id") and not interpreted.item_id:
-                for text in (body.content, *reversed(body.context)):
-                    matches = catalog_matches(text, catalog)
-                    if len(matches) == 1:
-                        seed["item_id"] = matches[0]["item_id"]
-                        break
-            state = apply_procurement_turn(
-                body.content,
-                seed,
-                catalog=catalog,
-                directory=directory,
-                subject_id=subject.id,
-                started=True,
-            )
-            state = merge_interpreted_procurement(
-                state,
-                previous,
-                interpreted,
-                text=body.content,
-                catalog=catalog,
-                resolved_assignees=resolved_assignees,
-            )
-            intent = state.get("intent", "start")
-            result = {"intent": intent, "status": "not_handled", "requirement": state, "ask": None}
-
-            if ask := _intake_requirement_ask(state):
-                return issue({**result, "status": "clarify", "ask": ask}, interpreted)
-            if action == "clarify" and (missing_ask := _missing_intake_ask(state, catalog)):
-                return issue({**result, "status": "clarify", "ask": missing_ask}, interpreted)
-            if intent == "conditional":
-                if not state.get("item_id"):
-                    return issue(
-                        {
-                            **result,
-                            "status": "clarify",
-                            "ask": {
-                                "type": "item",
-                                "question": "还差采购商品，请问要核对哪款商品的可复用许可？",
-                                "options": [
-                                    {"value": item["item_id"], "label": item["name"]}
-                                    for item in catalog
-                                ],
-                            },
-                        },
-                        interpreted,
-                    )
-                result["inventory"] = await check_condition(service.approvals, subject, state)
-                if result["inventory"]["available"] < result["inventory"]["required"]:
-                    return {**result, "status": "condition_not_met"}
-        except (ApprovalError, HTTPException) as exc:
-            status = exc.status if isinstance(exc, ApprovalError) else exc.status_code
+        if plan.requested_quote:
             return {
-                "intent": intent,
-                "status": "forbidden" if status in (401, 403) else "unavailable",
-                "requirement": {},
-                "ask": None,
+                **base,
+                "action": "reply",
+                "reply": "请先核对采购草稿，再申请正式报价。本轮未取报价或提交申请。",
             }
-        except (httpx.HTTPError, TimeoutError):
-            return {"intent": intent, "status": "unavailable", "requirement": {}, "ask": None}
-
-        return issue({**result, "status": "ready"}, interpreted)
+        if plan.conversational_ops:
+            op = plan.conversational_ops[0].op
+            if op == "clarify_needed":
+                ask = proposal_ask(previous, catalog) or {
+                    "type": "line",
+                    "question": "请明确本轮需要怎样更改采购草稿。",
+                    "options": [],
+                }
+                return issue(
+                    {**base, "status": "clarify", "requirement": previous, "ask": ask}, interpreted
+                )
+            return {
+                **base,
+                "action": "reply",
+                "reply": {
+                    "chitchat": "你好！我可以帮你查询软件目录参考价、可复用席位与采购制度。",
+                    "out_of_scope": "这个问题不在软件采购办理范围内。",
+                }[op],
+            }
+        return base
 
     # Rules fallback when interpreter is not ready or returned None.
+    if parent is None and not requirement_update(body.content).get("intent"):
+        for earlier in history:
+            previous = requirement_update(earlier, previous)
+    rules_intent = requirement_update(body.content, previous).get("intent", "none")
     if body.unified and rules_intent == "none":
         if revocation_kind(body.content) == "purchase":
             return {
@@ -1039,13 +952,28 @@ async def turn(
     model: InterpreterDep,
 ):
     if isinstance(service, Conversations):
-        return await service.turn(
+        result = await service.turn(
             subject,
             str(sid),
             body,
             interpreter_model=model,
             settings=get_settings_dep(request),
         )
+        from core.assistant.procurement_conversation import RECIPIENT_SCOPE_REPLY
+
+        if result.get("procurement_reply") == RECIPIENT_SCOPE_REPLY:
+            # The service has authorized this exact turn (including replay).
+            # Read its sealed receipt without re-running either the model or OPA.
+            async with service.approvals.connection() as conn:
+                row = await (
+                    await conn.execute(
+                        "SELECT content FROM assistant_turns WHERE session_id=%s AND turn_key=%s",
+                        (str(sid), str(body.turn_key)),
+                    )
+                ).fetchone()
+            if row and (inquiry := service.open(subject, str(sid), row["content"]).get("inquiry")):
+                result["inquiry"] = inquiry
+        return result
     return await service.turn(subject, str(sid), body)
 
 

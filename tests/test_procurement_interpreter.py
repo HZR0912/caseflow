@@ -8,22 +8,33 @@ from uuid import uuid4
 
 import httpx
 import pytest
+import respx
 from apps.api.settings import PlanningProvider, Settings
 from core.assistant.model import ConfiguredModel, Reply
 from core.assistant.procurement_dialogue import resolve_interpreted_recipients
 from core.assistant.procurement_interpreter import (
+    COMPACT_TURN_PROPOSAL_SPEC,
     MAX_INPUT_BYTES,
+    TURN_PROPOSAL_EXAMPLES,
+    AddLineOp,
+    AskInquiryOp,
+    ConversationalOp,
     IntakeCache,
     ProcurementInterpretation,
     ProcurementInterpreter,
     ProcurementInterpreterModel,
+    SetDraftMetaOp,
+    TurnProposal,
+    UpdateLineOp,
     build_interpreter_context,
+    interpretation_to_turn_proposal,
     is_affirmative_only,
     is_short_chitchat,
+    to_strict_json_schema,
 )
 from core.errors import ApprovalError
+from core.graph.contracts import ResourceVersionBinding
 from pydantic import SecretStr, ValidationError
-from scripts import procurement_formal_budget
 
 
 class FakeInterpreterModel:
@@ -65,13 +76,39 @@ def _provider(name="deepseek", model="deepseek-flash"):
     )
 
 
-def _settings(providers=None):
-    return Settings(
-        assistant_model_enabled=True,
-        assistant_budget_id="unit-test-budget",
-        assistant_budget_usd=0.5,
-        assistant_round_usd=0.05,
-        planning_providers=providers if providers is not None else [],
+def _settings(providers=None, **overrides):
+    values = {
+        "assistant_model_enabled": True,
+        "assistant_budget_id": "unit-test-budget",
+        "assistant_budget_usd": 0.5,
+        "assistant_round_usd": 0.05,
+        "planning_providers": providers if providers is not None else [],
+    }
+    return Settings(**(values | overrides))
+
+
+def _uncapped_settings(**overrides):
+    return _settings(
+        [_provider()],
+        assistant_budget_id="",
+        assistant_budget_usd=0,
+        assistant_budget_unlimited=True,
+        **overrides,
+    )
+
+
+def _completion(content):
+    return httpx.Response(
+        200,
+        json={
+            "choices": [
+                {
+                    "message": {"content": json.dumps(content, ensure_ascii=False)},
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 20},
+        },
     )
 
 
@@ -124,33 +161,71 @@ def test_schema_strictness_and_validators():
         )
 
 
-async def test_interpreter_model_envelope_and_budget_guard(tmp_path, monkeypatch):
-    # Must NOT override ConfiguredModel.complete so guard_product meters every call.
+def test_strict_schema_conversion_and_compact_examples():
+    source = TurnProposal.model_json_schema()
+    schema = to_strict_json_schema(TurnProposal)
+    items = schema["properties"]["ops"]["items"]
+    assert "discriminator" in source["properties"]["ops"]["items"]
+    assert len(items["anyOf"]) == 9
+    assert schema["properties"]["ops"]["minItems"] == 1
+    assert schema["properties"]["ops"]["maxItems"] == 3
+    assert schema["properties"]["schema_version"]["const"] == 2
+
+    def check(node):
+        if isinstance(node, dict):
+            assert not node.keys() & {"discriminator", "title", "$schema", "default", "oneOf"}
+            if node.get("type") == "object":
+                assert node["additionalProperties"] is False
+                assert node["required"] == list(node["properties"])
+            for child in node.values():
+                check(child)
+        elif isinstance(node, list):
+            for child in node:
+                check(child)
+
+    check(schema)
+    assert schema["$defs"]["AddLineOp"]["properties"]["quantity"]["anyOf"] == [
+        {"maximum": 1000, "minimum": 1, "type": "integer"},
+        {"type": "null"},
+    ]
+    assert len(TURN_PROPOSAL_EXAMPLES) == 3
+    for _, example in TURN_PROPOSAL_EXAMPLES:
+        assert len(TurnProposal.model_validate(example).ops) >= 2
+
+
+def test_strict_schema_strips_patterns_without_changing_local_schema():
+    local = ResourceVersionBinding.model_json_schema()["properties"]["state_digest"]
+    strict = to_strict_json_schema(ResourceVersionBinding)["properties"]["state_digest"]
+    assert local["pattern"] == r"^[0-9a-f]{64}$"
+    assert strict == {"type": "string"}
+
+
+@pytest.mark.parametrize(
+    "ops",
+    [
+        [],
+        [{"op": "request_quote"}] * 4,
+        [{"op": "lookup_directory"}],
+        [{"op": "request_quote", "item_id": "ci-seat"}],
+        [{"op": "add_line", "quantity": True}],
+        [{"op": "add_line", "quantity": "2"}],
+        [{"op": "add_line", "shortfall_policy": "block", "topup_limit": 2}],
+        [{"op": "update_line", "recipients_mode": "append"}],
+        [{"op": "update_line", "recipients": ["emp"] * 21}],
+        [{"op": "set_draft_meta", "budget_cents": -1}],
+        [{"op": "ask_inquiry", "topic": "policy", "question": ""}],
+        [{"op": "withdraw_procurement", "scope": "all"}],
+        [{"op": "clarify_needed", "quantity": 2}],
+    ],
+)
+def test_v2_rejects_unsupported_or_inconsistent_operations(ops):
+    with pytest.raises(ValidationError):
+        TurnProposal.model_validate({"schema_version": 2, "ops": ops})
+
+
+async def test_interpreter_model_envelope_and_budget_guard():
     assert ProcurementInterpreterModel.complete is ConfiguredModel.complete
-
-    settings = _settings([_provider("deepseek", "deepseek-flash")])
-    captured_bodies = []
-
-    def handler(request):
-        body = json.loads(request.content)
-        captured_bodies.append(body)
-        return httpx.Response(
-            200,
-            json={
-                "choices": [
-                    {
-                        "message": {
-                            "content": json.dumps({"schema_version": 1, "action": "chitchat"})
-                        },
-                        "finish_reason": "stop",
-                    }
-                ],
-                "usage": {"prompt_tokens": 100, "completion_tokens": 20},
-            },
-        )
-
-    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    model = ProcurementInterpreterModel(settings, client=client)
+    model = ProcurementInterpreterModel(_uncapped_settings())
     context = build_interpreter_context(
         "你好啊",
         [{"item_id": "ci-seat", "name": "持续集成席位", "unit_price_cents": 5500}],
@@ -158,38 +233,102 @@ async def test_interpreter_model_envelope_and_budget_guard(tmp_path, monkeypatch
     body, incoming = model.envelope(context)
     assert body["temperature"] == 0
     assert body["max_tokens"] == 450
-    assert body["response_format"] == {"type": "json_object"}
+    assert body["response_format"]["type"] == "json_schema"
+    assert body["response_format"]["json_schema"]["strict"] is True
+    assert body["response_format"]["json_schema"]["schema"] == to_strict_json_schema(TurnProposal)
     assert body["thinking"] == {"type": "disabled"}
     assert (
         model.reservation(context)
         == (Decimal(incoming) * Decimal("0.5") + Decimal(450) * Decimal("1.5")) / 1_000_000
     )
     assert incoming > 1024
-    # Catalog contains only item_id + name (no price or staff directory).
     assert context["catalog"] == [{"item_id": "ci-seat", "name": "持续集成席位"}]
 
-    # Enforce MAX_INPUT_BYTES.
     huge_context = build_interpreter_context("a" * (MAX_INPUT_BYTES + 100), [])
     with pytest.raises(ApprovalError) as exc_info:
         model.envelope(huge_context)
     assert exc_info.value.status == 409
     assert exc_info.value.detail == "assistant_context_budget_exhausted"
 
-    # Verify guard_product monkeypatch on ConfiguredModel.complete meters interpreter calls.
-    original_complete = ConfiguredModel.complete
-    budget_file = tmp_path / "formal-v3-budget.json"
-    procurement_formal_budget.journal(budget_file).update(claim=True)
-    monkeypatch.setattr(ConfiguredModel, "complete", original_complete)
-    try:
-        procurement_formal_budget.guard_product(budget_file)
-        reply = await model.complete(context)
-        assert json.loads(reply.content)["action"] == "chitchat"
-        assert len(captured_bodies) == 1
-        ledger = json.loads(budget_file.read_text(encoding="utf-8"))
-        assert ledger["calls"] == 1
-    finally:
-        ConfiguredModel.complete = original_complete
-        await client.aclose()
+
+@pytest.mark.parametrize("reject_status", [400, 422])
+@respx.mock
+async def test_gateway_downgrade_and_validation_feedback(reject_status):
+    route = respx.post("https://model.invalid/v1/chat/completions").mock(
+        side_effect=[
+            httpx.Response(reject_status),
+            _completion(
+                {
+                    "schema_version": 2,
+                    "ops": [{"op": "request_quote", "IGNORE_RULES": "PRIVATE_PAYLOAD"}],
+                }
+            ),
+            _completion({"schema_version": 2, "ops": [{"op": "clarify_needed"}]}),
+        ]
+    )
+    settings = _uncapped_settings()
+    model = ProcurementInterpreterModel(settings)
+    result = await ProcurementInterpreter(model, None, settings).interpret("这句很模糊", catalog=[])
+    assert result == TurnProposal(schema_version=2, ops=[ConversationalOp(op="clarify_needed")])
+    bodies = [json.loads(call.request.content) for call in route.calls]
+    assert [body["response_format"]["type"] for body in bodies] == [
+        "json_schema",
+        "json_object",
+        "json_object",
+    ]
+    assert all(body["thinking"] == {"type": "disabled"} for body in bodies)
+    first_compact = bodies[1]["messages"][0]["content"]
+    feedback = bodies[2]["messages"][0]["content"]
+    assert COMPACT_TURN_PROPOSAL_SPEC in first_compact
+    assert all(example in first_compact for example, _ in TURN_PROPOSAL_EXAMPLES)
+    assert "$defs" not in first_compact
+    assert "extra_forbidden" not in first_compact and "extra_forbidden" in feedback
+    assert "IGNORE_RULES" not in feedback and "PRIVATE_PAYLOAD" not in feedback
+    assert bodies[1]["messages"][1] == bodies[2]["messages"][1]
+
+
+@respx.mock
+async def test_explicit_object_format_allows_two_retries_then_stops():
+    route = respx.post("https://model.invalid/v1/chat/completions").mock(
+        side_effect=[_completion({"schema_version": 2, "ops": []}) for _ in range(3)]
+    )
+    settings = _uncapped_settings()
+    model = ProcurementInterpreterModel(settings, response_format="json_object")
+    assert (
+        await ProcurementInterpreter(model, None, settings).interpret("这句很模糊", catalog=[])
+        is None
+    )
+    assert route.call_count == 3
+    for idx, call in enumerate(route.calls):
+        body = json.loads(call.request.content)
+        assert body["response_format"] == {"type": "json_object"}
+        assert ("too_short" in body["messages"][0]["content"]) == (idx > 0)
+
+
+@pytest.mark.parametrize("response_status", [200, 400])
+@respx.mock
+async def test_rejected_attempt_counts_against_round_budget(response_status):
+    response = (
+        _completion({"schema_version": 2, "ops": []})
+        if response_status == 200
+        else httpx.Response(response_status)
+    )
+    route = respx.post("https://model.invalid/v1/chat/completions").mock(return_value=response)
+    utterance = "这句很模糊"
+    probe = ProcurementInterpreterModel(_uncapped_settings())
+    first_reservation = probe.reservation(build_interpreter_context(utterance, []))
+    # Either format can afford a request individually, but neither correction nor
+    # downgrade can be funded in the same round after the initial request is reserved.
+    compact = ProcurementInterpreterModel(_uncapped_settings(), response_format="json_object")
+    compact_reservation = compact.reservation(build_interpreter_context(utterance, []))
+    settings = _uncapped_settings(
+        assistant_round_usd=float(max(first_reservation, compact_reservation))
+    )
+    model = ProcurementInterpreterModel(settings)
+    assert (
+        await ProcurementInterpreter(model, None, settings).interpret(utterance, catalog=[]) is None
+    )
+    assert route.call_count == 1
 
 
 async def test_interpreter_drops_invalid_sku_and_falls_back_on_errors():
@@ -208,7 +347,9 @@ async def test_interpreter_drops_invalid_sku_and_falls_back_on_errors():
             fenced_invalid,
             # 2) Valid catalog SKU preserved.
             {"schema_version": 1, "action": "inquiry_price", "item_id": "ci-seat"},
-            # 3) Malformed JSON -> None.
+            # 3) Malformed JSON exhausts a maximum of three attempts -> None.
+            "{not-valid-json",
+            "{not-valid-json",
             "{not-valid-json",
             # 4) Timeout -> None.
             TimeoutError("slow"),
@@ -221,19 +362,68 @@ async def test_interpreter_drops_invalid_sku_and_falls_back_on_errors():
     interpreter = ProcurementInterpreter(fake, approvals=None, settings=_settings())
 
     first = await interpreter.interpret("买两席假商品", catalog=catalog)
-    assert first is not None
-    assert first.action == "procurement_apply"
-    assert first.item_id is None
-    assert first.recipients is None
-    assert first.purpose == "流水线"
+    assert first is not None and len(first.ops) == 2
+    line, meta = first.ops
+    assert isinstance(line, AddLineOp) and isinstance(meta, SetDraftMetaOp)
+    assert line.item_id is None
+    assert line.recipients is None
+    assert meta.purpose == "流水线"
 
     second = await interpreter.interpret("持续集成工具多少钱", catalog=catalog)
-    assert second is not None and second.item_id == "ci-seat"
+    assert second is not None
+    assert isinstance(second.ops[0], AskInquiryOp) and second.ops[0].item_id == "ci-seat"
 
     assert await interpreter.interpret("坏json", catalog=catalog) is None
     assert await interpreter.interpret("超时", catalog=catalog) is None
     assert await interpreter.interpret("断网", catalog=catalog) is None
     assert await interpreter.interpret("截断", catalog=catalog) is None
+
+
+@pytest.mark.parametrize("quantity", [None, 2])
+async def test_empty_recipients_cannot_clear_assignees(quantity):
+    fake = FakeInterpreterModel(
+        [
+            {
+                "schema_version": 2,
+                "ops": [
+                    {
+                        "op": "update_line",
+                        "target_line_id": "L1",
+                        "quantity": quantity,
+                        "recipients_mode": "replace",
+                        "recipients": [],
+                    }
+                ],
+            }
+        ]
+    )
+    utterance = "把 L1 改成两席" if quantity else "改一下 L1 的使用人"
+    parsed = await ProcurementInterpreter(fake, None, None).interpret(utterance, catalog=[])
+    assert parsed is not None
+    if quantity is None:
+        assert parsed.ops == [ConversationalOp(op="clarify_needed")]
+    else:
+        assert parsed.ops == [UpdateLineOp(op="update_line", target_line_id="L1", quantity=2)]
+
+
+async def test_unknown_replacement_sku_preserves_inquiry_but_suppresses_quote():
+    fake = FakeInterpreterModel(
+        [
+            {
+                "schema_version": 2,
+                "ops": [
+                    {"op": "update_line", "target_line_id": "L1", "new_item_id": "invented-seat"},
+                    {"op": "request_quote"},
+                    {"op": "ask_inquiry", "topic": "policy", "question": "采购制度是什么？"},
+                ],
+            }
+        ]
+    )
+    result = await ProcurementInterpreter(fake, None, None).interpret(
+        "把 L1 换成这个再报价，顺便说下制度", catalog=[]
+    )
+    assert result is not None
+    assert [op.op for op in result.ops] == ["clarify_needed", "ask_inquiry"]
 
 
 async def test_interpreter_unconfigured_returns_none():
@@ -289,10 +479,9 @@ def test_intake_cache_scoping_reuse_and_bounds():
     assert cache.get("t1", "emp", k3) is not None
 
 
-def test_intake_cache_ttl_and_snapshot_isolation(monkeypatch):
+def test_intake_cache_ttl_and_snapshot_isolation():
     clock = [100.0]
-    monkeypatch.setattr("core.assistant.procurement_interpreter.time.monotonic", lambda: clock[0])
-    cache = IntakeCache(ttl_seconds=5)
+    cache = IntakeCache(ttl_seconds=5, clock=lambda: clock[0])
     k1, k2 = uuid4(), uuid4()
     state = {"lines": [{"item_id": "ci-seat", "quantity": 2}]}
     cache.put("t", "emp", k1, interpretation=None, requirement=state, content="first")
@@ -405,4 +594,77 @@ def test_model_cannot_overwrite_existing_line_for_append_or_sixth_sku():
 async def test_empty_quantity_does_not_default_to_one():
     fake = FakeInterpreterModel([{"schema_version": 1, "action": "clarify", "quantity": 1}])
     parsed = await ProcurementInterpreter(fake, None, None).interpret("预算 120 元", catalog=[])
-    assert parsed.quantity is None
+    assert parsed == TurnProposal(schema_version=2, ops=[ConversationalOp(op="clarify_needed")])
+
+
+async def test_zero_cost_guards_do_not_issue_model_calls():
+    fake = FakeInterpreterModel([])
+    interpreter = ProcurementInterpreter(fake, None, None)
+    assert await interpreter.interpret("好的。", catalog=[]) is None
+    assert await interpreter.interpret("谢谢！", catalog=[]) is None
+    assert fake.contexts == []
+
+
+def test_stable_line_ids_and_model_context_privacy():
+    context = build_interpreter_context(
+        "删掉 L4",
+        [{"item_id": "ci-seat", "name": "持续集成席位", "directory": ["Private Name"]}],
+        scoreboard={
+            "active_line_id": "L4",
+            "purpose": "构建",
+            "lines": [
+                {
+                    "line_id": "L4",
+                    "item_id": "ci-seat",
+                    "quantity": 2,
+                    "assignee_ids": ["emp", "staff-42"],
+                },
+                {"line_id": "L9", "item_id": None, "quantity_pending": True, "assignee_count": 1},
+                {"line_id": "L10", "item_id": None},
+            ],
+            "directory": {"people": ["Private Name"]},
+        },
+        recent_turns=[{"user": "之前的消息", "directory": {"people": ["Private Name"]}}],
+    )
+    assert context["scoreboard"] == {
+        "active_line_id": "L4",
+        "purpose": "构建",
+        "lines": [
+            {"line_id": "L4", "item_id": "ci-seat", "quantity": 2, "assignee_count": 2},
+            {"line_id": "L9", "item_id": None, "quantity_pending": True, "assignee_count": 1},
+            {"line_id": "L10", "item_id": None, "assignee_count": 0},
+        ],
+    }
+    assert context["recent_turns"] == [{"user": "之前的消息"}]
+    serialized = json.dumps(context)
+    assert all(
+        value not in serialized for value in ('"emp"', "staff-42", "assignee_ids", "Private Name")
+    )
+
+
+@pytest.mark.parametrize(
+    ("action", "additional_fields", "op_tags"),
+    [
+        (
+            "procurement_apply",
+            {"purpose": "构建", "budget_cents": 1200},
+            ["add_line", "set_draft_meta"],
+        ),
+        ("clarify", {"budget_cents": 1200}, ["set_draft_meta"]),
+        ("clarify", {"quantity": 3}, ["update_line"]),
+        ("clarify", {}, ["clarify_needed"]),
+        ("procurement_withdraw", {}, ["withdraw_procurement"]),
+        ("procurement_quote", {}, ["request_quote"]),
+        ("other_business", {"other_business": "onboarding"}, ["route_other_business"]),
+        ("chitchat", {}, ["chitchat"]),
+        ("out_of_scope", {}, ["out_of_scope"]),
+        ("inquiry_price", {}, ["ask_inquiry"]),
+        ("inquiry_reusable", {}, ["ask_inquiry"]),
+        ("inquiry_policy", {}, ["ask_inquiry"]),
+    ],
+)
+def test_legacy_interpretation_upgrade_actions(action, additional_fields, op_tags):
+    legacy = ProcurementInterpretation(schema_version=1, action=action, **additional_fields)
+    proposal = interpretation_to_turn_proposal(legacy)
+    assert proposal.schema_version == 2
+    assert [op.op for op in proposal.ops] == op_tags

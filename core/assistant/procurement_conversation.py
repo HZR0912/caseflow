@@ -7,6 +7,16 @@ from contextlib import aclosing
 import httpx
 from fastapi import HTTPException
 
+from core.assistant.procurement_interpreter import (
+    AddLineOp,
+    RemoveLineOp,
+    RequestQuoteOp,
+    SetDraftMetaOp,
+    TurnProposal,
+    UpdateLineOp,
+    WithdrawProcurementOp,
+)
+from core.assistant.procurement_ops import reduce_procurement_draft, sanitize_and_order_ops
 from core.errors import ApprovalError
 
 
@@ -78,11 +88,41 @@ def model_context(view):
     }
 
 
+def proposal_base(state):
+    if (
+        "lines" not in state
+        and state.get("item_id")
+        and not (state.get("draft") or {}).get("lines")
+    ):
+        keys = ("item_id", "quantity", "assignee_ids", "reuse", "topup", "topup_limit")
+        return {**state, "lines": [{k: state[k] for k in keys if k in state}]}
+    return state
+
+
+def plan_proposal(proposal, state):
+    # Align conflict detection with the IDs shown to the translator on legacy drafts.
+    numbered = reduce_procurement_draft(proposal_base(state), [], catalog=[]).draft
+    return sanitize_and_order_ops(proposal, draft=numbered)
+
+
 def interpreter_scoreboard(view):
-    """Compact conversation scoreboard for the procurement interpreter (no staff directory)."""
+    """Use the reducer's ID assignment even for drafts created before line IDs existed."""
     state = view.get("requirement_state") or {}
+    lines = reduce_procurement_draft(proposal_base(state), [], catalog=[]).draft.get("lines", [])
     return {
-        **model_context(view),
+        "lines": [
+            {
+                "line_id": line.get("line_id"),
+                "item_id": line.get("item_id"),
+                "quantity": line.get("quantity"),
+                "assignee_count": len(line.get("assignee_ids") or []),
+            }
+            for line in lines[:5]
+        ],
+        "purpose": state.get("purpose"),
+        "budget_cents": state.get("budget_cents"),
+        "last_question": state.get("ask") or state.get("pending_question"),
+        "submitted": bool(view.get("submissions")),
         "intent": state.get("intent"),
         "active_item_id": state.get("active_item_id"),
         "reuse": state.get("reuse"),
@@ -313,6 +353,310 @@ async def authorized_catalog(request, subject):
         ]
 
 
+class ProcurementWriteBlocked(Exception):
+    """A uniform refusal, optionally carrying a separately authorized policy read."""
+
+    def __init__(self, inquiry=None):
+        super().__init__(RECIPIENT_SCOPE_REPLY)
+        self.inquiry = inquiry
+
+    def response(self):
+        return {
+            "intent": "start",
+            "status": "forbidden",
+            "requirement": {},
+            "ask": {"type": "assignees", "question": RECIPIENT_SCOPE_REPLY, "options": []},
+            **({"inquiry": self.inquiry} if self.inquiry is not None else {}),
+        }
+
+
+async def blocked_proposal(plan, request, subject, approvals):
+    from apps.api.procurement_inquiries import Inquiry, inquiry_result
+
+    # A fixed authorized read: neither the rejected recipient nor the model's
+    # paraphrase can affect which excerpt is returned.
+    inquiry = None
+    if plan.policy_inquiries and request is not None:
+        inquiry = await inquiry_result(
+            Inquiry(topic="policy", text="软件采购金额分级与审批制度原文"),
+            request,
+            subject,
+            approvals,
+        )
+    return ProcurementWriteBlocked(inquiry)
+
+
+async def proposal_recipients(plan, prior, texts, subject, approvals):
+    from apps.api.procurement import people, procurement_chat_directory
+
+    from core.assistant.procurement_dialogue import (
+        has_department_roster_request,
+        recipient_scope_blocked,
+        resolve_interpreted_recipients,
+    )
+
+    group = any(has_department_roster_request(token) for token in plan.recipients_to_check)
+    directory = await (procurement_chat_directory if group else people)(subject, approvals)
+    if invalid_intake_snapshot(prior, [], directory) == "assignees" or any(
+        recipient_scope_blocked(text, directory) for text in texts
+    ):
+        return directory, None
+    mapping = {}
+    for token in plan.recipients_to_check:
+        ids, blocked = resolve_interpreted_recipients([token], directory, subject.id)
+        if blocked:
+            return directory, None
+        if not ids and has_department_roster_request(token):
+            ids = directory.get("department_employee_ids") or []
+        if ids:
+            mapping[token] = ids
+    return directory, mapping
+
+
+def project_proposal(prior, ops, catalog, assignees):
+    """Bridge the pure reducer to the legacy workspace, quote and approval readers."""
+    result = reduce_procurement_draft(
+        proposal_base(prior), ops, catalog=catalog, resolved_assignees_map=assignees
+    )
+    state = result.draft
+    if state.get("intent") == "withdrawn":
+        return state
+    for line in state["lines"]:
+        if "reuse_mode" in line:
+            line["reuse"] = None if line["reuse_mode"] == "none" else line["reuse_mode"]
+        if line["hard_condition"]:
+            line["reuse"] = "required"
+        if "shortfall_policy" in line:
+            line["topup"] = {"topup_fill": "fill", "topup_fixed": "fixed"}.get(
+                line["shortfall_policy"], "none"
+            )
+        line.setdefault("assignee_ids", [])
+    pending = next(
+        (line for line in state["lines"] if line["line_id"] == result.pending_item_line_id), None
+    )
+    selected = next((line for line in state["lines"] if line.get("item_id")), {})
+    for key in ("item_id", "quantity", "assignee_ids", "reuse", "topup", "topup_limit"):
+        state[key] = selected.get(key, "none" if key == "topup" else None)
+    state.update(
+        intent="conditional" if result.hard_condition else "start",
+        active_item_id=selected.get("item_id"),
+        pending_line=pending,
+        pending_question=None,
+        condition_pending=False,
+        assignees_over_quantity=any(
+            line.get("quantity") is not None and len(line["assignee_ids"]) > line["quantity"]
+            for line in state["lines"]
+        ),
+    )
+    if (saved := state.get("draft")) and not saved.get("revision_of"):
+        fields = ("item_id", "quantity", "assignee_ids")
+        if saved.get("purpose") != state.get("purpose") or [
+            tuple(line.get(key) for key in fields) for line in saved["lines"]
+        ] != [tuple(line.get(key) for key in fields) for line in state["lines"]]:
+            state.pop("draft")
+    state["ask"] = proposal_ask(state, catalog, result.ask_type, complete=False)
+    return state
+
+
+def proposal_ask(state, catalog, ask_type=None, *, complete=True):
+    from core.assistant.procurement_goal import requirement_ask
+
+    lines = demand_lines(state)
+    if ask_type == "item" or not lines or any(not line.get("item_id") for line in lines):
+        return {
+            "type": "item",
+            "question": "这次需要采购哪款商品？",
+            "options": [{"value": row["item_id"], "label": row["name"]} for row in catalog],
+        }
+    if ask_type == "line":
+        return {"type": "line", "question": "请明确要更改哪一行采购商品。", "options": []}
+    if ask := requirement_ask(state):
+        return ask
+    if ask_type == "quantity" or any(not line.get("quantity") for line in lines):
+        return {"type": "quantity", "question": "要办几席？", "options": []}
+    if not complete and ask_type != "assignees":
+        return None
+    if ask_type == "assignees" or (
+        not state.get("deferred_assignment")
+        and any(len(line.get("assignee_ids") or []) < line["quantity"] for line in lines)
+    ):
+        return {"type": "assignees", "question": "请补充使用人名单。", "options": []}
+    if not state.get("purpose"):
+        return {"type": "purpose", "question": "这次采购的用途是什么？", "options": []}
+    if ask_type == "budget":
+        return {"type": "budget", "question": "本次最多可新增支付多少元？", "options": []}
+    return None
+
+
+def proposed_edits(plan):
+    return [
+        op
+        for op in plan.ordered_write_ops
+        if isinstance(op, (AddLineOp, UpdateLineOp, RemoveLineOp, SetDraftMetaOp))
+    ]
+
+
+async def unmet_proposal_condition(approvals, subject, prior, state, department):
+    from core.assistant.procurement_draft import inventory
+
+    old = {
+        (line.get("line_id"), line.get("item_id"), line.get("quantity"))
+        for line in demand_lines(prior)
+        if line.get("hard_condition")
+    }
+    checks = [
+        line
+        for line in demand_lines(state)
+        if line.get("hard_condition")
+        and line.get("item_id")
+        and line.get("quantity")
+        and (line.get("line_id"), line["item_id"], line["quantity"]) not in old
+    ]
+    if not checks:
+        return None
+    rows = await inventory(approvals, subject)
+    for line in checks:
+        available = sum(
+            row["available"]
+            for row in rows
+            if row["department_id"] == department and row["item_id"] == line["item_id"]
+        )
+        if available < line["quantity"]:
+            return {"available": available, "required": line["quantity"]}
+    return None
+
+
+async def reject_proposal_turn(prior, safe, plan, request, subject, approvals):
+    blocked = await blocked_proposal(plan, request, subject, approvals)
+    safe["procurement_recipient_scope_blocked"] = True
+    if blocked.inquiry is not None:
+        safe["inquiry"] = blocked.inquiry
+    return prior, RECIPIENT_SCOPE_REPLY, True
+
+
+async def process_proposal(subject, view, safe, bound, proposal, catalog, request):
+    from apps.api.procurement_inquiries import conversation_inquiry_turn
+
+    prior = view.get("requirement_state") or {}
+    text = safe.get("selected_content", safe["content"])
+    plan = plan_proposal(proposal, prior)
+    # Conversations.turn already admitted the caller under its transaction.
+    assignees = {}
+    if plan.requires_procurement_admit:
+        try:
+            directory, assignees = await proposal_recipients(plan, prior, [text], subject, bound)
+        except (ApprovalError, HTTPException) as exc:
+            if getattr(exc, "status", getattr(exc, "status_code", None)) not in (401, 403):
+                raise
+            assignees = None
+        if assignees is None:
+            return await reject_proposal_turn(prior, safe, plan, request, subject, bound)
+
+    state, reply = prior, None
+    edits = proposed_edits(plan)
+    if plan.conflict_clarify:
+        reply = "本轮采购操作相互冲突。请说明希望保留哪项操作，本轮未更改采购需求。"
+    elif edits:
+        if not catalog and request is not None:
+            try:
+                catalog = await authorized_catalog(request, subject)
+            except (httpx.HTTPError, TimeoutError, HTTPException, ApprovalError) as exc:
+                status = getattr(exc, "status", getattr(exc, "status_code", 503))
+                if status in (401, 403):
+                    return await reject_proposal_turn(prior, safe, plan, request, subject, bound)
+                if status not in (502, 503, 504):
+                    raise
+                return prior, "目录暂时无法核实，本轮未更改采购需求。请稍后再试。", True
+        state = project_proposal(prior, edits, catalog or [], assignees)
+        if not state.get("ask"):
+            try:
+                unmet = await unmet_proposal_condition(
+                    bound, subject, prior, state, directory["department_id"]
+                )
+            except (ApprovalError, HTTPException) as exc:
+                if getattr(exc, "status", getattr(exc, "status_code", None)) in (401, 403):
+                    return await reject_proposal_turn(prior, safe, plan, request, subject, bound)
+                raise
+            if unmet:
+                raise ApprovalError(409, "assistant_procurement_condition_not_met")
+        reply = edit_answer(prior, state, directory) or missing_fields_prompt(state)
+
+    if withdrawal := next(
+        (op for op in plan.ordered_write_ops if isinstance(op, WithdrawProcurementOp)), None
+    ):
+        if withdrawal.scope == "purchase":
+            state = {**state, "intent": "withdrawn"}
+            state["ask"] = proposal_ask(state, catalog or []) if demand_lines(state) else None
+            reply = "采购办理已暂停。"
+        elif state.get("intent") in {"start", "conditional"}:
+            state = {
+                **state,
+                "topup": "none",
+                "topup_limit": None,
+                **(
+                    {
+                        "lines": [
+                            {
+                                **line,
+                                "topup": "none",
+                                "topup_limit": None,
+                                "shortfall_policy": "unspecified",
+                            }
+                            for line in state["lines"]
+                        ]
+                    }
+                    if "lines" in state
+                    else {}
+                ),
+            }
+            reply = "已撤回补买授权。"
+    if any(isinstance(op, RequestQuoteOp) for op in plan.ordered_write_ops):
+        ask = state.get("ask") or proposal_ask(state, catalog or [])
+        if ask or state.get("intent") == "withdrawn":
+            reply = (ask["question"] if ask else "采购已暂停。") + "本轮未取正式报价。"
+        else:
+            # Supplier writes still require the explicit draft-only authorization guard.
+            reply = "如需取正式报价，请明确说“为当前草稿取正式报价”。本轮未取正式报价。"
+
+    if plan.routing_ops and not plan.has_write_op:
+        biz = plan.routing_ops[0].business
+        safe["business_clarification"] = {
+            "reason": "assistant_business_change_requires_new_conversation",
+            "requested": biz,
+            "action": "create_new_business_conversation",
+        }
+        reply = "这项需求需要在对应业务的新会话中办理。当前采购草稿保持不变。"
+    elif plan.conversational_ops and not reply:
+        op = plan.conversational_ops[0].op
+        hint = missing_fields_prompt(prior) if prior.get("intent") else "请说明软件采购相关需求。"
+        reply = {
+            "chitchat": "你好！我可以帮你查询软件目录参考价、可复用席位与采购制度。" + hint,
+            "out_of_scope": "这个问题不在软件采购办理范围内，当前采购草稿保持不变。" + hint,
+            "clarify_needed": missing_fields_prompt(state),
+        }[op]
+
+    replies = [reply] if reply else []
+    if request is not None:
+        last = (view.get("turns") or [{}])[-1]
+        context = last.get("inquiry_context")
+        for inquiry in plan.inquiries:
+            answer, context = await conversation_inquiry_turn(
+                request,
+                bound,
+                subject,
+                inquiry.question,
+                state,
+                inquiry_context=context,
+                explicit_topic=inquiry.topic,
+                explicit_item_id=inquiry.item_id,
+            )
+            if answer:
+                replies.append(answer)
+        if plan.inquiries and context:
+            safe["inquiry_context"] = context
+    return state, "\n".join(replies) or None, state == prior
+
+
 async def process(
     service, subject, view, safe, conn, *, interpreted=None, catalog=None, cached_intake=None
 ):
@@ -325,13 +669,10 @@ async def process(
         department_roster_issue,
         has_department_roster_request,
         is_procurement_question,
-        merge_interpreted_procurement,
         recipient_scope_blocked,
-        resolve_interpreted_recipients,
         revocation_kind,
     )
     from core.assistant.procurement_goal import (
-        NO_NEW_PURCHASE,
         is_draft_request,
         requirement_ask,
         requirement_update,
@@ -370,6 +711,8 @@ async def process(
             return prior, "要为哪款商品、几席取正式报价？本轮未取价。", True
         safe["requested_draft_quote"] = True
         return prior, None, True
+    if not has_non_hint_facts and cached_intake is None and isinstance(interpreted, TurnProposal):
+        return await process_proposal(subject, view, safe, bound, interpreted, catalog, request)
     synthetic = raw is not None and text in {
         "保存采购草稿",
         "已明确采购使用人、商品与数量，准备新方案",
@@ -424,151 +767,7 @@ async def process(
         reply = (f"已记下{summary}。" if summary else "") + missing_fields_prompt(state)
         return state, reply, False
 
-    # Priority 2: Do not let the model take a deterministic append or its next answer.
-    if (
-        interpreted is not None
-        and not synthetic
-        and not has_non_hint_facts
-        and not has_revocation
-        and not blocks_append_interpretation(text, last)
-        and (
-            interpreted.action in {"procurement_apply", "clarify"}
-            or (
-                not NO_NEW_PURCHASE.search(text)
-                and requirement_update(text).get("intent") != "conditional"
-            )
-        )
-    ):
-        action = interpreted.action
-        if action in {"inquiry_price", "inquiry_policy", "inquiry_reusable"}:
-            topic_map = {
-                "inquiry_price": "directory_price",
-                "inquiry_policy": "policy",
-                "inquiry_reusable": "reusable_license",
-            }
-            if request is not None:
-                answer = await inquire(
-                    prior,
-                    explicit_topic=topic_map[action],
-                    explicit_item_id=interpreted.item_id,
-                )
-                if answer:
-                    return prior, answer, True
-            return prior, None, True
-        if action == "chitchat":
-            hint = (
-                missing_fields_prompt(prior) if prior.get("intent") else "请直接说明你的采购需求。"
-            )
-            return (
-                prior,
-                "你好！我可以帮你查询软件目录参考价、可复用席位与采购制度，或继续完善当前采购草稿。"
-                + hint,
-                True,
-            )
-        if action == "out_of_scope":
-            hint = (
-                missing_fields_prompt(prior) if prior.get("intent") else "请说明软件采购相关需求。"
-            )
-            return prior, "这个问题不在软件采购办理范围内，当前采购草稿保持不变。" + hint, True
-        if action == "other_business":
-            biz = interpreted.other_business
-            labels = {
-                "onboarding": "员工入职",
-                "offboarding": "员工离职",
-                "role_change": "转岗与权限变更",
-            }
-            safe["business_clarification"] = {
-                "reason": "assistant_business_change_requires_new_conversation",
-                "requested": biz,
-                "action": "create_new_business_conversation",
-            }
-            return (
-                prior,
-                f"这项需求属于{labels.get(biz, biz)}业务，需要在新会话中办理。"
-                "当前采购草稿保持不变。",
-                True,
-            )
-        if action == "procurement_quote":
-            # Never bypass deterministic requests_draft_quote rules.
-            if prior.get("intent") == "withdrawn":
-                return prior, "采购已暂停，没有向供应商取价。要继续，请先明确恢复办理。", True
-            if department_roster_issue(prior):
-                return prior, "请先确定这项商品的使用人名单。本轮未取正式报价。", True
-            if prior.get("ask"):
-                return prior, prior["ask"]["question"] + "本轮未取正式报价。", True
-            lines = demand_lines(prior)
-            if not lines or not all(line.get("quantity") for line in lines):
-                return prior, "要为哪款商品、几席取正式报价？本轮未取价。", True
-            return (
-                prior,
-                "如需按当前草稿向供应商获取正式报价，请明确说“为当前草稿取正式报价”。本轮未取正式报价。",
-                True,
-            )
-        if action in {"procurement_apply", "clarify"}:
-            group_request = has_department_roster_request(text)
-            directory = await (procurement_chat_directory if group_request else people)(
-                subject, bound
-            )
-            resolved_assignees, interpreted_blocked = resolve_interpreted_recipients(
-                interpreted.recipients, directory, subject.id
-            )
-            if interpreted_blocked or recipient_scope_blocked(text, directory):
-                safe["procurement_recipient_scope_blocked"] = True
-                return prior, RECIPIENT_SCOPE_REPLY, True
-            resolved_catalog = list(catalog) if catalog else []
-            if not resolved_catalog and request is not None:
-                try:
-                    resolved_catalog = await authorized_catalog(request, subject)
-                except (httpx.HTTPError, TimeoutError, HTTPException, ApprovalError) as exc:
-                    status = getattr(exc, "status", getattr(exc, "status_code", 503))
-                    if status not in (502, 503, 504):
-                        raise
-                    return prior, "目录暂时无法核实，本轮未更改采购需求。请稍后再试。", True
-            base = dict(prior)
-            hint_item = facts.get("procurement_item_id")
-            if isinstance(hint_item, str) and hint_item and not base.get("item_id"):
-                base["item_id"] = hint_item
-            state = apply_procurement_turn(
-                text,
-                base,
-                catalog=resolved_catalog,
-                directory=directory,
-                subject_id=subject.id,
-                started=True,
-            )
-            state = merge_interpreted_procurement(
-                state,
-                base,
-                interpreted,
-                text=text,
-                catalog=resolved_catalog,
-                resolved_assignees=resolved_assignees,
-            )
-            if (
-                state.get("intent") == "conditional"
-                and not requirement_ask(state)
-                and (
-                    prior.get("intent") != "conditional"
-                    or prior.get("item_id") != state.get("item_id")
-                    or prior.get("quantity") != state.get("quantity")
-                    or prior.get("ask")
-                )
-            ):
-                if request:
-                    state["item_id"] = await procurement_draft.resolve_condition_item(
-                        request, subject, text, state.get("item_id")
-                    )
-                inventory = await procurement_draft.check_condition(bound, subject, state)
-                if inventory["available"] < inventory["required"]:
-                    raise ApprovalError(409, "assistant_procurement_condition_not_met")
-            state["ask"] = requirement_ask(state)
-            reply = edit_answer(prior, state, directory)
-            if not reply:
-                summary = draft_summary(state, directory)
-                reply = (f"已记下{summary}。" if summary else "") + missing_fields_prompt(state)
-            return state, reply, False
-
-    # Priority 3: Existing deterministic rules path (unchanged).
+    # Existing deterministic rules path.
     kind = None if facts else question_kind(text)
     topic = None if facts else inquiry_topic(text, prior, **references)
 

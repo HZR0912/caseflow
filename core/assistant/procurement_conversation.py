@@ -206,6 +206,145 @@ def requests_draft_quote(text):
     )
 
 
+def requests_investigation(text):
+    """Route compound conditional requests, not ordinary intake or one-step reads."""
+    condition = re.search(r"如果|假如|倘若|要是|只有|若|\b(?:if|provided)\b", text, re.I)
+    consequent = re.search(r"那么|(?<!原)则|就|才|\bthen\b", text, re.I)
+    if not condition and not consequent:
+        return False
+    stock = r"可复用|空(?:闲|余)?席|空位|库存|剩余席位|\b(?:reusable|available|spare)\b"
+    threshold = (
+        r"阈值|门槛|起审线|(?:预算|审批)上限|\b(?:budget|approval|spending)\s+(?:limit|threshold)\b"
+    )
+    if not condition and not re.search(f"{stock}|{threshold}", text[: consequent.start()], re.I):
+        return False
+    return (
+        sum(
+            bool(re.search(pattern, text, re.I))
+            for pattern in (
+                stock,
+                threshold,
+                r"制度|规定|原文|条款|双审|借调|\b(?:policy|rules|review requirements)\b",
+                r"目录|参考价|标价|\b(?:catalog|list price)\b",
+                r"授权人员|人员目录|本部门(?:员工|普通员工)|可选使用人|"
+                r"\b(?:directory|authorized people)\b",
+            )
+        )
+        >= 2
+    )
+
+
+_CONDITIONS = "investigation_preconditions"
+_RECHECK_REQUIRED = "investigation_required"
+_RECHECK_ITEMS = "investigation_pending_items"
+_VERIFIED_ITEM = "investigation_verified_item"
+_CONDITION_FIELDS = {_CONDITIONS, _RECHECK_REQUIRED, _RECHECK_ITEMS, _VERIFIED_ITEM}
+_CONDITION_CHANGED = "assistant_observation_changed_new_proposal_required"
+_REINVESTIGATE = "采购商品或席位数量已变更。请重新说明适用条件并调查，本轮不能沿用旧证据。"
+
+
+def reject_client_conditions(facts):
+    if (_CONDITION_FIELDS | {"preconditions"}) & facts.keys():
+        raise ApprovalError(422, "assistant_procurement_draft_invalid")
+
+
+def carry_investigation_conditions(prior, state, reply, *, text, preconditions=None):
+    """Merge verified conditions without letting another line clear a pending recheck."""
+    previous = prior.get(_CONDITIONS) or []
+    new = preconditions or []
+    if not (new or previous or prior.get(_RECHECK_REQUIRED)):
+        return state, reply
+    covered = {state.get(_VERIFIED_ITEM)} if new else set()
+    state = {k: v for k, v in state.items() if k not in _CONDITION_FIELDS}
+    if state.get("intent") == "withdrawn":
+        return state, reply
+
+    def demand(value):
+        return {
+            line["item_id"]: line.get("quantity")
+            for line in demand_lines(value)
+            if line.get("item_id")
+        }
+
+    before, after = demand(prior), demand(state)
+    common = before.keys() & after.keys()
+    changed = {item for item in after if before.get(item) != after[item] or item not in before}
+    previous_pending = (
+        set(prior.get(_RECHECK_ITEMS, before)) & after.keys()
+        if prior.get(_RECHECK_REQUIRED)
+        else set()
+    )
+    pending = previous_pending.copy()
+    if previous or prior.get(_RECHECK_REQUIRED):
+        pending.update(changed)
+        if before.keys() - after.keys() and not changed:
+            pending.update(after)
+
+    def stock_key(condition):
+        return condition["department_id"], condition["item_id"]
+
+    fresh_stock = {stock_key(c) for c in new if c["kind"] == "min_available"}
+    covered.update(item for _, item in fresh_stock)
+    pending.difference_update(covered)
+    retained = []
+    for condition in previous:
+        if condition["kind"] == "min_available":
+            item = condition["item_id"]
+            if item in after and stock_key(condition) not in fresh_stock:
+                retained.append(condition)
+                if item in changed or item in previous_pending:
+                    pending.add(item)
+        elif condition["kind"] == "below_approval_threshold" and common:
+            retained.append(condition)
+
+    merged = []
+    baselines = set()
+    for condition in [*retained, *new]:
+        if condition["kind"] == "below_approval_threshold":
+            baseline = (condition["threshold_cents"], condition["policy_version"])
+            if baseline in baselines:
+                continue
+            baselines.add(baseline)
+        merged.append(condition)
+    if merged:
+        state[_CONDITIONS] = merged
+    if pending:
+        state[_RECHECK_REQUIRED] = True
+        state[_RECHECK_ITEMS] = sorted(pending)
+        state["ask"] = {"type": "condition", "question": _REINVESTIGATE, "options": []}
+        return state, _REINVESTIGATE
+    return state, reply
+
+
+def proposal_preconditions(state):
+    if state.get(_RECHECK_REQUIRED):
+        raise ApprovalError(409, _CONDITION_CHANGED)
+    return state.get(_CONDITIONS, [])
+
+
+async def recheck_preconditions(bound, subject, preconditions, binding):
+    from core.assistant.procurement_draft import inventory
+
+    for condition in preconditions:
+        if condition["kind"] == "below_approval_threshold":
+            if any(binding[key] != condition[key] for key in ("threshold_cents", "policy_version")):
+                raise ApprovalError(409, _CONDITION_CHANGED)
+            if binding["high_amount"]:
+                raise ApprovalError(409, "assistant_procurement_condition_not_met")
+        elif condition["kind"] == "min_available":
+            item = condition["item_id"]
+            rows = await inventory(bound, subject, item_id=item)
+            available = sum(
+                row["available"]
+                for row in rows
+                if row["department_id"] == condition["department_id"] and row["item_id"] == item
+            )
+            if available < condition["required"]:
+                raise ApprovalError(409, "assistant_procurement_condition_not_met")
+        else:
+            raise ApprovalError(409, _CONDITION_CHANGED)
+
+
 async def recipient_scope(service, subject):
     from apps.api.procurement import people
 
@@ -673,8 +812,113 @@ async def process_proposal(subject, view, safe, bound, proposal, catalog, reques
     return state, "\n".join(replies) or None, state == prior
 
 
+async def process_investigation(subject, view, safe, conn, investigation):
+    from core.procurement.intake import directory_people
+
+    prior = view.get("requirement_state") or {}
+
+    def blocked():
+        safe["procurement_recipient_scope_blocked"] = True
+        if investigation.blocked_inquiry is not None:
+            safe["inquiry"] = investigation.blocked_inquiry
+        return prior, RECIPIENT_SCOPE_REPLY, True
+
+    if "recipient_scope_blocked" in investigation.guardrail_violations:
+        return blocked()
+
+    def save_projection():
+        # The graph has already selected and verified each public evidence field.
+        safe["investigation"] = {
+            "condition_trace": investigation.condition_trace,
+            "evidence_refs": investigation.evidence_refs,
+            "budget_exhausted": investigation.budget_exhausted,
+            "budget_reason": investigation.budget_reason,
+        }
+
+    plan = plan_proposal(investigation.proposal, prior)
+    edits = proposed_edits(plan)
+    clarify = "暂时无法核实办理条件，本轮未更改采购需求。请明确条件后重试。"
+    if (
+        investigation.guardrail_violations
+        or plan.conflict_clarify
+        or not edits
+        or not investigation.preconditions
+    ):
+        save_projection()
+        return prior, investigation.reply or clarify, True
+
+    # Only the local eligibility check is live here. Never fetch missing evidence
+    # (catalog, policy or tool replies) while holding the conversation lock.
+    catalog = investigation.catalog_rows
+    assignees = investigation.resolved_assignees
+    requested_skus = {
+        item
+        for op in edits
+        if (
+            item := op.item_id
+            if isinstance(op, AddLineOp)
+            else op.new_item_id
+            if isinstance(op, UpdateLineOp)
+            else None
+        )
+    }
+    if requested_skus - {row["item_id"] for row in catalog}:
+        save_projection()
+        return prior, clarify, True
+    if set(plan.recipients_to_check) - assignees.keys():
+        return blocked()
+    state = project_proposal(prior, edits, catalog, assignees)
+    ids = {pid for line in demand_lines(state) for pid in (line.get("assignee_ids") or [])}
+    if ids:
+        try:
+            member, rows = await directory_people(conn, subject, person_ids=sorted(ids))
+        except ApprovalError as exc:
+            if exc.status not in (401, 403):
+                raise
+            return blocked()
+        if not member or ids - {
+            row["id"] for row in rows if row["department_id"] == member["department_id"]
+        }:
+            return blocked()
+    save_projection()
+    if state == prior or state.get("intent") == "withdrawn":
+        return prior, clarify, True
+    # The guarded graph verifies exactly one line edit. Pass its SKU to the merge;
+    # threshold evidence does not itself encode the SKU it was checked against.
+    for op in edits:
+        if isinstance(op, AddLineOp):
+            state[_VERIFIED_ITEM] = op.item_id
+        elif isinstance(op, UpdateLineOp):
+            state[_VERIFIED_ITEM] = (
+                op.new_item_id
+                or op.target_item_id
+                or next(
+                    (
+                        line["item_id"]
+                        for line in demand_lines(state)
+                        if op.target_line_id in (None, line.get("line_id"))
+                    ),
+                    None,
+                )
+            )
+    return (
+        state,
+        investigation.reply or edit_answer(prior, state) or missing_fields_prompt(state),
+        False,
+    )
+
+
 async def process(
-    service, subject, view, safe, conn, *, interpreted=None, catalog=None, cached_intake=None
+    service,
+    subject,
+    view,
+    safe,
+    conn,
+    *,
+    interpreted=None,
+    catalog=None,
+    cached_intake=None,
+    investigation=None,
 ):
     from apps.api.procurement import people, procurement_chat_directory
     from apps.api.procurement_inquiries import conversation_inquiry_turn, inquiry_topic
@@ -704,6 +948,8 @@ async def process(
     request = getattr(service.adapters, "http_request", None)
     if safe.get("business_clarification"):
         return prior, None, False
+    if investigation is not None:
+        return await process_investigation(subject, view, safe, conn, investigation)
     if view["submissions"] and raw is None:
         return prior, "这张申请已经提交。请说明要查询的进度、要修订的商品，或明确说另开一单。", True
     # Priority 1: Always deterministic guards (never mutate/quote/submit on pure affirmation).

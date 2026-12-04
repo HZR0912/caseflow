@@ -339,13 +339,19 @@ class Conversations:
                 ],
             }
 
-    async def turn(self, subject, sid, body, *, interpreter_model=None, settings=None):
+    async def turn(
+        self, subject, sid, body, *, interpreter_model=None, settings=None, request=None
+    ):
         view = await self.get(subject, sid)
         safe = self.safe({"content": body.content, "facts": body.facts})
         fingerprint = digest(body.model_dump(mode="json"))
         interpreted = None
+        investigation = None
         cached = None
         prefetched_catalog = None
+        request = request if request is not None else getattr(self.adapters, "http_request", None)
+        if view["business_type"] == "procurement":
+            procurement_conversation.reject_client_conditions(body.facts)
         has_non_hint_facts = any(k != "procurement_item_id" for k in body.facts)
         # Strictly outside any conversation advisory lock or write transaction.
         if (
@@ -391,26 +397,69 @@ class Conversations:
                     and not is_short_chitchat(text)
                     and not revocation_kind(text)
                     and not procurement_conversation.requests_draft_quote(text)
-                    and interpreter_model is not None
-                    and interpreter_model.readiness() is None
                 ):
-                    request = getattr(self.adapters, "http_request", None)
-                    if request is not None:
-                        try:
-                            prefetched_catalog = await procurement_conversation.authorized_catalog(
-                                request, subject
+                    if procurement_conversation.requests_investigation(text):
+                        from core.graph.investigation_subgraph import (
+                            InvestigationResult,
+                            run_investigation,
+                        )
+                        from core.graph.readonly_tools import (
+                            ReadonlyToolBundle,
+                            ReadonlyToolContext,
+                        )
+
+                        if request is None or interpreter_model is None:
+                            from core.assistant.procurement_interpreter import (
+                                ConversationalOp,
+                                TurnProposal,
                             )
-                        except (httpx.HTTPError, TimeoutError, HTTPException, ApprovalError):
-                            prefetched_catalog = []
-                    interpreter = ProcurementInterpreter(
-                        interpreter_model, self.approvals, settings
-                    )
-                    interpreted = await interpreter.interpret(
-                        text,
-                        catalog=prefetched_catalog or [],
-                        scoreboard=procurement_conversation.interpreter_scoreboard(view),
-                        recent_turns=procurement_conversation.recent_turns_summary(view),
-                    )
+
+                            investigation = InvestigationResult(
+                                proposal=TurnProposal(
+                                    schema_version=2, ops=[ConversationalOp(op="clarify_needed")]
+                                ),
+                                reply=None,
+                                condition_trace=[],
+                                evidence_refs=[],
+                                preconditions=[],
+                                budget_exhausted=False,
+                                budget_reason=None,
+                                guardrail_violations=["investigation_unavailable"],
+                                usage={},
+                            )
+                        else:
+                            bundle = ReadonlyToolBundle(
+                                ReadonlyToolContext(
+                                    request=request, subject=subject, approvals=self.approvals
+                                )
+                            )
+                            investigation = await run_investigation(
+                                text=text,
+                                prior_state=view.get("requirement_state") or {},
+                                scoreboard=procurement_conversation.interpreter_scoreboard(view),
+                                recent_turns=procurement_conversation.recent_turns_summary(view),
+                                bundle=bundle,
+                                model=interpreter_model,
+                            )
+                    elif interpreter_model is not None and interpreter_model.readiness() is None:
+                        if request is not None:
+                            try:
+                                prefetched_catalog = (
+                                    await procurement_conversation.authorized_catalog(
+                                        request, subject
+                                    )
+                                )
+                            except (httpx.HTTPError, TimeoutError, HTTPException, ApprovalError):
+                                prefetched_catalog = []
+                        interpreter = ProcurementInterpreter(
+                            interpreter_model, self.approvals, settings
+                        )
+                        interpreted = await interpreter.interpret(
+                            text,
+                            catalog=prefetched_catalog or [],
+                            scoreboard=procurement_conversation.interpreter_scoreboard(view),
+                            recent_turns=procurement_conversation.recent_turns_summary(view),
+                        )
         async with (
             self.approvals.session("assistant:" + sid, wait_for_lock=True) as (conn, _),
             conn.transaction(),
@@ -442,6 +491,11 @@ class Conversations:
                             **(
                                 {"procurement_reply": saved["procurement_reply"]}
                                 if saved.get("procurement_reply")
+                                else {}
+                            ),
+                            **(
+                                {"investigation": saved["investigation"]}
+                                if "investigation" in saved
                                 else {}
                             ),
                         }
@@ -530,7 +584,16 @@ class Conversations:
                     interpreted=interpreted,
                     catalog=prefetched_catalog,
                     cached_intake=cached if not has_non_hint_facts else None,
+                    investigation=investigation,
                 )
+                if not read_only:
+                    state, reply = procurement_conversation.carry_investigation_conditions(
+                        view.get("requirement_state") or {},
+                        state,
+                        reply,
+                        text=safe.get("selected_content", safe["content"]),
+                        preconditions=investigation.preconditions if investigation else None,
+                    )
                 safe["requirement_state"] = state
                 if reply:
                     safe["procurement_reply"] = self.safe(reply)
@@ -569,6 +632,7 @@ class Conversations:
                     if "requirement_state" in safe
                     else {}
                 ),
+                **({"investigation": safe["investigation"]} if "investigation" in safe else {}),
             }
 
     @staticmethod
@@ -632,7 +696,11 @@ class Conversations:
             return await self.proposal(subject, sid, prior["revision"])
         self.version(view, body.expected_version)
         request = dict(body.request)
+        preconditions = []
         if view["business_type"] == "procurement":
+            preconditions = procurement_conversation.proposal_preconditions(
+                view.get("requirement_state", {})
+            )
             await procurement_draft.require_matching(
                 self.approvals,
                 subject,
@@ -673,10 +741,7 @@ class Conversations:
             "observations": self.public_request(artifact["binding"]),
             "observed_at": datetime.now(UTC).isoformat(),
         }
-        binding = digest(artifact["binding"])
-        proposal_digest = digest(
-            {"business": view["business_type"], "payload": payload, "binding": binding}
-        )
+        binding = self.observation_digest(artifact["binding"], preconditions)
         async with (
             self.approvals.session("assistant:" + sid, wait_for_lock=True) as (conn, _),
             conn.transaction(),
@@ -707,6 +772,14 @@ class Conversations:
                     )
                 await self.adapters.revalidate(
                     bound, view["business_type"], artifact, body.correction_id
+                )
+                if preconditions:
+                    await procurement_conversation.recheck_preconditions(
+                        bound, subject, preconditions, artifact["binding"]
+                    )
+                    payload["preconditions"] = preconditions
+                proposal_digest = digest(
+                    {"business": view["business_type"], "payload": payload, "binding": binding}
                 )
                 latest = await (
                     await conn.execute(
@@ -842,13 +915,47 @@ class Conversations:
             if exc.status in (409, 503):
                 self.attach_version_state(exc, view)
             raise
-        if digest(artifact["binding"]) != proposal["binding"]:
+        # Investigation-bound revisions check both their original baseline and the
+        # formal binding inside the same transaction that may consume them.
+        if not payload.get("preconditions") and digest(artifact["binding"]) != proposal["binding"]:
             raise ApprovalError(409, "assistant_observation_changed_new_proposal_required")
         if view["business_type"] == "procurement":
             procurement_draft.require_budget(
                 view.get("requirement_state", {}), artifact["binding"]["total_cents"]
             )
         return view, proposal, payload, artifact
+
+    @staticmethod
+    def observation_digest(binding, preconditions):
+        conditioned_items = {
+            condition["item_id"]
+            for condition in preconditions
+            if condition["kind"] == "min_available"
+        }
+        if conditioned_items:
+            # The floor is rechecked live; the allocation and every other binding field still match.
+            binding = {
+                **binding,
+                "reused_licenses": [
+                    {k: v for k, v in license.items() if k != "available"}
+                    if license["item_id"] in conditioned_items
+                    else license
+                    for license in binding["reused_licenses"]
+                ],
+            }
+        return digest(binding)
+
+    @staticmethod
+    async def recheck_saved_conditions(bound, subject, proposal, payload, artifact):
+        if conditions := payload.get("preconditions"):
+            await procurement_conversation.recheck_preconditions(
+                bound, subject, conditions, artifact["binding"]
+            )
+            if (
+                Conversations.observation_digest(artifact["binding"], conditions)
+                != proposal["binding"]
+            ):
+                raise ApprovalError(409, "assistant_observation_changed_new_proposal_required")
 
     async def confirm(self, subject, sid, body):
         view, proposal, payload, artifact = await self.prepare_saved(subject, sid, body.revision)
@@ -861,9 +968,11 @@ class Conversations:
             row = await self.row(conn, subject, sid, lock=True)
             if row["current_revision"] != body.revision:
                 raise ApprovalError(409, "assistant_proposal_stale_or_expired")
+            bound = self.approvals.on_connection(conn)
             if view["business_type"] == "procurement":
+                await self.recheck_saved_conditions(bound, subject, proposal, payload, artifact)
                 await procurement_draft.require_matching(
-                    self.approvals.on_connection(conn),
+                    bound,
                     subject,
                     sid,
                     view.get("requirement_state", {}),
@@ -871,7 +980,7 @@ class Conversations:
                     payload["correction_id"],
                 )
             await self.adapters.revalidate(
-                self.approvals.on_connection(conn),
+                bound,
                 view["business_type"],
                 artifact,
                 payload["correction_id"],
@@ -1011,6 +1120,7 @@ class Conversations:
                 bound = self.approvals.on_connection(conn)
                 await ensure_active_member(conn, subject)
                 if view["business_type"] == "procurement":
+                    await self.recheck_saved_conditions(bound, subject, proposal, payload, artifact)
                     await procurement_draft.require_matching(
                         bound,
                         subject,

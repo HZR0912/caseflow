@@ -960,6 +960,7 @@ async def turn(
             body,
             interpreter_model=model,
             settings=get_settings_dep(request),
+            request=request,
         )
         from core.assistant.procurement_conversation import RECIPIENT_SCOPE_REPLY
 

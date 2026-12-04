@@ -85,6 +85,9 @@ async def closed(approval_connections, supplier_connections, opa_server, monkeyp
     import apps.api.approvals as approval_api
     import apps.api.main as main_api
     import apps.mockcorp.main as provider_api
+    from apps.api.policies import corpus
+    from core.rag.ingest import with_context_prefixes
+    from core.rag.store import PolicyStore
 
     url = os.environ["DATABASE_URL"]
     assert "/caseflow_verify_" in url
@@ -264,9 +267,16 @@ async def closed(approval_connections, supplier_connections, opa_server, monkeyp
         api=api,
         preview_calls=preview_calls,
     )
+    policy_store = PolicyStore(url)
     try:
+        await policy_store.open()
+        api.state.policy_store = policy_store
+        chunks, _ = corpus()
+        await policy_store.ingest(with_context_prefixes(list(chunks.values())), embed=False)
         yield data
     finally:
+        api.state.policy_store = None
+        await policy_store.close()
         await client.aclose()
         await provider_client.aclose()
         await policy.aclose()

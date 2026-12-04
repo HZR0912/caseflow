@@ -181,3 +181,102 @@ async def test_revoking_topup_can_also_read_inventory_in_the_same_turn(procureme
     state = second["requirement_state"]
     assert state["topup"] == "none" and state["quantity"] == 3
     assert c["store"].snapshot(c["tenant"]) == before
+
+
+POLICY_ANCHOR = "买软件正好五千元，还需要财务签字吗？"
+POLICY_FOLLOWUP = "超了呢？"
+
+
+async def test_legacy_policy_followup_uses_only_the_previous_same_conversation(inquiries):
+    c, calls = inquiries
+    sid = await conversation(c)
+    first = ok(await turn(c, sid, 0, POLICY_ANCHOR))
+    assert "采购金额分级" in first["procurement_reply"]
+    second = ok(await turn(c, sid, 1, POLICY_FOLLOWUP))
+    assert "达到或超过阈值" in second["procurement_reply"]
+    assert second["requirement_state"] == first["requirement_state"]
+
+    other_sid = await conversation(c)
+    unrelated = ok(await turn(c, other_sid, 0, POLICY_FOLLOWUP))
+    assert "达到或超过阈值" not in (unrelated.get("procurement_reply") or "")
+    assert calls == []
+
+
+async def test_policy_turn_history_is_bounded_and_gated(inquiries):
+    c, calls = inquiries
+    context = {"topic": "policy"}
+    options = dict(with_context=True, explicit_topic="policy", inquiry_context=context)
+    reply, marker = await ask(
+        c, "emp", POLICY_ANCHOR, {}, with_context=True, explicit_topic="policy"
+    )
+    assert "采购金额分级" in reply and marker == context
+    reply, _ = await ask(c, "emp", POLICY_FOLLOWUP, {}, previous_text=POLICY_ANCHOR, **options)
+    assert "达到或超过阈值" in reply
+    for previous in (None, POLICY_ANCHOR + "长" * 200, "采购审批制度 password=example"):
+        reply, _ = await ask(c, "emp", POLICY_FOLLOWUP, {}, previous_text=previous, **options)
+        assert reply == "未查到相关采购制度条款。"
+    reply, _ = await ask(c, "emp", "花卉呢？", {}, previous_text=POLICY_ANCHOR, **options)
+    assert reply == "未查到相关采购制度条款。"
+    reply, _ = await ask(
+        c,
+        "emp",
+        "ci-seat 多少钱？",
+        {},
+        with_context=True,
+        inquiry_context=context,
+        previous_text=POLICY_ANCHOR,
+    )
+    assert "55.00 CNY" in reply
+    assert calls == [("GET", "/v1/money/catalog")]
+    assert (
+        api.inquiry_topic(
+            "请把数量改成两席", {}, inquiry_context=context, previous_text=POLICY_ANCHOR
+        )
+        is None
+    )
+
+
+async def test_proposal_reads_raw_policy_question_and_excludes_same_turn_or_facts(inquiries):
+    from core.assistant.procurement_conversation import process_proposal
+    from core.assistant.procurement_interpreter import AskInquiryOp, TurnProposal
+
+    c, calls = inquiries
+    service = c["service"]
+    subject = service.current_subject("emp", c["tenant"])
+    request = Request({"type": "http", "app": c["api"]})
+    anchor = AskInquiryOp(op="ask_inquiry", topic="policy", question=POLICY_ANCHOR)
+    followup = AskInquiryOp(op="ask_inquiry", topic="policy", question=POLICY_FOLLOWUP)
+    async with service.session() as (conn, _), conn.transaction():
+        bound = service.on_connection(conn)
+
+        async def process(text, ops, turns):
+            safe = {"content": text, "facts": {}}
+            state, reply, unchanged = await process_proposal(
+                subject,
+                {"turns": turns},
+                safe,
+                bound,
+                TurnProposal(schema_version=2, ops=ops),
+                [],
+                request,
+            )
+            assert state == {} and unchanged
+            return reply, safe
+
+        first, saved = await process(POLICY_ANCHOR, [anchor], [])
+        assert "采购金额分级" in first and saved["inquiry_context"] == {"topic": "policy"}
+        # The interpreted question cannot replace the user's actual short turn.
+        second, _ = await process(POLICY_FOLLOWUP, [anchor], [saved])
+        assert "达到或超过阈值" in second
+        no_history, _ = await process(POLICY_FOLLOWUP, [anchor], [])
+        assert no_history == "未查到相关采购制度条款。"
+        for excluded in (
+            {"facts": {"procurement_item_id": "ci-seat"}},
+            {"business_clarification": True},
+        ):
+            reply, _ = await process(POLICY_FOLLOWUP, [followup], [{**saved, **excluded}])
+            assert reply == "未查到相关采购制度条款。"
+        mixed, safe = await process(f"{POLICY_ANCHOR}；{POLICY_FOLLOWUP}", [anchor, followup], [])
+        assert mixed.endswith("\n未查到相关采购制度条款。")
+        assert "inquiry_context" not in safe
+    assert calls == []

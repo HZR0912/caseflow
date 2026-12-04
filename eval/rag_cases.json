@@ -90,6 +90,216 @@
       "id": "pc-no-split",
       "query": "账户余额不够能不能拆成几单下",
       "expect": ["procurement-seat@2026.1#010"]
+    },
+    {
+      "id": "ac-onboarding-before-v3",
+      "query": "新人入职开通账号，主管批完还得手动开工吗？",
+      "as_of": "2026-10-29",
+      "doc_keys": ["access-control"],
+      "expect": ["access-control@2026.2#002"],
+      "superseded_expect": ["access-control@2026.1#002"]
+    },
+    {
+      "id": "ac-onboarding-on-v3",
+      "query": "新人入职开通账号，主管批完还得手动开工吗？",
+      "as_of": "2026-10-30",
+      "doc_keys": ["access-control"],
+      "expect": ["access-control@2026.3#002"],
+      "superseded_expect": ["access-control@2026.2#002"]
+    },
+    {
+      "id": "ac-security-before-v3",
+      "query": "新人申请读写权限，部门主管审批后，还得信息安全再批一次吗？",
+      "as_of": "2026-10-29",
+      "doc_keys": ["access-control"],
+      "expect": ["access-control@2026.2#005"],
+      "superseded_expect": ["access-control@2026.1#005"]
+    },
+    {
+      "id": "ac-security-on-v3",
+      "query": "新人申请读写权限，部门主管审批后，还得信息安全再批一次吗？",
+      "as_of": "2026-10-30",
+      "doc_keys": ["access-control"],
+      "expect": ["access-control@2026.3#005"],
+      "superseded_expect": ["access-control@2026.2#005"]
+    },
+    {
+      "id": "pc-signoff-before-v3",
+      "query": "买软件正好五千元，还需要财务签字吗？",
+      "as_of": "2026-10-31",
+      "doc_keys": ["procurement-seat"],
+      "expect": ["procurement-seat@2026.2#002"],
+      "superseded_expect": ["procurement-seat@2026.1#002"]
+    },
+    {
+      "id": "pc-signoff-on-v3",
+      "query": "买软件正好五千元，还需要财务签字吗？",
+      "as_of": "2026-11-01",
+      "doc_keys": ["procurement-seat"],
+      "expect": ["procurement-seat@2026.3#002"],
+      "superseded_expect": ["procurement-seat@2026.2#002"]
+    },
+    {
+      "id": "pc-followup-over-threshold",
+      "query": "超了呢？",
+      "history": "咱们买软件采购金额到多少要财务签字？",
+      "as_of": "2026-11-01",
+      "doc_keys": ["procurement-seat"],
+      "expect": ["procurement-seat@2026.3#002"],
+      "note": "裸句应无有效命中；经门控改写可召回采购金额分级。"
+    },
+    {
+      "id": "pc-followup-other-department",
+      "query": "跨部门呢？",
+      "history": "替同事买席位，要有员工所属部门的代办范围吗？",
+      "as_of": "2026-11-01",
+      "doc_keys": ["procurement-seat"],
+      "expect": ["procurement-seat@2026.3#005"]
+    },
+    {
+      "id": "ac-followup-intern",
+      "query": "实习生呢？",
+      "history": "新同事的账号有效期跟入职协议有关吗？",
+      "doc_keys": ["access-control"],
+      "expect": ["access-control@2026.1#003"]
+    },
+    {
+      "id": "pc-followup-activated",
+      "query": "已经开通呢？",
+      "history": "软件买错了，没开通的订单能申请全额退款吗？",
+      "expect": ["procurement-seat@2026.1#009"]
+    },
+    {
+      "id": "ac-followup-expired-prod",
+      "query": "到期了怎么办？",
+      "history": "临时申请的生产环境权限，最多批多少天？",
+      "doc_keys": ["access-control"],
+      "expect": ["access-control@2026.1#006"]
+    },
+    {
+      "id": "pc-followup-seat-offboarding",
+      "query": "离职呢？",
+      "history": "员工转出项目组，名下的软件席位要在几天内解绑回收？",
+      "doc_keys": ["procurement-seat"],
+      "expect": ["procurement-seat@2026.1#007"]
+    },
+    {
+      "id": "te-followup-late-expense",
+      "query": "逾期了怎么处理？",
+      "history": "出差回来，报销申请最晚什么时候交？",
+      "doc_keys": ["travel-expense"],
+      "expect": ["travel-expense@2026.1#010"]
+    },
+    {
+      "id": "ac-followup-contractor",
+      "query": "外包呢？",
+      "history": "实习人员的账号有效期能比协议长吗？",
+      "doc_keys": ["access-control"],
+      "expect": ["access-control@2026.1#003"]
+    },
+    {
+      "id": "pc-dual-approval-same-person",
+      "query": "高额采购要过两道审批，主管兼财务能一个人签完吗？",
+      "as_of": "2026-11-01",
+      "expect": ["procurement-seat@2026.3#002"]
+    },
+    {
+      "id": "pc-dual-approval-first-step",
+      "query": "大额买软件是先找领导确认业务必要性，还是直接找财务批？",
+      "as_of": "2026-11-01",
+      "expect": ["procurement-seat@2026.3#002"]
+    },
+    {
+      "id": "pc-buy-for-other-team",
+      "query": "帮别的部门同事买软件席位，要有他们部门的代办权限吗？",
+      "as_of": "2026-11-01",
+      "doc_keys": ["procurement-seat"],
+      "expect": ["procurement-seat@2026.3#005"]
+    },
+    {
+      "id": "ac-onboarding-other-team",
+      "query": "HR 能帮另一个部门的新人办入职开通吗，还是得在自己的职责范围内？",
+      "as_of": "2026-10-30",
+      "doc_keys": ["access-control"],
+      "expect": ["access-control@2026.3#002"]
+    },
+    {
+      "id": "pc-unopened-refund-window",
+      "query": "软件订单一直没开通，过了几天就不能申请退费了？",
+      "expect": ["procurement-seat@2026.1#009"]
+    },
+    {
+      "id": "pc-refund-after-unbinding",
+      "query": "席位开过又解绑了，能当成从没开通过的订单退款吗？",
+      "as_of": "2026-11-01",
+      "expect": ["procurement-seat@2026.3#009"]
+    },
+    {
+      "id": "pc-refund-months-left",
+      "query": "订阅已经激活了，退钱是看还剩几个月服务期吗？",
+      "doc_keys": ["procurement-seat"],
+      "expect": ["procurement-seat@2026.1#009"]
+    },
+    {
+      "id": "pc-unassigned-seat-deadline",
+      "query": "买了软件许可还没分给人，空着的席位得在几天内转给别人？",
+      "doc_keys": ["procurement-seat"],
+      "expect": ["procurement-seat@2026.1#006"]
+    },
+    {
+      "id": "pc-reuse-idle-license",
+      "query": "有现成的空闲许可，软件席位分给同事还要扣钱吗？",
+      "as_of": "2026-11-01",
+      "expect": ["procurement-seat@2026.3#006"]
+    },
+    {
+      "id": "pc-recover-seat-on-transfer",
+      "query": "同事转出项目组了，他的软件席位多久必须收回来？",
+      "expect": ["procurement-seat@2026.1#007"]
+    },
+    {
+      "id": "ac-disable-on-last-day",
+      "query": "同事今天办离职，谁负责停掉账号并收回访问权限？",
+      "doc_keys": ["access-control"],
+      "expect": ["access-control@2026.1#008"]
+    },
+    {
+      "id": "ac-recover-after-transfer",
+      "query": "换岗之后，原岗位的权限还可以留几天才回收？",
+      "doc_keys": ["access-control"],
+      "expect": ["access-control@2026.1#009"]
+    },
+    {
+      "id": "ac-admin-review-cadence",
+      "query": "管理员权限是每季度查一次，还是跟全量权限一起年底再查？",
+      "expect": ["access-control@2026.1#010"]
+    },
+    {
+      "id": "ac-review-unowned-access",
+      "query": "权限盘点时发现找不到负责人的无主权限，可以直接清空吗？",
+      "as_of": "2026-10-30",
+      "doc_keys": ["access-control"],
+      "expect": ["access-control@2026.3#010"]
+    },
+    {
+      "id": "ac-prod-no-auto-renewal",
+      "query": "线上生产环境的授权到期后会自动延长，还是得重走申请？",
+      "expect": ["access-control@2026.1#006"]
+    },
+    {
+      "id": "ac-vendor-contract-end",
+      "query": "外包合同结束了，外包同事的账号还可以继续用吗？",
+      "expect": ["access-control@2026.1#003"]
+    },
+    {
+      "id": "te-expense-receipt-screenshot",
+      "query": "差旅报销只留了电子发票截图，能当原件交吗？",
+      "expect": ["travel-expense@2026.1#011"]
+    },
+    {
+      "id": "te-after-new-year",
+      "query": "去年年底出差，跨年了最晚要在几月几号前报销？",
+      "expect": ["travel-expense@2026.1#010"]
     }
   ]
 }

@@ -57,42 +57,59 @@ from apps.api.workspace import router as workspace_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from contextlib import AsyncExitStack
+
+    from core.rag.embedder import make_online_embedder
+    from core.rag.store import PolicyStore
+
     settings = get_settings()
-    app.state.observability = Runtime(settings)
-    app.state.policy = PolicyClient(base_url=settings.opa_url, timeout=settings.opa_timeout_s)
-    pool = approval_pool(settings.database_url)
-    app.state.approvals = ApprovalService(
-        settings.database_url,
-        app.state.policy,
-        settings.approval_ttl_hours,
-        cipher=PlanCipher(settings.execution_encryption_key.get_secret_value())
-        if settings.execution_encryption_key.get_secret_value()
-        else None,
-        pool=pool,
-        approvers_provider=_approver_candidates,
-        settings_provider=get_settings,
-    )
-    app.state.approvals.background_jobs = app.state.background_jobs = BackgroundJobs(
-        app.state.approvals,
-        Settings,
-        authorizer=CallAuthorizer(settings.provider_grant_secret.get_secret_value()),
-        service_identity=settings.provider_service_identity.get_secret_value() or None,
-    )
-    try:
+    app.state.policy_store = None
+    async with AsyncExitStack() as resources:
+        app.state.observability = Runtime(settings)
+        resources.push_async_callback(app.state.observability.close)
+        app.state.policy = PolicyClient(base_url=settings.opa_url, timeout=settings.opa_timeout_s)
+        resources.push_async_callback(app.state.policy.aclose)
+        pool = approval_pool(settings.database_url)
+        resources.push_async_callback(pool.close)
+        app.state.approvals = ApprovalService(
+            settings.database_url,
+            app.state.policy,
+            settings.approval_ttl_hours,
+            cipher=PlanCipher(settings.execution_encryption_key.get_secret_value())
+            if settings.execution_encryption_key.get_secret_value()
+            else None,
+            pool=pool,
+            approvers_provider=_approver_candidates,
+            settings_provider=get_settings,
+        )
+        app.state.approvals.background_jobs = app.state.background_jobs = BackgroundJobs(
+            app.state.approvals,
+            Settings,
+            authorizer=CallAuthorizer(settings.provider_grant_secret.get_secret_value()),
+            service_identity=settings.provider_service_identity.get_secret_value() or None,
+        )
         await pool.open()
-        async with (
-            httpx.AsyncClient(follow_redirects=False, trust_env=False) as supplier_client,
-            httpx.AsyncClient(follow_redirects=False, trust_env=False) as assistant_model_client,
-        ):
-            app.state.supplier_client = supplier_client
-            app.state.assistant_model_client = assistant_model_client
-            yield
-    finally:
-        app.state.supplier_client = None
-        app.state.assistant_model_client = None
-        await pool.close()
-        await app.state.policy.aclose()
-        await app.state.observability.close()
+        embedder = make_online_embedder()
+        if embedder is not None:
+            resources.callback(embedder.close)
+        policy_store = PolicyStore(settings.database_url, embedder)
+        resources.push_async_callback(policy_store.close)
+        await policy_store.open()
+        app.state.policy_store = policy_store
+        try:
+            async with (
+                httpx.AsyncClient(follow_redirects=False, trust_env=False) as supplier_client,
+                httpx.AsyncClient(
+                    follow_redirects=False, trust_env=False
+                ) as assistant_model_client,
+            ):
+                app.state.supplier_client = supplier_client
+                app.state.assistant_model_client = assistant_model_client
+                yield
+        finally:
+            app.state.supplier_client = None
+            app.state.assistant_model_client = None
+            app.state.policy_store = None
 
 
 def _approver_candidates():

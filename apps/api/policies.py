@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -22,7 +23,9 @@ from zoneinfo import ZoneInfo
 from core.assistant.queries import check_text
 from core.policy.opa_client import PolicyClient, PolicyQuery, PolicyResource
 from core.rag.chunking import load_corpus
+from core.rag.ingest import with_context_prefixes
 from core.rag.offline import OfflineIndex
+from core.rag.store import PolicyStoreNotReady, PolicyStoreUnavailable
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -83,27 +86,58 @@ class SearchRequest(BaseModel):
     query: str = Field(min_length=1, max_length=200)
 
 
-async def verified_excerpts(query: str, subject: SubjectDep, *, select=None) -> list[dict]:
-    chunks, _ = corpus()
-    candidates = [chunk for chunk in chunks.values() if select is None or select(chunk)]
-    hits = OfflineIndex(candidates).search(
-        query,
+async def verified_excerpts(
+    query: str,
+    subject: SubjectDep,
+    *,
+    request: Request | None = None,
+    select=None,
+    doc_keys: Sequence[str] | None = None,
+    extra_queries: Sequence[str] | None = None,
+    offline: bool = False,
+) -> list[dict]:
+    options = dict(
         top_k=3,
         include_superseded=False,
         as_of=datetime.now(ZoneInfo("Asia/Shanghai")).date(),
+        doc_keys=doc_keys,
+        extra_queries=extra_queries,
     )
+    if request is not None and not offline:
+        try:
+            store = getattr(request.app.state, "policy_store", None)
+            if store is None:
+                raise PolicyStoreNotReady()
+            ranked = await store.search(query, **options)
+        except PolicyStoreUnavailable as exc:
+            raise HTTPException(status_code=503, detail=exc.code) from exc
+    else:
+        chunks, _ = corpus()
+        candidates = [item for item in chunks.values() if select is None or select(item)]
+        ranked = OfflineIndex(with_context_prefixes(candidates)).search(query, **options)
+
     fields = ("chunk_id", "version", "citation", "quote", "char_start", "char_end")
     excerpts = []
-    for hit in hits.hits:
+    for hit in ranked.hits:
         checked = await chunk(ChunkRequest(chunk_id=hit.chunk_id, quote=hit.text), subject)
+        # The canonical chunk's valid span alone cannot detect offsets corrupted in the index.
+        if (hit.doc_key, hit.version, hit.char_start, hit.char_end) != (
+            checked["doc_key"],
+            checked["version"],
+            checked["char_start"],
+            checked["char_end"],
+        ) or not 0 <= hit.char_start < hit.char_end <= len(checked["body"]):
+            raise HTTPException(status_code=409, detail="policy_chunk_offset_mismatch")
+        if checked["body"][hit.char_start : hit.char_end] != hit.text:
+            raise HTTPException(status_code=409, detail="policy_quote_mismatch")
         excerpts.append({key: checked[key] for key in fields})
     return excerpts
 
 
 @router.post("/search")
-async def search(body: SearchRequest, subject: SubjectDep) -> dict:
+async def search(body: SearchRequest, request: Request, subject: SubjectDep) -> dict:
     check_text(body.query)
-    return {"items": await verified_excerpts(body.query, subject)}
+    return {"items": await verified_excerpts(body.query, subject, request=request)}
 
 
 @router.post("/chunk")

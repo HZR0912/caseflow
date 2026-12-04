@@ -15,7 +15,9 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
+import os
 from typing import Protocol
 
 import httpx
@@ -30,7 +32,7 @@ class Embedder(Protocol):
 
 
 class HashingEmbedder:
-    """确定性特征哈希；仅用于离线测试与无 key 时的降级。"""
+    """确定性特征哈希；仅用于显式离线和管线测试。"""
 
     name = "hashing"
 
@@ -55,6 +57,8 @@ class HashingEmbedder:
 
 class DashScopeEmbedder:
     """text-embedding-v3，兼容 OpenAI 的 /embeddings 端点。"""
+
+    max_batch_size = 10
 
     def __init__(
         self, api_key: str, base_url: str, model: str = "text-embedding-v3", timeout: float = 30.0
@@ -85,6 +89,23 @@ def cosine(a: list[float], b: list[float]) -> float:
     na = math.sqrt(sum(x * x for x in a)) or 1.0
     nb = math.sqrt(sum(y * y for y in b)) or 1.0
     return dot / (na * nb)
+
+
+def make_online_embedder(
+    api_key: str | None = None, base_url: str | None = None, model: str = "text-embedding-v3"
+) -> DashScopeEmbedder | None:
+    key = (api_key or os.getenv("DASHSCOPE_API_KEY", "")).strip()
+    if not key:
+        logging.getLogger(__name__).warning(
+            "policy_vector_disabled", extra={"route": "vector", "reason": "missing_api_key"}
+        )
+        return None
+    return DashScopeEmbedder(
+        key,
+        base_url
+        or os.getenv("DASHSCOPE_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1"),
+        model=model,
+    )
 
 
 def make_embedder(

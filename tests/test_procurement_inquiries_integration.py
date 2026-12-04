@@ -174,3 +174,39 @@ async def test_t03_procurement_policy_returns_verified_relevant_excerpt_only(inq
     assert conventional.status_code == 200
     assert conventional.json()["items"][0]["chunk_id"].startswith("travel-expense@")
     assert supplier_calls == []
+
+
+async def test_policy_inquiry_is_stateless_and_never_returns_excerpts_when_denied(inquiries):
+    c, calls = inquiries
+    query = "买软件正好五千元，还需要财务签字吗？"
+    denied = await inquire(c, "policy", query, "service")
+    assert denied.status_code == 200, denied.text
+    assert denied.json() == {"topic": "policy", "status": "denied", "next_action": "none"}
+    no_history = await inquire(c, "policy", "超了呢？")
+    assert no_history.json() == {"topic": "policy", "status": "empty", "next_action": "none"}
+    assert (await inquire(c, "policy", "超了呢？", history=[query])).status_code == 422
+    refund = await inquire(c, "policy", "软件席位已经开通，什么时候可以申请退款？")
+    assert refund.json()["status"] == "found", refund.text
+    assert "approval_threshold" not in refund.json()
+    assert calls == []
+
+
+async def test_policy_inquiry_distinguishes_empty_index_and_closed_pool_from_no_match(inquiries):
+    from apps.api.policies import corpus
+    from core.rag.ingest import with_context_prefixes
+
+    c, calls = inquiries
+    query = "买软件正好五千元，还需要财务签字吗？"
+    store = c["api"].state.policy_store
+    async with c["service"].connection() as conn:
+        await conn.execute("TRUNCATE TABLE policy_chunks")
+    unavailable = {"topic": "policy", "status": "unavailable", "next_action": "none"}
+    response = await inquire(c, "policy", query)
+    assert (response.status_code, response.json()) == (200, unavailable)
+    chunks, _ = corpus()
+    assert await store.ingest(with_context_prefixes(list(chunks.values())), embed=False)
+    assert (await inquire(c, "policy", query)).json()["status"] == "found"
+    await store.close()
+    response = await inquire(c, "policy", query)
+    assert (response.status_code, response.json()) == (200, unavailable)
+    assert calls == []

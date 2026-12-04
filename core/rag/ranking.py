@@ -10,10 +10,19 @@
 
 from __future__ import annotations
 
+import math
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 
+from core.rag.tokenizer import tokenize
+
 RRF_K = 60
+# With source-template prefixes, the legacy lodging/approval/expired-refund positives
+# retain support while the off-domain moon query stays below this floor. Held-out
+# aquarium and Martian irrigation examples also abstain (see RAG tests).
+MIN_QUERY_COVERAGE = 0.09
 
 
 @dataclass
@@ -46,12 +55,62 @@ class Ranked:
     hits: list[Candidate] = field(default_factory=list)
     superseded: list[Candidate] = field(default_factory=list)
     routes: dict[str, int] = field(default_factory=dict)
+    degraded_routes: dict[str, str] = field(default_factory=dict)
 
     def as_context(self) -> str:
         return "\n\n".join(
             f"[{index}] {hit.title}（{hit.version}）· {hit.section_path}\n{hit.text}"
             for index, hit in enumerate(self.hits, 1)
         )
+
+
+class QueryCoverage:
+    """Corpus IDF over distinct tokens, with unseen terms included in the denominator."""
+
+    def __init__(self, documents: Mapping[str, set[str]], queries: Iterable[str]):
+        self.documents = documents
+        frequency = Counter(token for terms in documents.values() for token in terms)
+        size = len(documents)
+        self.weights = []
+        for query in queries:
+            weights = {
+                token: math.log1p((size - frequency[token] + 0.5) / (frequency[token] + 0.5))
+                for token in sorted(set(tokenize(query)))
+            }
+            if weights:
+                self.weights.append((weights, math.fsum(weights.values())))
+
+    def score(self, chunk_id: str) -> float:
+        terms = self.documents.get(chunk_id, set())
+        return max(
+            (
+                math.fsum(weight for token, weight in weights.items() if token in terms) / total
+                for weights, total in self.weights
+            ),
+            default=0.0,
+        )
+
+
+def finish_ranking(
+    candidates: list[Candidate],
+    *,
+    routes: Mapping[str, Sequence[str]],
+    degraded_routes: dict[str, str] | None = None,
+    coverage: QueryCoverage,
+    as_of: date,
+    top_k: int,
+    include_superseded: bool,
+) -> Ranked:
+    ranked = resolve_versions(candidates, as_of=as_of, include_superseded=include_superseded)
+    # RRF scores are ordinal. Until an actual model's raw cosine is calibrated on
+    # independent positive and negative queries, even a vector hit needs lexical support.
+    ranked.hits = [h for h in ranked.hits if coverage.score(h.chunk_id) >= MIN_QUERY_COVERAGE][
+        :top_k
+    ]
+    ranked.superseded = align_superseded(ranked.hits, ranked.superseded)
+    ranked.routes = {name: len(route) for name, route in routes.items() if route}
+    ranked.degraded_routes = degraded_routes or {}
+    return ranked
 
 
 def rrf_fuse(routes: list[list[str]], k: int = RRF_K) -> dict[str, float]:

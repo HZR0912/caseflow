@@ -237,7 +237,7 @@ class ReadTools:
             from apps.api.policies import require_policy_read, verified_excerpts
 
             await require_policy_read(self.request, self.subject)
-            items = await verified_excerpts(query.query, self.subject)
+            items = await verified_excerpts(query.query, self.subject, request=self.request)
             kind = "policy"
         elif tool == "catalog":
             values = await self.supplier("catalog")

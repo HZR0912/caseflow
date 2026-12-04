@@ -534,6 +534,16 @@ async def reject_proposal_turn(prior, safe, plan, request, subject, approvals):
     return prior, RECIPIENT_SCOPE_REPLY, True
 
 
+def previous_inquiry_text(turn):
+    if (
+        turn.get("facts")
+        or turn.get("business_clarification")
+        or turn.get("procurement_recipient_scope_blocked")
+    ):
+        return None
+    return turn.get("selected_content", turn.get("content"))
+
+
 async def process_proposal(subject, view, safe, bound, proposal, catalog, request):
     from apps.api.procurement_inquiries import conversation_inquiry_turn
 
@@ -639,20 +649,26 @@ async def process_proposal(subject, view, safe, bound, proposal, catalog, reques
     if request is not None:
         last = (view.get("turns") or [{}])[-1]
         context = last.get("inquiry_context")
+        standalone_policy = (
+            len(proposal.ops) == 1
+            and len(plan.inquiries) == 1
+            and plan.inquiries[0].topic == "policy"
+        )
         for inquiry in plan.inquiries:
             answer, context = await conversation_inquiry_turn(
                 request,
                 bound,
                 subject,
-                inquiry.question,
+                text if standalone_policy else inquiry.question,
                 state,
                 inquiry_context=context,
+                previous_text=previous_inquiry_text(last) if standalone_policy else None,
                 explicit_topic=inquiry.topic,
                 explicit_item_id=inquiry.item_id,
             )
             if answer:
                 replies.append(answer)
-        if plan.inquiries and context:
+        if plan.inquiries and context and (context.get("topic") != "policy" or standalone_policy):
             safe["inquiry_context"] = context
     return state, "\n".join(replies) or None, state == prior
 
@@ -729,9 +745,7 @@ async def process(
     last = (view["turns"] or [{}])[-1]
     references = {
         "inquiry_context": last.get("inquiry_context"),
-        "previous_text": last.get("selected_content", last.get("content"))
-        if not last.get("facts") and not last.get("business_clarification")
-        else None,
+        "previous_text": previous_inquiry_text(last),
     }
 
     async def inquire(state, *, explicit_topic=None, explicit_item_id=None):

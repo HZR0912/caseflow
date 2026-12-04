@@ -15,7 +15,8 @@ from core.memory.organization import ensure_active_member
 from core.policy.opa_client import PolicyQuery, PolicyResource
 from core.procurement import policy as threshold_policy
 from core.procurement import supplier
-from core.rag.tokenizer import normalize, tokenize
+from core.rag.query_context import MAX_QUERY_LENGTH, rewrite_policy_query
+from core.rag.tokenizer import normalize
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import Field
 
@@ -66,26 +67,6 @@ CONTEXT_PRICE = re.compile(
 SKU = re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*-seat(?![A-Za-z0-9_-])", re.I)
 APPROVAL = re.compile(r"签字|谁(?:来|能|负责|可以)?(?:审|批)|审批|批准|复核|双审|门槛|阈值")
 APPROVAL_SCOPE = re.compile(r"采购|购买|买软件|整单|财务|主管|金额|高额|门槛|阈值")
-POLICY_GENERIC = {
-    "公司",
-    "制度",
-    "条文",
-    "原文",
-    "规定",
-    "规则",
-    "软件",
-    "采购",
-    "席位",
-    "许可",
-    "管理",
-    "办法",
-    "需要",
-    "可以",
-    "是否",
-    "怎么",
-    "问问",
-    "有关",
-}
 
 
 class Inquiry(StrictModel):
@@ -114,7 +95,9 @@ def inquiry_topic(
     if BROWSE.search(text) or PRICE.search(text) or TOTAL.search(text) or COMPARE.search(text):
         return "directory_price"
     if BARE_QUANTITY.fullmatch(text) and (
-        state.get("item_id") or inquiry_context or bounded_previous(previous_text, state)
+        state.get("item_id")
+        or (inquiry_context and inquiry_context.get("topic") != "policy")
+        or bounded_previous(previous_text, state)
     ):
         if QUANTITY_ANSWER.fullmatch(text) and (
             state.get("quantity_pending")
@@ -122,13 +105,39 @@ def inquiry_topic(
         ):
             return None
         return "directory_price"
+    if rewrite_policy_query(text, bounded_policy_history(previous_text, inquiry_context)):
+        return "policy"
+    if approval_question(text) and re.search(r"[?吗]|制度|规定|条款", text):
+        return "policy"
     return None
+
+
+def approval_question(text: str) -> bool:
+    return bool(
+        APPROVAL.search(text)
+        and (APPROVAL_SCOPE.search(text) or MONEY.search(text))
+        and not re.search(r"退款|退费|退订", text)
+    )
+
+
+def bounded_policy_history(text, context) -> str | None:
+    if (context or {}).get("topic") != "policy" or not (
+        isinstance(text, str) and 0 < len(text) <= MAX_QUERY_LENGTH
+    ):
+        return None
+    try:
+        check_text(text)
+    except ApprovalError:
+        return None
+    return text
 
 
 def bounded_previous(text, state):
     return (
         text
-        if isinstance(text, str) and 0 < len(text) <= 4000 and inquiry_topic(text, state)
+        if isinstance(text, str)
+        and 0 < len(text) <= 4000
+        and inquiry_topic(text, state) in {"directory_price", "reusable_license"}
         else None
     )
 
@@ -325,31 +334,25 @@ def next_context(topic, prior_ids, matched_ids):
     }
 
 
-async def policy_result(body: Inquiry, request, subject, service) -> dict:
+async def policy_result(body: Inquiry, request, subject, service, *, history=None) -> dict:
     decision = await policy_read_decision(request, subject)
     if decision.degraded:
         return result(body.topic, "unavailable")
     if not decision.allow:
         return result(body.topic, "denied")
-    text = normalize(body.text)
-    approval = bool(APPROVAL.search(text) and (APPROVAL_SCOPE.search(text) or MONEY.search(text)))
-    approval = approval and not re.search(r"退款|退费|退订", text)
-    terms = set(tokenize(text)) - POLICY_GENERIC
-
-    def relevant(chunk):
-        if chunk.doc_key != "procurement-seat":
-            return False
-        heading = chunk.section_path.rsplit(" > ", 1)[-1]
-        if approval:
-            return "采购金额分级" in heading
-        heading_terms = set(tokenize(heading)) - POLICY_GENERIC
-        return bool(heading_terms & terms) or len(terms & set(tokenize(chunk.text))) >= 2
-
+    rewritten = rewrite_policy_query(body.text, history)
+    approval = approval_question(normalize(rewritten or body.text))
     try:
         items = await verified_excerpts(
-            "采购金额分级" if approval else text, subject, select=relevant
+            body.text,
+            subject,
+            request=request,
+            doc_keys=["procurement-seat"],
+            extra_queries=(rewritten,) if rewritten else None,
         )
     except HTTPException as exc:
+        if exc.status_code == 503:
+            return result(body.topic, "unavailable")
         if exc.status_code in (404, 409):
             return result(body.topic, "incomplete")
         raise
@@ -370,12 +373,19 @@ async def read_catalog(request, subject):
 
 
 async def inquiry_result(
-    body, request, subject, service, *, conversation=None, allow_explicit_item: bool = False
+    body,
+    request,
+    subject,
+    service,
+    *,
+    conversation=None,
+    policy_history=None,
+    allow_explicit_item: bool = False,
 ):
     check_text(body.model_dump(exclude_none=True))
     try:
         if body.topic == "policy":
-            return await policy_result(body, request, subject, service)
+            return await policy_result(body, request, subject, service, history=policy_history)
         await authorize_procurement(service, subject)
         if conversation is not None:
             return await conversation_result(
@@ -554,15 +564,12 @@ async def conversation_inquiry_turn(
     explicit_topic: Topic | None = None,
     explicit_item_id: str | None = None,
 ) -> tuple[str | None, dict | None]:
-    """Return an authorized reply and a bounded SKU-only context for the next turn."""
-    previous_text = bounded_previous(previous_text, state)
-    topic = (
-        explicit_topic
-        if explicit_topic is not None
-        else inquiry_topic(
-            text, state, inquiry_context=inquiry_context, previous_text=previous_text
-        )
+    """Return an authorized reply and a bounded context for the next turn."""
+    policy_history = bounded_policy_history(previous_text, inquiry_context)
+    topic = explicit_topic or inquiry_topic(
+        text, state, inquiry_context=inquiry_context, previous_text=previous_text
     )
+    previous_text = bounded_previous(previous_text, state)
     if topic is None:
         return None, None
     # Bind each read to the product in its own question. Never split a change into reads.
@@ -593,12 +600,18 @@ async def conversation_inquiry_turn(
             subject,
             bound_approval_service,
             conversation=dict(state=state, inquiry_context=context, previous_text=previous_text),
+            policy_history=policy_history if kind == "policy" else None,
             allow_explicit_item=explicit_item_id is not None,
         )
         replies.append(conversation_reply(answer, normalize(question)))
         if answer["status"] in {"denied", "unavailable"}:
             return "\n".join(replies), None
-        context = answer.get("inquiry_context") or context
+        if kind == "policy":
+            context = {"topic": "policy"} if answer["status"] == "found" else None
+        else:
+            context = answer.get("inquiry_context") or (
+                context if (context or {}).get("topic") != "policy" else None
+            )
         previous_text = question
     return "\n".join(replies), context
 

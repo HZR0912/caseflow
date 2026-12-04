@@ -1,47 +1,53 @@
-"""制度检索：向量 + 全文 → RRF → 版本解析 → 精排。
-
---------------------------------------------------------------------------
-为什么两路都要
---------------------------------------------------------------------------
-制度问答的查询有两类，失效方向完全不同：
-
-· 「实习生的账号最长多久失效」——没有专有名词，靠语义。全文路容易只命中
-  「实习生」一个词，排序很浅。
-· 「第 7 条生产环境权限最长多少天」——高度依赖字面与数字。向量路会把
-  「90 天」和「3 个工作日」压到相近位置，全文路不会。
-
-两路失效方向不重叠，融合才有意义。
-
---------------------------------------------------------------------------
-版本解析在排序层，不在 SQL 层
---------------------------------------------------------------------------
-放到 `core/rag/ranking.py` 是因为离线评测也要用它。版本冲突的正确性是 W3 最该被
-回归覆盖的部分，如果它只活在 SQL 路径里，CI 里那 104 项单测就覆盖不到它。
-
---------------------------------------------------------------------------
-RRF 而不是分数加权
---------------------------------------------------------------------------
-余弦相似度有界在 [-1, 1]，`ts_rank` 无界且随语料变化，两者不可比；归一化系数换语料
-就要重调。RRF 只用排名：Σ 1/(k + rank)，k=60。
-"""
+"""Async PostgreSQL policy retrieval and transactional corpus indexing."""
 
 from __future__ import annotations
 
+import asyncio
+import logging
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import date
 
 import psycopg
+from pgvector.psycopg import register_vector_async
+from psycopg import sql
+from psycopg_pool import AsyncConnectionPool, PoolClosed, PoolTimeout, TooManyRequests
 
-from core.rag.chunking import Chunk
-from core.rag.embedder import Embedder
+from core.rag.chunking import Chunk, index_text
+from core.rag.embedder import DIM, DashScopeEmbedder, Embedder
+from core.rag.query_context import retrieval_queries
 from core.rag.ranking import (
     Candidate,
+    QueryCoverage,
     Ranked,
-    align_superseded,
-    resolve_versions,
+    finish_ranking,
     rrf_fuse,
     section_key_of,
 )
 from core.rag.tokenizer import normalize, to_or_tsquery, to_tsquery_text, tokenize
+
+logger = logging.getLogger(__name__)
+_POOL_FAILURES = (PoolClosed, PoolTimeout, TooManyRequests, psycopg.OperationalError)
+
+
+class PolicyStoreUnavailable(RuntimeError):
+    code = "policy_store_unavailable"
+
+    def __init__(self) -> None:
+        super().__init__(self.code)
+
+
+class PolicyStoreNotReady(PolicyStoreUnavailable):
+    code = "policy_index_not_ready"
+
+
+async def _configure(conn: psycopg.AsyncConnection) -> None:
+    try:
+        await register_vector_async(conn)
+    except Exception as exc:
+        logger.error("policy_vector_registration_failed", extra={"error_type": type(exc).__name__})
+        raise RuntimeError("policy_vector_registration_failed") from None
 
 
 class PolicyStore:
@@ -51,114 +57,173 @@ class PolicyStore:
         self.url = database_url
         self.embedder = embedder
         self.table = table
+        self._pool = AsyncConnectionPool(
+            database_url.replace("postgresql+psycopg://", "postgresql://"),
+            min_size=0,
+            max_size=8,
+            max_waiting=32,
+            timeout=5,
+            open=False,
+            kwargs={
+                "autocommit": True,
+                "connect_timeout": 5,
+                "application_name": "caseflow-policy",
+            },
+            configure=_configure,
+            check=AsyncConnectionPool.check_connection,
+            name="policy",
+        )
+        self._embedding_slots = asyncio.Semaphore(4)
 
-    # ------------------------------------------------------------------
-    def _connect(self):
-        conn = psycopg.connect(self.url, connect_timeout=5)
+    async def open(self) -> None:
         try:
-            from pgvector.psycopg import register_vector
+            await self._pool.open()
+        except Exception as exc:
+            raise PolicyStoreUnavailable() from exc
 
-            register_vector(conn)
-        except Exception:
-            pass
-        return conn
+    async def close(self) -> None:
+        await self._pool.close()
 
-    # ------------------------------------------------------------------
-    def ingest(self, chunks: list[Chunk], *, batch: int = 32, embed: bool = True) -> int:
-        """幂等写入（同 chunk_id 覆盖）。返回写入条数。
+    async def __aenter__(self) -> PolicyStore:
+        await self.open()
+        return self
 
-        ⚠ `embed=False` 会**把 embedding 置为 NULL**，而不是"保留原值"。
-        最初写的是 `COALESCE(EXCLUDED.embedding, 表.embedding)`，结果"清空向量"
-        这个动作根本没生效——集成测试以为自己在验证全文路，实际仍在走向量路，
-        于是全文路坏成 0 召回也没人发现（假阳性）。
-        正确语义：`ingest(embed=False)` = "只重建文本与索引，暂无向量"。
-        如果将来需要"增量补向量、不动其它字段"，那应该是另一个方法（`embed_missing`），
-        不要在一个参数里塞两种语义。
-        """
+    async def __aexit__(self, *exc_info: object) -> None:
+        await self.close()
+
+    async def _embed(self, texts: list[str]) -> list[list[float]]:
+        embedder = self.embedder
+        if embedder is None:
+            raise ValueError("missing_policy_embedder")
+        await self._embedding_slots.acquire()
+        work = asyncio.create_task(asyncio.to_thread(embedder.embed, texts))
+
+        def release(task: asyncio.Task) -> None:
+            self._embedding_slots.release()
+            if not task.cancelled():
+                task.exception()  # Also observe errors after the awaiting request is cancelled.
+
+        work.add_done_callback(release)
+        vectors = await asyncio.shield(work)
+        if len(vectors) != len(texts) or any(
+            len(vector) != DIM or not all(math.isfinite(value) for value in vector)
+            for vector in vectors
+        ):
+            raise ValueError("invalid_policy_embeddings")
+        return vectors
+
+    def _sql(self, statement: str) -> sql.Composed:
+        return sql.SQL(statement).format(table=sql.Identifier(self.table))
+
+    async def ingest(
+        self,
+        chunks: list[Chunk],
+        *,
+        batch: int = 32,
+        embed: bool = True,
+        context_prefixes: Mapping[str, str] | None = None,
+    ) -> int:
+        """Upsert one corpus in a transaction; embed=False overwrites vectors with NULL."""
+        if batch < 1:
+            raise ValueError("batch must be positive")
+        if context_prefixes is not None:
+            chunks = [
+                replace(c, context_prefix=context_prefixes.get(c.chunk_id, c.context_prefix))
+                for c in chunks
+            ]
+        texts = [index_text(c) for c in chunks]
         vectors: list[list[float] | None] = [None] * len(chunks)
-        if embed and chunks and self.embedder is not None:
+        if embed and self.embedder is not None:
+            if isinstance(self.embedder, DashScopeEmbedder):
+                batch = min(batch, self.embedder.max_batch_size)
             for start in range(0, len(chunks), batch):
-                window = chunks[start : start + batch]
-                texts = [f"{c.title} {c.section_path}\n{c.text}" for c in window]
-                vectors[start : start + batch] = self.embedder.embed(texts)
+                vectors[start : start + batch] = await self._embed(texts[start : start + batch])
 
-        with self._connect() as conn, conn.cursor() as cur:
-            cur.executemany(
-                f"""
-                    INSERT INTO {self.table}
-                        (chunk_id, doc_key, version, title, section_path, section_key, text,
-                         char_start, char_end, effective_date, superseded_date, source,
-                         tokens, embedding)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                    ON CONFLICT (chunk_id) DO UPDATE SET
-                        section_path = EXCLUDED.section_path,
-                        section_key = EXCLUDED.section_key,
-                        text = EXCLUDED.text,
-                        tokens = EXCLUDED.tokens,
-                        embedding = EXCLUDED.embedding,
-                        effective_date = EXCLUDED.effective_date,
-                        superseded_date = EXCLUDED.superseded_date
-                    """,
-                [
-                    (
-                        c.chunk_id,
-                        c.doc_key,
-                        c.version,
-                        c.title,
-                        c.section_path,
-                        section_key_of(c.section_path),
-                        c.text,
-                        c.char_start,
-                        c.char_end,
-                        c.effective_date,
-                        c.superseded_date,
-                        c.source,
-                        to_tsquery_text(tokenize(f"{c.title} {c.section_path} {c.text}")),
-                        vectors[i],
-                    )
-                    for i, c in enumerate(chunks)
-                ],
-            )
+        try:
+            async with self._pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
+                await cur.executemany(
+                    self._sql("""
+                        INSERT INTO {table}
+                            (chunk_id, doc_key, version, title, section_path, section_key, text,
+                             char_start, char_end, effective_date, superseded_date, source,
+                             context_prefix, tokens, embedding)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                        ON CONFLICT (chunk_id) DO UPDATE SET
+                            doc_key = EXCLUDED.doc_key, version = EXCLUDED.version,
+                            title = EXCLUDED.title, section_path = EXCLUDED.section_path,
+                            section_key = EXCLUDED.section_key, text = EXCLUDED.text,
+                            char_start = EXCLUDED.char_start, char_end = EXCLUDED.char_end,
+                            effective_date = EXCLUDED.effective_date,
+                            superseded_date = EXCLUDED.superseded_date, source = EXCLUDED.source,
+                            context_prefix = EXCLUDED.context_prefix, tokens = EXCLUDED.tokens,
+                            embedding = EXCLUDED.embedding
+                        """),
+                    [
+                        (
+                            c.chunk_id,
+                            c.doc_key,
+                            c.version,
+                            c.title,
+                            c.section_path,
+                            section_key_of(c.section_path),
+                            c.text,
+                            c.char_start,
+                            c.char_end,
+                            c.effective_date,
+                            c.superseded_date,
+                            c.source,
+                            c.context_prefix,
+                            to_tsquery_text(tokenize(text)),
+                            vector,
+                        )
+                        for c, text, vector in zip(chunks, texts, vectors, strict=True)
+                    ],
+                )
+        except (psycopg.Error, *_POOL_FAILURES) as exc:
+            raise PolicyStoreUnavailable() from exc
         return len(chunks)
 
-    # ------------------------------------------------------------------
-    def _vector_route(self, query: str, recall: int, as_of: date) -> list[str]:
-        if self.embedder is None:
+    async def _vector_route(
+        self, query: str, recall: int, as_of: date, doc_keys: Sequence[str] | None = None
+    ) -> list[str]:
+        if self.embedder is None or not normalize(query):
             return []
-        vector = self.embedder.embed([normalize(query)])[0]
-        with self._connect() as conn:
-            rows = conn.execute(
-                f"""
-                SELECT chunk_id FROM {self.table}
-                WHERE embedding IS NOT NULL AND effective_date <= %s
-                ORDER BY embedding <=> %s::vector, chunk_id ASC
-                LIMIT %s
-                """,
-                (as_of, vector, recall),
-            ).fetchall()
-        return [row[0] for row in rows]
+        vector = (await self._embed([normalize(query)]))[0]
+        scope = list(doc_keys) if doc_keys is not None else None
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                self._sql("""
+                    SELECT chunk_id FROM {table}
+                    WHERE embedding IS NOT NULL AND effective_date <= %s
+                      AND (%s::text[] IS NULL OR doc_key = ANY(%s::text[]))
+                    ORDER BY embedding <=> %s::vector, chunk_id ASC
+                    LIMIT %s
+                    """),
+                (as_of, scope, scope, vector, recall),
+            )
+            return [row[0] for row in await cur.fetchall()]
 
-    def _text_route(self, query: str, recall: int, as_of: date) -> list[str]:
-        tokens = tokenize(query)
-        if not tokens:
-            return []
-        query_text = to_or_tsquery(tokens)
+    async def _text_route(
+        self, query: str, recall: int, as_of: date, doc_keys: Sequence[str] | None = None
+    ) -> list[str]:
+        query_text = to_or_tsquery(tokenize(query))
         if not query_text:
             return []
-        with self._connect() as conn:
-            rows = conn.execute(
-                f"""
-                SELECT chunk_id FROM {self.table}
-                WHERE tsv @@ to_tsquery('simple', %s) AND effective_date <= %s
-                ORDER BY ts_rank(tsv, to_tsquery('simple', %s)) DESC, chunk_id ASC
-                LIMIT %s
-                """,
-                (query_text, as_of, query_text, recall),
-            ).fetchall()
-        return [row[0] for row in rows]
+        scope = list(doc_keys) if doc_keys is not None else None
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                self._sql("""
+                    SELECT chunk_id FROM {table}
+                    WHERE tsv @@ to_tsquery('simple', %s) AND effective_date <= %s
+                      AND (%s::text[] IS NULL OR doc_key = ANY(%s::text[]))
+                    ORDER BY ts_rank(tsv, to_tsquery('simple', %s)) DESC, chunk_id ASC
+                    LIMIT %s
+                    """),
+                (query_text, as_of, scope, scope, query_text, recall),
+            )
+            return [row[0] for row in await cur.fetchall()]
 
-    # ------------------------------------------------------------------
-    def search(
+    async def search(
         self,
         query: str,
         *,
@@ -166,58 +231,92 @@ class PolicyStore:
         recall: int = 30,
         as_of: date | None = None,
         include_superseded: bool = True,
+        doc_keys: Sequence[str] | None = None,
+        extra_queries: Sequence[str] | None = None,
     ) -> Ranked:
-        as_of = as_of or date.today()
-        routes: dict[str, list[str]] = {}
-        for name, route in (("vector", self._vector_route), ("text", self._text_route)):
-            try:
-                found = route(query, recall, as_of)
-            except Exception:
-                found = []
-            if found:
-                routes[name] = found
-        if not routes:
+        if doc_keys is not None and not doc_keys:
             return Ranked()
+        as_of = as_of or date.today()
+        queries = retrieval_queries(query, extra_queries)
+        work = {}
+        for index, item in enumerate(queries):
+            suffix = f"_rewrite_{index}" if index else ""
+            work[f"text{suffix}"] = self._text_route(item, recall, as_of, doc_keys)
+            if self.embedder is not None:
+                work[f"vector{suffix}"] = self._vector_route(item, recall, as_of, doc_keys)
+        results = await asyncio.gather(*work.values(), return_exceptions=True)
+        routes: dict[str, list[str]] = {}
+        degraded: dict[str, str] = {}
+        failure = None
+        pool_failure = None
+        for name, result in zip(work, results, strict=True):
+            if isinstance(result, asyncio.CancelledError):
+                raise result
+            if isinstance(result, Exception):
+                failure = result
+                if isinstance(result, _POOL_FAILURES):
+                    pool_failure = result
+                reason = type(result).__name__
+                degraded[name] = reason
+                logger.warning(
+                    "policy_route_degraded",
+                    extra={"route": name, "reason": "route_failed", "error_type": reason},
+                )
+            elif isinstance(result, BaseException):
+                raise result
+            else:
+                routes[name] = result
+        if pool_failure is not None or not routes:
+            raise PolicyStoreUnavailable() from (pool_failure or failure)
 
         fused = rrf_fuse(list(routes.values()))
-        order = sorted(fused, key=lambda cid: (-fused[cid], cid))
-        candidates = self._load(order, fused)
-        ranked = resolve_versions(candidates, as_of=as_of, include_superseded=include_superseded)
-        ranked.routes = {name: len(route) for name, route in routes.items()}
-        ranked.hits = ranked.hits[:top_k]
-        ranked.superseded = align_superseded(ranked.hits, ranked.superseded)
-        return ranked
+        try:
+            if not fused:
+                async with self._pool.connection() as conn:
+                    cur = await conn.execute(self._sql("SELECT EXISTS (SELECT 1 FROM {table})"))
+                    if not (await cur.fetchone())[0]:
+                        raise PolicyStoreNotReady()
+                return Ranked(degraded_routes=degraded)
+            order = sorted(fused, key=lambda cid: (-fused[cid], cid))
+            candidates = await self._load(order, fused)
+            terms = await self._corpus_terms(as_of, doc_keys)
+        except (psycopg.Error, *_POOL_FAILURES) as exc:
+            raise PolicyStoreUnavailable() from exc
+        return finish_ranking(
+            candidates,
+            routes=routes,
+            degraded_routes=degraded,
+            coverage=QueryCoverage(terms, queries),
+            as_of=as_of,
+            top_k=top_k,
+            include_superseded=include_superseded,
+        )
 
-    # ------------------------------------------------------------------
-    def _load(self, chunk_ids: list[str], scores: dict[str, float]) -> list[Candidate]:
+    async def _corpus_terms(
+        self, as_of: date, doc_keys: Sequence[str] | None
+    ) -> dict[str, set[str]]:
+        scope = list(doc_keys) if doc_keys is not None else None
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                self._sql("""
+                    SELECT chunk_id, tokens FROM {table} WHERE effective_date <= %s
+                      AND (%s::text[] IS NULL OR doc_key = ANY(%s::text[]))
+                    """),
+                (as_of, scope, scope),
+            )
+            return {chunk_id: set(tokens.split()) for chunk_id, tokens in await cur.fetchall()}
+
+    async def _load(self, chunk_ids: list[str], scores: dict[str, float]) -> list[Candidate]:
         if not chunk_ids:
             return []
-        with self._connect() as conn:
-            rows = conn.execute(
-                f"""
-                SELECT chunk_id, doc_key, version, title, section_path, section_key, text,
-                       source, char_start, char_end, effective_date, superseded_date
-                FROM {self.table} WHERE chunk_id = ANY(%s)
-                """,
-                (list(chunk_ids),),
-            ).fetchall()
-        by_id = {row[0]: row for row in rows}
-        return [
-            Candidate(
-                chunk_id=cid,
-                doc_key=row[1],
-                version=row[2],
-                title=row[3],
-                section_path=row[4],
-                section_key=row[5],
-                text=row[6],
-                source=row[7],
-                char_start=row[8],
-                char_end=row[9],
-                effective_date=row[10],
-                superseded_date=row[11],
-                score=round(scores[cid], 6),
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                self._sql("""
+                    SELECT chunk_id, doc_key, version, title, section_path, section_key, text,
+                           source, char_start, char_end, effective_date, superseded_date
+                    FROM {table} WHERE chunk_id = ANY(%s)
+                    """),
+                (chunk_ids,),
             )
-            for cid in chunk_ids
-            if (row := by_id.get(cid)) is not None
-        ]
+            by_id = {row[0]: row for row in await cur.fetchall()}
+        return [Candidate(*by_id[cid], score=scores[cid]) for cid in chunk_ids if cid in by_id]

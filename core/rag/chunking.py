@@ -56,6 +56,11 @@ class Chunk:
     source: str
     superseded_date: date | None = None
     meta: dict = field(default_factory=dict)
+    context_prefix: str = ""
+
+
+def index_text(chunk: Chunk) -> str:
+    return f"{chunk.title} {chunk.section_path}\n{chunk.context_prefix}\n{chunk.text}"
 
 
 def _as_date(value) -> date:

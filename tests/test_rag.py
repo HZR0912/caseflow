@@ -13,10 +13,16 @@ from pathlib import Path
 
 import pytest
 from core.rag.bm25 import BM25
-from core.rag.chunking import load_corpus, parse_document
+from core.rag.chunking import index_text, load_corpus, parse_document
 from core.rag.citations import check_answer, verify_citation
 from core.rag.embedder import HashingEmbedder, cosine
+from core.rag.ingest import with_context_prefixes
 from core.rag.offline import OfflineIndex
+from core.rag.query_context import (
+    needs_coreference_rewrite,
+    prepare_eval_query,
+    rewrite_policy_query,
+)
 from core.rag.ranking import (
     Candidate,
     align_superseded,
@@ -265,19 +271,102 @@ def test_every_eval_query_has_a_nonempty_or_query():
         assert to_or_tsquery(tokenize(case["query"])), case["id"]
 
 
-def test_eval_queries_share_at_least_one_token_with_corpus(corpus):
-    """OR 语义下的最低保证：每条评测查询都能命中至少一个块。
-
-    这不能代替连库测试，但能在零依赖环境里守住"查询与语料完全脱节"这类灾难。"""
+def test_eval_queries_share_at_least_one_token_with_eligible_corpus(corpus):
     chunks, _ = corpus
-    vocabulary = set().union(
-        *(set(tokenize(f"{c.title} {c.section_path} {c.text}")) for c in chunks)
-    )
+    chunks = with_context_prefixes(chunks)
     here = Path(__file__).resolve().parents[1]
     payload = json.loads((here / "eval" / "rag_cases.json").read_text(encoding="utf-8"))
+    case_ids = set()
     for case in payload["cases"]:
-        overlap = set(tokenize(case["query"])) & vocabulary
-        assert overlap, f"{case['id']} 与全部语料没有任何共同 token"
+        assert case["id"] not in case_ids
+        case_ids.add(case["id"])
+        prepared = prepare_eval_query(case, payload["as_of"])
+        eligible = {
+            c.chunk_id: c
+            for c in chunks
+            if c.effective_date <= prepared.as_of
+            and (prepared.doc_keys is None or c.doc_key in prepared.doc_keys)
+        }
+        assert set(case["expect"] + case.get("superseded_expect", [])) <= eligible.keys()
+        vocabulary = set().union(*(set(tokenize(index_text(c))) for c in eligible.values()))
+        assert any(set(tokenize(query)) & vocabulary for query in prepared.queries), case["id"]
+
+
+@pytest.mark.parametrize(
+    "query, history, expected",
+    [
+        ("超了呢？", "软件采购金额多少需要财务签字？", True),
+        ("跨部门呢？", ["较早的话题", "软件席位代办需要什么权限？"], True),
+        ("实习生呢？", "账号权限有效期是多久？", True),
+        ("这款超过 5000 元怎么办？", "CAD-X 的软件采购审批制度是什么？", True),
+        ("退款期限？", "软件席位怎么采购？", False),
+        ("跨部门呢？", ["软件采购金额怎么审批？", "今天下雨吗？"], False),
+        ("这款怎么处理？", "这款软件多少钱？", False),
+        ("这款库存还有吗？", "软件采购金额怎么审批？", False),
+        ("这款多少钱？", "软件采购金额怎么审批？", False),
+        ("超了呢？", "软件采购金额怎么审批？同时能退吗？", False),
+        ("这款超了呢？另外要审批吗？", "采购金额怎么审批？", False),
+    ],
+)
+def test_rewrite_only_uses_recent_eligible_anchor(query, history, expected):
+    rewritten = rewrite_policy_query(query, history)
+    assert (rewritten is not None) == expected
+    if expected:
+        assert needs_coreference_rewrite(query)
+        assert rewritten.endswith(query)
+
+
+def test_rewrite_retrieves_when_the_raw_query_has_no_scope_terms(corpus):
+    chunks, _ = corpus
+    cases = {
+        "query": "超了呢？",
+        "history": "软件采购金额分级？",
+        "doc_keys": ["procurement-seat"],
+        "as_of": "2026-11-01",
+    }
+    prepared = prepare_eval_query(cases, "2026-04-01")
+    index = OfflineIndex(with_context_prefixes(chunks))
+    assert not index.search(prepared.query, as_of=prepared.as_of, doc_keys=prepared.doc_keys).hits
+    ranked = index.search(
+        prepared.query,
+        as_of=prepared.as_of,
+        doc_keys=prepared.doc_keys,
+        extra_queries=(*prepared.extra_queries, "invalidextrarewrite"),
+    )
+    assert ranked.hits[0].chunk_id == "procurement-seat@2026.3#002"
+    assert set(ranked.routes) == {"text_rewrite_1"}
+    assert not index.search(prepared.query, doc_keys=[], extra_queries=prepared.extra_queries).hits
+
+
+def test_prefix_backfill_is_idempotent_and_preserves_quotes(corpus):
+    chunks, _ = corpus
+    key = chunks[0].chunk_id
+    prefixed = with_context_prefixes(chunks)
+    supplied = {key: "searchonlymapping"}
+    mapped = with_context_prefixes(prefixed, supplied)
+    assert mapped == with_context_prefixes(mapped, supplied)
+    assert chunks[0].context_prefix == ""
+    assert mapped[0].context_prefix == "searchonlymapping"
+    assert mapped[0].text == chunks[0].text
+    assert mapped[0].char_start == chunks[0].char_start
+    assert mapped[0].char_end == chunks[0].char_end
+    result = OfflineIndex(mapped).search("searchonlymapping", as_of=AS_OF)
+    assert [hit.chunk_id for hit in result.hits] == [key]
+    assert "searchonlymapping" not in result.as_context()
+
+
+@pytest.mark.parametrize("with_vector", [False, True])
+def test_lexical_floor_rejects_unrelated_neighbours(corpus, with_vector):
+    chunks, _ = corpus
+    index = OfflineIndex(with_context_prefixes(chunks), HashingEmbedder() if with_vector else None)
+    day = date(2026, 11, 2)
+    for query in ("月球轨道舱花卉摆放制度", "海洋水族馆珊瑚饲养制度", "z", "z" * 200):
+        for scope in (None, ["procurement-seat"]):
+            ranked = index.search(query, doc_keys=scope, with_vector=with_vector, as_of=day)
+            assert not ranked.hits, (query, scope)
+            if with_vector:
+                assert ranked.routes["vector"] > 0
+    assert index.search("实习生账号有效期", with_vector=with_vector, as_of=day).hits
 
 
 def test_section_key_strips_clause_number():
@@ -310,7 +399,7 @@ def test_offline_index_finds_expected_chunk(corpus):
 
 def test_offline_index_version_conflict_goes_to_superseded(corpus):
     chunks, _ = corpus
-    index = OfflineIndex(chunks, HashingEmbedder())
+    index = OfflineIndex(with_context_prefixes(chunks), HashingEmbedder())
     ranked = index.search("去上海出差住宿一晚最多能报多少", top_k=5, as_of=AS_OF)
     ids = [h.chunk_id for h in ranked.hits]
     assert "travel-expense@2026.1#005" in ids

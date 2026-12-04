@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import date
+from inspect import iscoroutinefunction
 from pathlib import Path
 from typing import Protocol, TypedDict
 
@@ -33,8 +34,10 @@ from core.policy.opa_client import (
     PolicySubject,
 )
 from core.rag.chunking import load_corpus
+from core.rag.ingest import with_context_prefixes
 from core.rag.offline import OfflineIndex
-from core.rag.ranking import version_key
+from core.rag.ranking import Ranked, version_key
+from core.rag.store import PolicyStoreUnavailable
 
 POLICIES = Path(__file__).resolve().parents[2] / "data" / "policies"
 
@@ -117,11 +120,20 @@ class PolicyEvidence:
 
     def __init__(self, index=None, directory: Path = POLICIES):
         chunks, docs = load_corpus(directory)
-        self.index = index or OfflineIndex(chunks)
+        self.index = index if index is not None else OfflineIndex(with_context_prefixes(chunks))
         self.docs = {doc.doc_id: doc for doc in docs}
 
     def retrieve(self, text: str, today: date) -> list[dict]:
-        ranked = self.index.search(text, top_k=3, as_of=today)
+        if iscoroutinefunction(self.index.search):
+            raise TypeError("async policy index requires aretrieve")
+        return self._as_evidence(self.index.search(text, top_k=3, as_of=today))
+
+    async def aretrieve(self, text: str, today: date) -> list[dict]:
+        if iscoroutinefunction(self.index.search):
+            return self._as_evidence(await self.index.search(text, top_k=3, as_of=today))
+        return self.retrieve(text, today)
+
+    def _as_evidence(self, ranked: Ranked) -> list[dict]:
         # 同一条款的历史版本：只保留与本次命中的现行条款同一 (doc_key, section_key) 的旧版，
         # 否则会把检索淘汰下来的无关条款当成"另见旧版"展示给审批人。
         older: dict[tuple[str, str], list[str]] = {}
@@ -365,7 +377,7 @@ def build_planning_graph(
             **({"memory_context": memory_context} if memory_context is not None else {}),
         )
 
-    def retrieve(state):
+    async def retrieve(state):
         queries = (
             [working["query"]]
             if "query" in working
@@ -377,9 +389,19 @@ def build_planning_graph(
         )
         found = {}
         try:
+            async_retrieve = getattr(evidence, "aretrieve", None)
             for query in queries:
-                for item in evidence.retrieve(query, request.today):
+                items = (
+                    await async_retrieve(query, request.today)
+                    if async_retrieve is not None
+                    else evidence.retrieve(query, request.today)
+                )
+                for item in items:
                     found[item["chunk_id"]] = item
+        except PolicyStoreUnavailable:
+            return update(
+                state, "retrieve", status="human_review", reason="policy_store_unavailable"
+            )
         except (ValueError, OSError):
             return update(
                 state, "retrieve", status="human_review", reason="unsafe_or_invalid_evidence"

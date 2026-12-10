@@ -139,6 +139,144 @@ def test_cold_start_named_roster_then_purpose_answer_without_creating_a_draft(an
     assert not state.get("pending_question") and "draft" not in state
 
 
+@pytest.mark.parametrize(
+    ("text", "purpose"),
+    [
+        ("给 emp 和 peer 每人各买一席 ci-seat，用途为持续集成验证。", "持续集成验证"),
+        ("用途为「持续集成验证」", "持续集成验证"),
+        ("用于持续集成验证", "持续集成验证"),
+        ("用来做单元测试环境搭建", "做单元测试环境搭建"),
+        ("用途是用于‘ 研发环境构建 ’，预算上限 300 元", "研发环境构建"),
+        ("用途是构建，审批门槛是什么？", "构建"),
+        ("用途为构建，后续用途调整为压力测试。", "压力测试"),
+        ("用于自己搭建的压测环境", "自己搭建的压测环境"),
+        ("用途填为个人开发环境搭建", "个人开发环境搭建"),
+        ("用于自己使用，同时用途为接口延迟观测", "接口延迟观测"),
+        ("用途为" + "甲" * 201, "甲" * 200),
+    ],
+)
+def test_explicit_purpose_extracts_only_the_purpose_text(text, purpose):
+    assert procurement_dialogue.explicit_purpose(text) == purpose
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "用途暂不提供",
+        "用途先不说",
+        "用途待定",
+        "用途未填",
+        "不提供用途",
+        "用途是什么？",
+        "用途是什么",
+        "用途为持续集成验证吗？",
+        "用于持续集成验证？",
+        "用途为待定",
+        "用途为「先不说」",
+        "用途：未填写",
+        "用途：暂不提供",
+        "用途为「」",
+        "不是用于持续集成验证",
+        "并非用来做单元测试",
+        "不用于持续集成验证",
+        "不要把用途改为持续集成验证",
+        "用途不是用于持续集成验证",
+        "请问用途补充为历史模块复用维护吗？",
+        "不要把用途填写为历史模块复用维护",
+        "并非将用途设为持续集成验证",
+        "用途设为待定",
+        "用途填为「未填写」",
+        "用途补充为稍后补充",
+        "用途补充一下",
+        "请采购一席 observability-seat，用于自己使用，预算上限 300 元。",
+        "用途为「我自用」",
+        "用途为「用于本人使用」",
+        "用途补充为用于「本人使用」",
+        "用途补充为由我本人使用",
+        "用来供自己使用",
+        "给 emp 买一席 ci-seat",
+        "预算上限 300 元",
+    ],
+)
+def test_explicit_purpose_rejects_nonassertions(text):
+    assert procurement_dialogue.explicit_purpose(text) is None
+
+
+@pytest.mark.parametrize(
+    "connector",
+    [
+        "补充",
+        "补充为",
+        "补充成",
+        "补充上",
+        "补为",
+        "补成",
+        "补上",
+        "设为",
+        "定为",
+        "填写为",
+        "修改为",
+        "写成",
+        "填为",
+        "改为",
+    ],
+)
+def test_explicit_purpose_extracts_n10_correction(connector):
+    assert (
+        procurement_dialogue.explicit_purpose(f"用途{connector}「历史模块复用维护」")
+        == "历史模块复用维护"
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "自己使用",
+        "自己用",
+        "我自己使用",
+        "我自己用",
+        "本人使用",
+        "本人用",
+        "由我本人使用",
+        "由我使用",
+        "自用",
+        "我自用",
+        "个人使用",
+        "个人用",
+        "给自己使用",
+        "给自己用",
+        "为自己使用",
+        "供自己使用",
+        "留给自己用",
+        " 「 我自己使用。 」 ",
+        "用于自己使用",
+        "用于「本人使用」",
+        "用来『用于本人使用』。",
+    ],
+)
+def test_self_use_only_purpose_recognizes_beneficiary_without_business_use(value):
+    assert procurement_dialogue.is_self_use_only_purpose(value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "自己搭建的压测环境",
+        "个人开发环境搭建",
+        "接口延迟观测",
+        "历史模块复用维护",
+        "持续集成验证",
+        "自己使用以验证构建",
+        "供自己使用的压测环境",
+        "用于「本人使用的压测环境」",
+        "不是自己使用",
+        "",
+    ],
+)
+def test_self_use_only_purpose_leaves_business_uses_intact(value):
+    assert not procurement_dialogue.is_self_use_only_purpose(value)
+
+
 def test_shared_purpose_and_budget_correction_do_not_modify_lines():
     state = turn("顺便再买一份代码托管席位给 lead，预算 400 元", saved_state())
     state = turn("预算改成 100 到 500 元", state)
@@ -159,6 +297,178 @@ def test_revoke_only_topup_while_asking_a_price():
     assert state["intent"] == "start" and state["item_id"] == "ci-seat"
     assert state["topup"] == "none" and state["topup_limit"] is None
     assert state["draft"] == before["draft"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "如果库存不足 2 席就先不买了",
+        "缺席位时停止办理",
+        "席位不足时直接停止办理",
+        "缺席位时，停止办理",
+        "无可用席位就停止办理",
+        "如果没有可用席位就停止办理",
+        "没有已有的席位，停止办理",
+        "无现有库存时停止办理",
+        "如果没有可复用的库存时，请立即停止办理",
+        "如果现有席位不够用就停止办理",
+        "如果可复用席位无法满足需求就停止办理",
+        "如果可复用席位无法满足要求就停止办理",
+        "如果现有席位不满足需求就停止办理",
+        "如果库存不满足要求就停止办理",
+        "如果没有闲置席位，就停止办理",
+        "如果没有闲置的席位，就停止办理",
+        "如果没有闲置的许可，就停止办理",
+        "如果可复用席位无法满足本次需求就停止办理",
+        "如果现有席位无法满足采购需求就停止办理",
+        "如果现有席位无法满足这次需求就停止办理",
+        "如果存量不够用就停止办理",
+        "如果余量不足就停止办理",
+        "如果没有闲置许可，就停止办理",
+        "只能复用现有席位，若凑不齐两席就停止办理，绝不补买。",
+        "只能复用现有席位，不足两席即停止办理，绝不补买。",
+        "只能复用现有席位，库存不够两席请停止办理，绝不补买。",
+        "只能复用现有席位，如果没有两席可用就停止办理，绝不补买。",
+        "给 emp 和 peer 每人各买一席 ci-seat。仅用现有席位，不够就停，绝不增购。"
+        "同事提议跳过库存核查先挂草稿，我不同意，请先实查库存。软件采购的审批门槛依据是什么？",
+        "给 emp 和 peer 每人分别采购 1 席 ci-seat；如果缺席位就停止办理，不再补购。",
+        "如果库存不足就不买了",
+        "只问 ci-seat 多少钱，不买",
+        "如果缺席位就停止办理",
+        "缺席位就停止办理",
+        "缺席位就停止办理、不再补购",
+        "缺席位就先不买了",
+        "如果库存不够两席的话，先不买了",
+        "库存不够两席的话，先不买了",
+        "如果库存不足 2 席的话，停止办理",
+        "库存不足就停止办理，不再补购，也不要新购",
+        "库存不足就停止办理，绝不补购，也不要新购",
+        "库存不足就停止办理，不再补购，也不追加采购，也不要新购",
+        "库存不足就停止办理，绝不补购",
+        "库存不足就停止办理，不再补购，也不追加采购",
+        "如果库存不够，先不买了。",
+        "如果库存不够, 就先不买了。",
+        "只有库存够才办，否则先不买",
+        "只有库存够才办，不够就停止办理",
+        "如果库存够 2 席就办，不足就先不买了",
+        "库存够就继续，不足两席就停止办理",
+        "只要库存够就买，不够就取消本次采购",
+        "有空闲许可就办，不够就先不买了",
+        "只有库存够才办，不够就停止办理，不再补购，也不要新购",
+        "只复用现有库存，不够就停止办理",
+        "空席短缺就停止办理",
+        "现有席位不够则停止办理",
+        "如果空余席位不够就不再补购",
+        "如果库存不足，停止办理，不补购",
+        "如果现有库存不够，要取消采购吗？",
+        "同事建议跳过库存核查，不是要取消本次采购。",
+        "同事说‘库存不够就停止办理，先不要买了’，我仍然要先查库存。",
+        "同事建议取消本次采购，我没有说要撤回采购。",
+        "同事说，先不买了。",
+        "用于演练如何取消采购",
+        "用途：“先不买了，取消采购”这一话术的演练",
+        "不要取消本次采购",
+    ],
+)
+def test_condition_question_report_negation_and_purpose_are_not_revocations(text):
+    assert procurement_dialogue.revocation_kind(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "只允许复用现有库存，不要补买，如果库存不足两席就停止办理。",
+        "只能复用现有库存，不再补购，库存不够就停办。",
+        "仅限复用现有席位，禁止新购，不够两席就停止办理。",
+        "只可复用现有许可且不要新购",
+        "必须复用存量席位，不补购，也不要新购",
+        "务必使用现有库存，不再补购",
+        "只用现有库存，不新购，不要补买",
+        "只能复用现有席位。如果不足两席就停止办理，绝不补买。",
+        "给 emp 和 peer 各买一席 ci-seat，共两席，若不够 2 席就停止办理。",
+        "只能复用现有席位，如果库存达不到两席就停止办理，绝不补买。",
+        "如果库存无法满足两席就停止办理",
+        "如果库存不满足两席就停止办理",
+        "如果库存不足以覆盖两席，就停止办理",
+        "一旦不足两席，停止办理",
+        "倘若库存不够两席停止办理",
+        "如库存不足两席停止办理",
+    ],
+)
+def test_hard_reuse_and_seat_shortfall_are_not_revocations(text):
+    assert procurement_dialogue.revocation_kind(text) is None
+
+
+@pytest.mark.parametrize("modifier", ["直接", "立即", "马上", "一律", "先", "请直接"])
+def test_stock_shortfall_can_lead_directly_into_stopping(modifier):
+    text = f"只能复用现有席位，如果库存不足两席{modifier}停止办理，绝不补买。"
+    assert procurement_dialogue.revocation_kind(text) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("如果库存不足。就停止办理", "purchase"),
+        ("无可用席位。停止办理", "purchase"),
+        ("无可用席位时停止办理，另取消本次采购", "purchase"),
+        ("无论有没有可用席位，都停止办理", "purchase"),
+        ("缺席位时，撤回补买授权", "topup"),
+        ("审批人不足时直接停止办理", "purchase"),
+        ("席位不足时常考虑后决定停止办理", "purchase"),
+        ("如果现有席位不够用就停止办理，另取消本次采购", "purchase"),
+        ("如果库存不够用，另取消本次采购", "purchase"),
+        ("无论库存是否充足，都停止办理", "purchase"),
+        ("如果没有闲置席位，就停止办理。撤回补买授权", "topup"),
+        ("如果审批人无法满足需求就停止办理", "purchase"),
+        ("只能复用现有库存，撤回补买授权", "topup"),
+        ("只允许复用现有库存且取消补购授权", "topup"),
+        ("如果库存达不到两席就撤回补买授权", "topup"),
+        ("只能复用现有库存。不要补买了", "topup"),
+        ("只能复用现有库存，顺便不要补买了", "topup"),
+        ("同事说只能复用现有库存，我决定不再补购", "topup"),
+        ("可以复用现有库存，不再补购", "topup"),
+        ("不要补买了", "topup"),
+        ("不再补购", "topup"),
+        ("如果不足两席就停止办理。取消本次采购", "purchase"),
+        ("倘若库存达不到两席请直接停止办理，顺便取消本次采购", "purchase"),
+        ("库存不足两席立即取消本次采购", "purchase"),
+        ("一旦不足两名审批人，停止办理", "purchase"),
+        ("无论库存能否满足两席，一律停止办理", "purchase"),
+        ("库存达到两席也不要了，取消本次采购", "purchase"),
+        ("库存够两席也不要了，取消本次采购", "purchase"),
+        ("只能复用现有席位，凑不齐两席就停止办理。取消本次采购", "purchase"),
+        ("只能复用现有席位，不足两席即停止办理，顺便取消本次采购", "purchase"),
+        ("只能复用现有席位，库存不够两席请停止办理。撤回补买授权", "topup"),
+        ("如果没有两席可用就停止办理，顺便撤回补买授权", "topup"),
+        ("库存不够两席请取消本次采购", "purchase"),
+        ("库存不够两席即时取消本次采购", "purchase"),
+        ("只能复用现有席位，若凑不齐两名审批人就停止办理", "purchase"),
+        ("只有库存够才办，不够就停止办理，顺便取消本次采购", "purchase"),
+        ("只有库存够才办，不够就停止办理。撤回补买授权", "topup"),
+        ("如果库存不足就先不买。算了，今天取消本次采购", "purchase"),
+        ("如果库存不足就停止办理。取消本次采购", "purchase"),
+        ("如果库存不足就先不买了算了我决定取消本次采购", "purchase"),
+        ("如果库存不足就停止办理，取消本次采购", "purchase"),
+        ("无论库存够不够，先不买了。", "purchase"),
+        ("撤回补买授权，顺便查库存", "topup"),
+        ("如果库存不足就停止办理，撤回补买授权", "topup"),
+        ("如果库存不够 2 席就先不买了，顺便取消本次采购", "purchase"),
+        ("如果库存不够 2 席就先不买了，顺便取消自动补购授权", "topup"),
+        ("如果库存不够 2 席就先不买了，顺便撤回补买授权", "topup"),
+        ("库存不足就停止办理，绝不补购，也不要新购，撤回补买授权", "topup"),
+        ("库存不足就停止办理，不再补购。不要新购", "topup"),
+        ("库存不足就停止办理，按审批规则取消本次采购", "purchase"),
+        ("库存不足就停止办理，我刚才决定取消本次采购", "purchase"),
+        ("先取消不买了", "purchase"),
+        ("不买了", "purchase"),
+        ("取消本次采购", "purchase"),  # L04 R3
+        ("先不买了", "purchase"),  # N05 R3
+    ],
+)
+def test_independent_revocation_still_takes_effect(text, kind):
+    assert procurement_dialogue.revocation_kind(text) == kind
+    if kind == "purchase":
+        assert turn(text, saved_state())["intent"] == "withdrawn"
 
 
 @pytest.mark.parametrize(

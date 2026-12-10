@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 Identifier = Annotated[str, Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")]
@@ -89,6 +89,21 @@ class BindSeat(Input):
 class Refund(Input):
     order_id: Identifier
     amount_cents: Cents
+    case_id: str | None = Field(
+        default=None,
+        pattern=r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+        exclude_if=lambda value: value is None,
+    )
+    review_id: Identifier | None = Field(default=None, exclude_if=lambda value: value is None)
+    proof_digest: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$", exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def seat_refund_binding(self):
+        if bool(self.case_id) != bool(self.proof_digest) or (self.review_id and not self.case_id):
+            raise ValueError("seat_refund_proof_required")
+        return self
 
 
 class CompensationRequest(Input):

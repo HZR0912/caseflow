@@ -104,14 +104,62 @@ EVIDENCE = {
 }
 
 
-def inquiry_answer(call):
+CANARY_CAPABILITIES = fields("responses expected_aborts unexpected_status_zero")
+CANARY_EVIDENCE = {
+    **EVIDENCE,
+    "rounds": [
+        {
+            **EVIDENCE["rounds"][0],
+            "capabilities": CANARY_CAPABILITIES,
+            "ui": {**UI, "budget_cents": None},
+            "requirement": {**FORM, "budget_cents": None},
+            "workspace": {**FORM, "budget_cents": None},
+        }
+    ],
+}
+
+
+def expected_capability_abort(call, phase):
+    return (
+        call["path"] == "/v1/workspace/capabilities"
+        and call["status"] == 0
+        and call["method"] == "GET"
+        and phase in {"role-switch", "reload", "teardown"}
+        and call.get("lifecycle") == phase
+        and call.get("aborted") is True
+        and call.get("error") == "net::ERR_ABORTED"
+    )
+
+
+def capability_counts(calls, *, phase):
+    counts = dict.fromkeys(CANARY_CAPABILITIES, 0)
+    for call in calls:
+        if call["path"] != "/v1/workspace/capabilities":
+            continue
+        if call["status"] != 0:
+            counts["responses"] += 1
+        elif expected_capability_abort(call, phase):
+            counts["expected_aborts"] += 1
+        else:
+            counts["unexpected_status_zero"] += 1
+    return counts
+
+
+def inquiry_answer(call, *, compound_denial=False):
     result = call.get("result") or {}
     status = call.get("status")
     if call.get("method") != "POST" or type(status) is not int or not 200 <= status < 300:
         return None
     answer = result.get("inquiry") or {}
     if call["path"] == "/v1/assistant/procurement-intake":
-        if result.get("action") != "inquiry" or result.get("status") != "not_handled":
+        denied_with_policy = (
+            compound_denial
+            and result.get("status") == "forbidden"
+            and answer.get("topic") == "policy"
+        )
+        if not denied_with_policy and (
+            result.get("action") != "inquiry" or result.get("status") != "not_handled"
+        ):
             return None
     elif call["path"] == "/v1/assistant/inquiries":
         if result.get("status") != answer.get("status"):
@@ -122,11 +170,19 @@ def inquiry_answer(call):
 
 
 def read_only_turn(turn):
-    before, after, ui = (turn.get(key) for key in ("before", "after", "ui"))
+    ui = turn.get("ui")
+    return (
+        isinstance(ui, dict)
+        and {"sid", "request", "can_submit", "proposal", "lines"} <= ui.keys()
+        and not any(ui[key] for key in ("sid", "request", "can_submit", "proposal", "lines"))
+        and read_only_backend(turn)
+    )
+
+
+def read_only_backend(turn):
+    before, after = turn.get("before"), turn.get("after")
     if (
-        not all(isinstance(value, dict) for value in (before, after, ui))
-        or not {"sid", "request", "can_submit", "proposal", "lines"} <= ui.keys()
-        or any(ui[key] for key in ("sid", "request", "can_submit", "proposal", "lines"))
+        not all(isinstance(value, dict) for value in (before, after))
         or any(turn.get(key) is not None for key in ("workspace", "requirement"))
         or any(not DB.keys() <= state.keys() for state in (before, after))
         or any(type(state["quotes"]) is not int for state in (before, after))

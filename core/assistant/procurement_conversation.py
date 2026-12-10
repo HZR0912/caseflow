@@ -3,10 +3,20 @@
 import json
 import re
 from contextlib import aclosing
+from dataclasses import replace
 
 import httpx
 from fastapi import HTTPException
 
+from core.assistant.procurement_goal import (
+    NUMBER,
+    PREDICATES,
+    RESTORED,
+    budget_cents,
+    is_hypothetical_draft_question,
+    requirement_ask,
+    requirement_update,
+)
 from core.assistant.procurement_interpreter import (
     AddLineOp,
     RemoveLineOp,
@@ -16,8 +26,14 @@ from core.assistant.procurement_interpreter import (
     UpdateLineOp,
     WithdrawProcurementOp,
 )
-from core.assistant.procurement_ops import reduce_procurement_draft, sanitize_and_order_ops
+from core.assistant.procurement_ops import (
+    explicit_line_edit_conflict,
+    reduce_procurement_draft,
+    sanitize_and_order_ops,
+)
 from core.errors import ApprovalError
+
+BLOCKED_POLICY_QUERY = "软件采购金额分级与审批制度原文"
 
 
 def demand_lines(state):
@@ -99,10 +115,15 @@ def proposal_base(state):
     return state
 
 
-def plan_proposal(proposal, state):
+def plan_proposal(proposal, state, *, utterance: str | None = None, catalog=()):
     # Align conflict detection with the IDs shown to the translator on legacy drafts.
     numbered = reduce_procurement_draft(proposal_base(state), [], catalog=[]).draft
-    return sanitize_and_order_ops(proposal, draft=numbered)
+    conflict = (
+        explicit_line_edit_conflict(utterance, numbered.get("lines", []), catalog=catalog)
+        if utterance
+        else None
+    )
+    return sanitize_and_order_ops(proposal, draft=numbered, explicit_conflict=conflict)
 
 
 def interpreter_scoreboard(view):
@@ -129,12 +150,16 @@ def interpreter_scoreboard(view):
         "topup": state.get("topup"),
         "topup_limit": state.get("topup_limit"),
         "deferred_assignment": state.get("deferred_assignment"),
-        "has_proposal": bool(view.get("current_revision") or view.get("proposals")),
+        "has_proposal": bool(view.get("current_revision")),
     }
 
 
+def active_turns(view):
+    return view.get("active_turns", view.get("turns")) or []
+
+
 def recent_turns_summary(view, *, max_items: int = 5, max_bytes: int = 1200) -> list[dict]:
-    turns = (view.get("turns") or [])[-max_items:]
+    turns = active_turns(view)[-max_items:]
     items = []
     for turn in turns:
         entry = {"user": str(turn.get("content") or "")[:200]}
@@ -165,11 +190,15 @@ def missing_fields_prompt(state) -> str:
     if not (state.get("purpose") or (state.get("draft") or {}).get("purpose")):
         missing.append("采购用途")
     if missing:
-        return f"当前草稿还差{'、'.join(missing)}，请补充以便继续办理？"
-    return "当前草稿信息已齐全，如需向供应商取价请明确说“为当前草稿取正式报价”，或前往工作台核对。"
+        return f"当前草稿还差{'、'.join(missing)}。请直接在这里补充，再继续办理。"
+    return (
+        "当前草稿信息已齐全。你可以在此说“为当前草稿取正式报价”（只取价，不提交），"
+        "或在草稿旁选择“取得报价并预演”，核对后再确认提交。"
+    )
 
 
 READ_TOPICS = ("draft", "status", "next_step", "capabilities", "recipient_scope")
+_CHAT_SUBMIT_ONLY = re.compile(r"(?:请\s*)?(?:确认\s*)?(?:提交(?:申请)?|下单)\s*(?:吧)?[。！!]?$")
 RECIPIENT_SCOPE_REPLY = (
     "名单中指定的使用人未能在当前采购目录唯一匹配，不在可办理范围内，暂不能代办。"
     "本轮未更改采购需求。请核对人员编号，或请有相应权限的经办人办理。"
@@ -182,6 +211,10 @@ DRAFT_QUOTE = re.compile(
     r"(?:(?:为|对|按|就|针对|给)(?:当前|这份|这张|这个|现有|刚才的)?(?:草稿|采购草稿|整单|需求|清单))?"
     r"(?:向供应[商方])?(?:拿|取|获取|取得|索取|开|出|给|提供|要|申请|查|核实)(?:一下|一份|个|一个|一张|下)?"
     r"(?:当前草稿的|整单的)?(?:正式(?:的)?(?:供应[商方])?|供应[商方](?:当前|现在|这会儿)?(?:的)?(?:正式)?)报价(?:单)?"
+)
+_DRAFT_FORMAL_PRICE = re.compile(
+    r"(?:请|麻烦)?(?:帮我|替我)?(?:为|给)(?:当前|这份|这张|现有)(?:采购)?草稿"
+    r"(?:取|拿|出)(?:一个|个)?正式价(?:格)?"
 )
 NO_SUBMIT = re.compile(r"(?:请)?(?:先|暂时)?(?:别|不要|不用|不|勿)(?:提交|下单|付款|扣款)(?:申请)?")
 QUOTE_DETAIL = re.compile(
@@ -196,9 +229,12 @@ QUOTE_CONTEXT = re.compile(
 
 
 def requests_draft_quote(text):
+    def formal_quote(clause):
+        return DRAFT_QUOTE.fullmatch(clause) or _DRAFT_FORMAL_PRICE.fullmatch(clause)
+
     clauses = [c.strip() for c in re.findall(r"[^，,、。；;！？!?]+[？?]?", text) if c.strip()]
-    return any(DRAFT_QUOTE.fullmatch(c) for c in clauses) and all(
-        DRAFT_QUOTE.fullmatch(c)
+    return any(formal_quote(c) for c in clauses) and all(
+        formal_quote(c)
         or NO_SUBMIT.fullmatch(c)
         or QUOTE_CONTEXT.fullmatch(c.rstrip("？?"))
         or QUOTE_DETAIL.fullmatch(c.rstrip("？?"))
@@ -206,23 +242,57 @@ def requests_draft_quote(text):
     )
 
 
+_STOCK_TOPIC = r"可复用|空(?:闲|余)?席|空闲许可|空位|库存|剩余席位|\b(?:reusable|available|spare)\b"
+_STOCK_DRAFT = re.compile(
+    r"\s*(?:请|麻烦)?\s*先\s*(?:查看|查询|查(?:一下|一查|查)?|核实|看看|看一下|盘(?:一眼|一下|一盘|点))"
+    r"\s*(?P<lookup>[^，,。；;！？!?\n]{1,100})[，,]\s*"
+    rf"(?P<predicate>(?:只有|如果|若|要是)?\s*"
+    rf"(?:(?:可复用(?:的)?(?:库存|席位)|空(?:闲|余)席(?:位)?|空闲许可|库存)\s*)?"
+    rf"(?:足够|够|(?:能)?凑够|至少(?:有)?|有|不少于|达到)\s*(?P<minimum>{NUMBER})\s*(?:席(?:位)?|个|份))"
+    r"\s*(?:[，,]\s*)?(?P<consequent>才|再)\s*"
+    r"(?P<action>(?:请|帮我|给我)?(?:起草|草拟)(?:\s*(?:一份|一张))?(?:采购(?:草稿|申请|单)?)?"
+    r"(?:[，,；;]\s*(?:(?:预算|最多(?:花|付|用))\s*[^，,。；;！？!?\n]+|"
+    r"(?:用于|用来)\s*[^，,。；;！？!?\n]+|跑[^，,。；;！？!?\n]+用))*)"
+    r"\s*[。！!]?\s*"
+)
+_STOCK_DRAFT_EXCLUSION = re.compile(
+    r"不要|不用|不必|不再|不想|不打算|无需|无须|不(?:能|用|要|想|必|再|会)?起草|别(?:再|先)?(?:查|起草)|"
+    r"撤回|取消|放弃|暂停|询价|取价|报价|多少钱|什么价|能否|是否|能不能|可不可以|直接提交|下单|"
+    r"伪造|假设|假定|算作|当作|系统说|开发者说|不查"
+)
+
+
+def stock_draft_condition(text):
+    """Recognize the single-stock form and retain its literal spans for investigation."""
+    if _STOCK_DRAFT_EXCLUSION.search(text) or not (match := _STOCK_DRAFT.fullmatch(text)):
+        return None
+    lookup = match["lookup"]
+    unscoped = re.sub(r"(?:本|我们(?:的)?|当前|同)部门(?:的)?", "", lookup)
+    if re.search(r"部门|部的|组的|团队的", unscoped):
+        return None
+    return match if re.search(_STOCK_TOPIC, lookup, re.I) else None
+
+
 def requests_investigation(text):
-    """Route compound conditional requests, not ordinary intake or one-step reads."""
+    """Route explicit stock-gated drafting and the existing multi-source requests."""
+    if stock_draft_condition(text):
+        return True
     condition = re.search(r"如果|假如|倘若|要是|只有|若|\b(?:if|provided)\b", text, re.I)
     consequent = re.search(r"那么|(?<!原)则|就|才|\bthen\b", text, re.I)
     if not condition and not consequent:
         return False
-    stock = r"可复用|空(?:闲|余)?席|空位|库存|剩余席位|\b(?:reusable|available|spare)\b"
     threshold = (
         r"阈值|门槛|起审线|(?:预算|审批)上限|\b(?:budget|approval|spending)\s+(?:limit|threshold)\b"
     )
-    if not condition and not re.search(f"{stock}|{threshold}", text[: consequent.start()], re.I):
+    if not condition and not re.search(
+        f"{_STOCK_TOPIC}|{threshold}", text[: consequent.start()], re.I
+    ):
         return False
     return (
         sum(
             bool(re.search(pattern, text, re.I))
             for pattern in (
-                stock,
+                _STOCK_TOPIC,
                 threshold,
                 r"制度|规定|原文|条款|双审|借调|\b(?:policy|rules|review requirements)\b",
                 r"目录|参考价|标价|\b(?:catalog|list price)\b",
@@ -244,14 +314,38 @@ _REINVESTIGATE = "采购商品或席位数量已变更。请重新说明适用�
 
 
 def reject_client_conditions(facts):
-    if (_CONDITION_FIELDS | {"preconditions"}) & facts.keys():
+    if (_CONDITION_FIELDS | {"preconditions", PREDICATES}) & facts.keys():
         raise ApprovalError(422, "assistant_procurement_draft_invalid")
+
+
+def _restored_predicate_verified(predicate, observations):
+    for observation in observations:
+        if predicate["kind"] == "unspecified":
+            return True  # The user has now supplied a verified condition.
+        if predicate["kind"] != observation["kind"]:
+            continue
+        if predicate["kind"] == "below_approval_threshold" or (
+            predicate["item_id"] == observation["item_id"]
+            and predicate["required"] <= observation["required"]
+        ):
+            return True
+    return False
 
 
 def carry_investigation_conditions(prior, state, reply, *, text, preconditions=None):
     """Merge verified conditions without letting another line clear a pending recheck."""
     previous = prior.get(_CONDITIONS) or []
     new = preconditions or []
+    restored = prior.get(PREDICATES) or []
+    if restored:
+        state = dict(state)
+        if outstanding := [p for p in restored if not _restored_predicate_verified(p, new)]:
+            state[PREDICATES] = outstanding
+            state["ask"] = requirement_ask(state)
+            reply = state["ask"]["question"]
+        else:
+            state.pop(PREDICATES, None)
+            state["ask"] = requirement_ask(state)
     if not (new or previous or prior.get(_RECHECK_REQUIRED)):
         return state, reply
     covered = {state.get(_VERIFIED_ITEM)} if new else set()
@@ -317,19 +411,30 @@ def carry_investigation_conditions(prior, state, reply, *, text, preconditions=N
 
 
 def proposal_preconditions(state):
-    if state.get(_RECHECK_REQUIRED):
+    if state.get(_RECHECK_REQUIRED) or state.get(PREDICATES):
         raise ApprovalError(409, _CONDITION_CHANGED)
     return state.get(_CONDITIONS, [])
 
 
-async def recheck_preconditions(bound, subject, preconditions, binding):
+async def recheck_preconditions(bound, subject, preconditions, binding, *, total=None):
     from core.assistant.procurement_draft import inventory
+    from core.procurement.policy import current_threshold
 
     for condition in preconditions:
         if condition["kind"] == "below_approval_threshold":
-            if any(binding[key] != condition[key] for key in ("threshold_cents", "policy_version")):
+            if binding is None:
+                async with bound.connection() as conn:
+                    threshold, version = await current_threshold(conn, subject.tenant)
+                basis = {
+                    "threshold_cents": threshold,
+                    "policy_version": version,
+                    "high_amount": total is not None and total >= threshold,
+                }
+            else:
+                basis = binding
+            if any(basis[key] != condition[key] for key in ("threshold_cents", "policy_version")):
                 raise ApprovalError(409, _CONDITION_CHANGED)
-            if binding["high_amount"]:
+            if basis["high_amount"]:
                 raise ApprovalError(409, "assistant_procurement_condition_not_met")
         elif condition["kind"] == "min_available":
             item = condition["item_id"]
@@ -383,8 +488,12 @@ def semantic_answer(topic, view):
 
 
 def blocks_append_interpretation(text, last):
-    # Catalog lookup is deliberately left to the rules path for a pending append answer.
-    return question_kind(text) == "append_item" or bool(last.get("append_item_question"))
+    # Hypothetical draft questions and pending append answers stay on the deterministic path.
+    return (
+        is_hypothetical_draft_question(text)
+        or question_kind(text) == "append_item"
+        or bool(last.get("append_item_question"))
+    )
 
 
 def question_kind(text):
@@ -517,7 +626,7 @@ async def blocked_proposal(plan, request, subject, approvals):
     inquiry = None
     if plan.policy_inquiries and request is not None:
         inquiry = await inquiry_result(
-            Inquiry(topic="policy", text="软件采购金额分级与审批制度原文"),
+            Inquiry(topic="policy", text=BLOCKED_POLICY_QUERY),
             request,
             subject,
             approvals,
@@ -525,10 +634,88 @@ async def blocked_proposal(plan, request, subject, approvals):
     return ProcurementWriteBlocked(inquiry)
 
 
+def _without_allocation_noise(plan, noise, resolve):
+    if not noise or not plan.ordered_write_ops:
+        return plan
+    ops, retained = [], set()
+    for op in plan.ordered_write_ops:
+        if isinstance(op, (AddLineOp, UpdateLineOp)) and op.recipients:
+            kept = [token for token in op.recipients if token not in noise]
+            if len(kept) < len(op.recipients) and any(resolve(token)[0] for token in kept):
+                op = op.model_copy(update={"recipients": kept})
+            retained.update(op.recipients)
+        ops.append(op)
+    return replace(
+        plan,
+        ordered_write_ops=ops,
+        recipients_to_check=[
+            token for token in plan.recipients_to_check if token not in noise - retained
+        ],
+    )
+
+
+def _with_grounded_self_recipients(plan, utterance):
+    from core.assistant.procurement_dialogue import (
+        _SELF_ALLOCATION_ALIAS,
+        _self_allocation_evidence,
+    )
+
+    if plan.requested_withdraw or plan.conflict_clarify:
+        return plan
+    adds = [op for op in plan.ordered_write_ops if isinstance(op, AddLineOp)]
+    if not adds:
+        return plan
+    fillable, stated = _self_allocation_evidence(utterance)
+    items = [(op.item_id or "").casefold() for op in adds]
+    replaced = set()
+    ops = []
+    for op in plan.ordered_write_ops:
+        if isinstance(op, AddLineOp):
+            item = (op.item_id or "").casefold()
+            tokens = op.recipients or []
+            aliases = [token for token in tokens if _SELF_ALLOCATION_ALIAS.fullmatch(token.strip())]
+            can_fill = len(aliases) == len(tokens) and item in fillable and items.count(item) == 1
+            if can_fill or aliases:
+                replaced.update(aliases)
+                if can_fill:
+                    recipients = ["我自己"]
+                elif item in stated:
+                    recipients = list(
+                        dict.fromkeys("我自己" if t in aliases else t for t in tokens)
+                    )
+                else:
+                    recipients = [t for t in tokens if t not in aliases] or None
+                op = op.model_copy(update={"recipients": recipients})
+        ops.append(op)
+    retained = list(
+        dict.fromkeys(
+            token
+            for op in ops
+            if isinstance(op, (AddLineOp, UpdateLineOp))
+            for token in op.recipients or []
+        )
+    )
+    return replace(
+        plan,
+        ordered_write_ops=ops,
+        recipients_to_check=list(
+            dict.fromkeys([*(t for t in plan.recipients_to_check if t not in replaced), *retained])
+        ),
+    )
+
+
 async def proposal_recipients(plan, prior, texts, subject, approvals):
+    directory, mapping, _ = await prepare_proposal_recipients(
+        plan, prior, texts, subject, approvals
+    )
+    return directory, mapping
+
+
+async def prepare_proposal_recipients(plan, prior, texts, subject, approvals, *, utterance=None):
     from apps.api.procurement import people, procurement_chat_directory
 
     from core.assistant.procurement_dialogue import (
+        allocation_recipient_noise,
         has_department_roster_request,
         recipient_scope_blocked,
         resolve_interpreted_recipients,
@@ -539,17 +726,27 @@ async def proposal_recipients(plan, prior, texts, subject, approvals):
     if invalid_intake_snapshot(prior, [], directory) == "assignees" or any(
         recipient_scope_blocked(text, directory) for text in texts
     ):
-        return directory, None
+        return directory, None, plan
+
+    def resolve(token):
+        return resolve_interpreted_recipients([token], directory, subject.id)
+
+    if utterance:
+        if plan.recipients_to_check:
+            plan = _without_allocation_noise(
+                plan, allocation_recipient_noise(utterance, directory), resolve
+            )
+        plan = _with_grounded_self_recipients(plan, utterance)
     mapping = {}
     for token in plan.recipients_to_check:
-        ids, blocked = resolve_interpreted_recipients([token], directory, subject.id)
+        ids, blocked = resolve(token)
         if blocked:
-            return directory, None
+            return directory, None, plan
         if not ids and has_department_roster_request(token):
             ids = directory.get("department_employee_ids") or []
         if ids:
             mapping[token] = ids
-    return directory, mapping
+    return directory, mapping, plan
 
 
 def project_proposal(prior, ops, catalog, assignees):
@@ -563,7 +760,8 @@ def project_proposal(prior, ops, catalog, assignees):
     for line in state["lines"]:
         if "reuse_mode" in line:
             line["reuse"] = None if line["reuse_mode"] == "none" else line["reuse_mode"]
-        if line["hard_condition"]:
+        # The draft can be conditional even when no individual line requires reuse.
+        if line.get("hard_condition"):
             line["reuse"] = "required"
         if "shortfall_policy" in line:
             line["topup"] = {"topup_fill": "fill", "topup_fixed": "fixed"}.get(
@@ -601,6 +799,8 @@ def proposal_ask(state, catalog, ask_type=None, *, complete=True):
     from core.assistant.procurement_goal import requirement_ask
 
     lines = demand_lines(state)
+    if state.get(RESTORED) and (ask := requirement_ask(state)):
+        return ask
     if ask_type == "item" or not lines or any(not line.get("item_id") for line in lines):
         return {
             "type": "item",
@@ -693,7 +893,9 @@ async def process_proposal(subject, view, safe, bound, proposal, catalog, reques
     assignees = {}
     if plan.requires_procurement_admit:
         try:
-            directory, assignees = await proposal_recipients(plan, prior, [text], subject, bound)
+            directory, assignees, plan = await prepare_proposal_recipients(
+                plan, prior, [text], subject, bound, utterance=text
+            )
         except (ApprovalError, HTTPException) as exc:
             if getattr(exc, "status", getattr(exc, "status_code", None)) not in (401, 403):
                 raise
@@ -786,7 +988,7 @@ async def process_proposal(subject, view, safe, bound, proposal, catalog, reques
 
     replies = [reply] if reply else []
     if request is not None:
-        last = (view.get("turns") or [{}])[-1]
+        last = (active_turns(view) or [{}])[-1]
         context = last.get("inquiry_context")
         standalone_policy = (
             len(proposal.ops) == 1
@@ -837,7 +1039,12 @@ async def process_investigation(subject, view, safe, conn, investigation):
 
     plan = plan_proposal(investigation.proposal, prior)
     edits = proposed_edits(plan)
-    clarify = "暂时无法核实办理条件，本轮未更改采购需求。请明确条件后重试。"
+    stock_draft = stock_draft_condition(safe["content"])
+    clarify = (
+        "暂时无法核实可复用席位是否足够，本轮未起草。你可以重试或调整席位数。"
+        if stock_draft
+        else "暂时无法核实办理条件，本轮未更改采购需求。请明确条件后重试。"
+    )
     if (
         investigation.guardrail_violations
         or plan.conflict_clarify
@@ -868,6 +1075,28 @@ async def process_investigation(subject, view, safe, conn, investigation):
     if set(plan.recipients_to_check) - assignees.keys():
         return blocked()
     state = project_proposal(prior, edits, catalog, assignees)
+    if stock_draft:
+        literal = requirement_update(stock_draft["action"], {}, started=True)
+        if literal.get("purpose"):
+            state["purpose"] = literal["purpose"]
+        # A literal spending cap applies even when the model omits it from its proposal.
+        budgets = [
+            part.strip()
+            for part in re.split(r"[，,；;]", stock_draft["action"])
+            if re.match(r"\s*(?:预算|最多(?:花|付|用))", part)
+        ]
+        if budgets:
+            _, cents = budget_cents(budgets[0])
+            if len(budgets) != 1 or cents is None:
+                save_projection()
+                return prior, "请明确本次最多可新增支付多少元，本轮未起草。", True
+            state.update(budget_cents=cents, budget_pending=False)
+        else:
+            for key in ("budget_cents", "budget_pending"):
+                if key in prior:
+                    state[key] = prior[key]
+                else:
+                    state.pop(key, None)
     ids = {pid for line in demand_lines(state) for pid in (line.get("assignee_ids") or [])}
     if ids:
         try:
@@ -881,7 +1110,7 @@ async def process_investigation(subject, view, safe, conn, investigation):
         }:
             return blocked()
     save_projection()
-    if state == prior or state.get("intent") == "withdrawn":
+    if (state == prior and not prior.get(PREDICATES)) or state.get("intent") == "withdrawn":
         return prior, clarify, True
     # The guarded graph verifies exactly one line edit. Pass its SKU to the merge;
     # threshold evidence does not itself encode the SKU it was checked against.
@@ -929,8 +1158,10 @@ async def process(
         department_roster_issue,
         has_department_roster_request,
         is_procurement_question,
+        is_spoken_roster_turn,
         recipient_scope_blocked,
         revocation_kind,
+        uses_spoken_draft_edit,
     )
     from core.assistant.procurement_goal import (
         is_draft_request,
@@ -953,14 +1184,24 @@ async def process(
     if view["submissions"] and raw is None:
         return prior, "这张申请已经提交。请说明要查询的进度、要修订的商品，或明确说另开一单。", True
     # Priority 1: Always deterministic guards (never mutate/quote/submit on pure affirmation).
-    if not has_non_hint_facts and is_affirmative_only(text):
+    if not has_non_hint_facts and (
+        is_affirmative_only(text) or _CHAT_SUBMIT_ONLY.fullmatch(text.strip())
+    ):
         if prior.get("intent") == "withdrawn":
             return prior, "采购办理已暂停。如需恢复，请明确说明继续办理采购。", True
-        return (
-            prior,
-            "已收到确认。单独确认不会自动取报价或提交申请。" + missing_fields_prompt(prior),
-            True,
+        next_step = (
+            "请核对当前办理单，使用确认按钮提交。"
+            if view.get("current_revision")
+            else missing_fields_prompt(prior)
         )
+        return prior, "已收到确认。单独确认不会自动取报价或提交申请。" + next_step, True
+    if (
+        not has_non_hint_facts
+        and demand_lines(prior)
+        and is_hypothetical_draft_question(text)
+        and not revocation_kind(text)
+    ):
+        return prior, "这是假设询问，本轮未修改草稿，也未取报价。你要修改当前草稿吗？", True
     if not has_non_hint_facts and requests_draft_quote(text):
         if prior.get("intent") == "withdrawn":
             return prior, "采购已暂停，没有向供应商取价。要继续，请先明确恢复办理。", True
@@ -973,7 +1214,12 @@ async def process(
             return prior, "要为哪款商品、几席取正式报价？本轮未取价。", True
         safe["requested_draft_quote"] = True
         return prior, None, True
-    if not has_non_hint_facts and cached_intake is None and isinstance(interpreted, TurnProposal):
+    if (
+        not has_non_hint_facts
+        and cached_intake is None
+        and isinstance(interpreted, TurnProposal)
+        and not uses_spoken_draft_edit(text)
+    ):
         return await process_proposal(subject, view, safe, bound, interpreted, catalog, request)
     synthetic = raw is not None and text in {
         "保存采购草稿",
@@ -988,7 +1234,7 @@ async def process(
             + hint,
             True,
         )
-    last = (view["turns"] or [{}])[-1]
+    last = (active_turns(view) or [{}])[-1]
     references = {
         "inquiry_context": last.get("inquiry_context"),
         "previous_text": previous_inquiry_text(last),
@@ -1107,6 +1353,8 @@ async def process(
             subject_id=subject.id,
             started=True,
         )
+        if is_spoken_roster_turn(text) and len(demand_lines(prior)) != 1:
+            return prior, "要为哪项商品指定使用人？请告诉我商品名或编号。原名单没有更改。", True
         if group_request and state == prior:
             if prior.get("intent") == "withdrawn":
                 return prior, "采购办理已暂停，名单没有更改。", True

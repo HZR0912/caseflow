@@ -29,6 +29,21 @@ def bind_service_socket(port: int, port_file: str | Path | None = None) -> socke
         raise
 
 
+def install_product_budget(env):
+    formal = env.get("CASEFLOW_FORMAL_BUDGET")
+    live = env.get("CASEFLOW_LIVE_BUDGET")
+    if live and formal:
+        raise ValueError("acceptance-budget-conflict")
+    if live:
+        from scripts.procurement_v2_live_budget import guard_live_product
+
+        guard_live_product(live)
+    elif formal:
+        from scripts.procurement_formal_budget import guard_product
+
+        guard_product(formal)
+
+
 def main():
     service, port = sys.argv[1:]
     assert not os.path.exists(".env")
@@ -36,10 +51,7 @@ def main():
 
     worker.QUEUE = os.environ["CASEFLOW_ACCEPTANCE_QUEUE"]
     if service == "api":
-        if budget := os.environ.get("CASEFLOW_FORMAL_BUDGET"):
-            from scripts.procurement_formal_budget import guard_product
-
-            guard_product(budget)
+        install_product_budget(os.environ)
         from apps.api import approvals
         from apps.api import main as api
 

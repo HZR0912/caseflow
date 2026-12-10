@@ -23,18 +23,32 @@ from scripts.procurement_conversation_acceptance import (
     AREA,
     BUDGETED_TIERS,
     CORE_IDS,
+    DEV_CANARY_IDS,
     FORMAL_IDS,
     REDIS,
     ROOT,
     failure_category,
     formal_v2_provider,
+    live_budget_env,
     load_suite,
     operating_env,
     planned_ids,
     suite_paths,
 )
-from scripts.procurement_conversation_acceptance_evidence import EVIDENCE, REPLAY, digest, write
+from scripts.procurement_conversation_acceptance_evidence import (
+    CANARY_CAPABILITIES,
+    CANARY_EVIDENCE,
+    EVIDENCE,
+    REPLAY,
+    capability_counts,
+    digest,
+    expected_capability_abort,
+    validate,
+    write,
+)
 from scripts.procurement_conversation_acceptance_tester import (
+    EXTENDED_CANARIES,
+    PROVIDER_DIAG_ERRORS,
     InfrastructureError,
     assert_budget,
     batch_assessment,
@@ -42,10 +56,13 @@ from scripts.procurement_conversation_acceptance_tester import (
     dynamic_case,
     fresh_prompts,
     retry_invalid_trial,
+    run_canary,
     run_dynamic,
     trial_status,
 )
+from scripts.procurement_conversation_dev_bank import DEV_N_IDS, bank_digest, get_scenario
 
+from tests import procurement_dev_n_oracles as n_oracles
 from tests.test_p0_p1_http_closure import auth, closed, opa_server
 from tests.test_p7_procurement_integration import procurement
 
@@ -80,6 +97,325 @@ ATTEMPT_SCHEMA = {
     "ui_parity_ok": None,
 }
 CASE_ASSESSMENT_SCHEMA = {**ATTEMPT_SCHEMA, "case": None, "attempts": [ATTEMPT_SCHEMA]}
+PROVIDER_DIAG_SCHEMA = {"http_status": None, "exc_type": PROVIDER_DIAG_ERRORS, "elapsed_ms": None}
+CANARY_ATTEMPT_SCHEMA = {
+    **ATTEMPT_SCHEMA,
+    "capabilities": CANARY_CAPABILITIES,
+    "provider_diag": PROVIDER_DIAG_SCHEMA,
+}
+CANARY_ASSESSMENT_SCHEMA = {
+    **CANARY_ATTEMPT_SCHEMA,
+    "case": None,
+    "attempts": [CANARY_ATTEMPT_SCHEMA],
+}
+_LEGACY_CANARY_ATTEMPT = {**ATTEMPT_SCHEMA, "capabilities": CANARY_CAPABILITIES}
+_LEGACY_CANARY_ASSESSMENT = {
+    **_LEGACY_CANARY_ATTEMPT,
+    "case": None,
+    "attempts": [_LEGACY_CANARY_ATTEMPT],
+}
+
+
+def _enum(*values):
+    return frozenset(values)
+
+
+EXT_INTAKE = {
+    "status": _enum("ready", "clarify", "not_handled", "condition_not_met"),
+    "action": _enum("start_procurement", "reply", "route_business"),
+    "intent": _enum("none", "start", "withdrawn"),
+    "ask": _enum("none", "purpose"),
+    "purpose": _enum("none", "视觉联调验收", "持续集成验证"),
+    "topic": _enum("directory_price", "policy"),
+    "route": _enum("business"),
+    "business": _enum("offboarding"),
+    **dict.fromkeys(
+        [
+            "empty",
+            "has_key",
+            "same_key",
+            "found",
+            "price_cents",
+            "policy_evidence",
+            "threshold_cents",
+            "second_null",
+            "can_start",
+            "available",
+            "required",
+            "conflict",
+        ]
+    ),
+}
+EXT_DOM = dict.fromkeys(
+    [
+        "price_count",
+        "price_cents",
+        "policy",
+        "purpose_prompt",
+        "conflict",
+        "withdrawn",
+        "condition",
+        "denied",
+        "has_start",
+        "has_options",
+    ]
+)
+EXT_ROUND = {
+    "round": None,
+    "http": None,
+    "response": EXT_INTAKE,
+    "dom": EXT_DOM,
+    "lines": [
+        {
+            "item": _enum("ci-seat", "design-seat"),
+            "quantity": None,
+            "people": [_enum("emp", "intern", "peer")],
+        }
+    ],
+    "backend_state_ok": None,
+    "ui_parity_ok": None,
+    "conversation_delta": None,
+    "no_writes": None,
+}
+WIRE_SCHEMA = {
+    **PROVIDER_DIAG_SCHEMA,
+    "round": None,
+    "attempt": None,
+    "request_bytes": None,
+    "schema": _enum("json_schema", "json_object"),
+    "client_intent": _enum("cold", "reused"),
+}
+EXT_REPORT = {
+    "case": _enum(*EXTENDED_CANARIES),
+    "attempt": None,
+    "price_cents": None,
+    "available": None,
+    "can_start": None,
+    "rounds": [EXT_ROUND],
+    "backend_state_ok": None,
+    "ui_parity_ok": None,
+    "provider_diag": PROVIDER_DIAG_SCHEMA,
+    "capabilities": CANARY_CAPABILITIES,
+    "wire": [WIRE_SCHEMA],
+    "reload": {"backend_state_ok": None, "ui_parity_ok": None},
+}
+
+
+def validate_extended(row):
+    validate(row, EXT_ROUND)
+    numeric = {"available", "required", "price_count", "price_cents", "threshold_cents"}
+    for field in ("response", "dom"):
+        for key, value in (row[field] or {}).items():
+            if key in numeric:
+                assert value is None or (type(value) is int and 0 <= value <= 2**31 - 1)
+            elif (EXT_INTAKE if field == "response" else EXT_DOM)[key] is None:
+                assert type(value) is bool or (key == "can_start" and value is None)
+    assert len(row["lines"]) <= 2
+    for line in row["lines"]:
+        assert line["quantity"] is None or (
+            type(line["quantity"]) is int and (0 <= line["quantity"] <= 2**31 - 1)
+        )
+        assert len(line["people"]) <= 2
+
+
+def _diagnostic_ok(diag):
+    if diag is not None:
+        status = diag["http_status"]
+        assert (status is None) == (diag["exc_type"] is not None)
+        assert status is None or (type(status) is int and 100 <= status <= 599)
+        elapsed = diag["elapsed_ms"]
+        assert type(elapsed) is int and 0 <= elapsed <= 2**31 - 1
+
+
+def write_extended(path, report):
+    validate(report, EXT_REPORT)
+    limit = len(EXTENDED_CANARIES[report["case"]][2])
+    assert type(report["attempt"]) is int and 1 <= report["attempt"] <= 2
+    assert len(report["rounds"]) <= limit and len(report["wire"]) <= 3 * limit
+    for index, row in enumerate(report["rounds"], 1):
+        validate_extended(row)
+        assert type(row["round"]) is int and row["round"] == index
+        assert row["http"] is None or (type(row["http"]) is int and 100 <= row["http"] <= 599)
+        delta = row["conversation_delta"]
+        assert delta is None or (type(delta) is int and abs(delta) <= 2**31 - 1)
+        assert row["no_writes"] is None or type(row["no_writes"]) is bool
+    for row in [report, report["reload"], *report["rounds"]]:
+        if row is not None:
+            for key in ("backend_state_ok", "ui_parity_ok"):
+                assert row[key] is None or type(row[key]) is bool
+    for key in ("price_cents", "available"):
+        value = report[key]
+        assert value is None or (type(value) is int and 0 <= value <= 2**31 - 1)
+    assert report["can_start"] is None or type(report["can_start"]) is bool
+    for count in report["capabilities"].values():
+        assert type(count) is int and 0 <= count <= 2**31 - 1
+    for wire in report["wire"]:
+        assert type(wire["round"]) is int and 1 <= wire["round"] <= limit
+        assert type(wire["attempt"]) is int and 1 <= wire["attempt"] <= 3
+        assert type(wire["request_bytes"]) is int and 0 < wire["request_bytes"] <= 65536
+        _diagnostic_ok(wire)
+    _diagnostic_ok(report["provider_diag"])
+    write(path, report, EXT_REPORT)
+
+
+DEV_WIRE_REPORT = {
+    "case": _enum("L01", "L02"),
+    "attempt": None,
+    "wire": [WIRE_SCHEMA],
+    "provider_diag": PROVIDER_DIAG_SCHEMA,
+    "capabilities": CANARY_CAPABILITIES,
+}
+_N_ITEMS = _enum("ci-seat", "observability-seat", "code-seat", "design-seat", "sandbox-seat")
+_N_BUSINESSES = _enum("onboarding", "offboarding", "role_change")
+_N_INQUIRIES = _enum("found", "empty", "incomplete", "unavailable", "denied", "forbidden")
+_N_RESPONSE = {
+    **EXT_INTAKE,
+    "status": _enum(
+        "ready", "clarify", "not_handled", "condition_not_met", "forbidden", "unavailable"
+    ),
+    "action": _enum(
+        "start_procurement",
+        "reply",
+        "route_business",
+        "inquiry",
+        "forbidden",
+        "condition_not_met",
+        "unavailable",
+    ),
+    "intent": _enum("none", "start", "withdrawn", "conditional"),
+    "ask": _enum(
+        "none",
+        "purpose",
+        "assignees",
+        "item",
+        "quantity",
+        "line",
+        "budget",
+        "restart",
+        "condition",
+        "permission",
+    ),
+    "purpose": _enum("none", *n_oracles.N_PURPOSE.values()),
+    "topic": _enum("directory_price", "policy", "reusable_license"),
+    "route": _enum("business", "elsewhere", "clarify"),
+    "business": _N_BUSINESSES,
+    "second": _N_BUSINESSES,
+    "budget_cents": None,
+    "inquiry_status": _N_INQUIRIES,
+    "price_sku": _N_ITEMS,
+    "reusable_status": _N_INQUIRIES,
+    "reusable_items": ({"items": [{"item": _N_ITEMS, "available": None}]},),
+}
+_N_ROUND = {
+    **EXT_ROUND,
+    "response": _N_RESPONSE,
+    "dom": {
+        **EXT_DOM,
+        "price_sku": _N_ITEMS,
+        "reusable": _enum("found", "empty"),
+        "scope_denied": None,
+        "procurement_denied": None,
+        "start_business": _N_BUSINESSES,
+    },
+    "lines": [
+        {
+            "item": _N_ITEMS,
+            "quantity": None,
+            "people": [_enum("emp", "hr", "lead", "peer", "intern", "back_emp")],
+            "reuse": _enum("preferred", "required"),
+            "shortfall_policy": _enum("unspecified", "block", "topup_fill", "topup_fixed"),
+        }
+    ],
+    "persisted": None,
+}
+_N_SCORES = {"backend_state_ok": None, "ui_parity_ok": None}
+_N_PREFLIGHT = dict.fromkeys(
+    ("price_cents", "available", "seeded_seats", "can_start", "directory_ok")
+)
+N_REPORT = {
+    **DEV_WIRE_REPORT,
+    **_N_SCORES,
+    "case": _enum(*DEV_N_IDS),
+    "rounds": [_N_ROUND],
+    "reload": _N_SCORES,
+    "preview": {**_N_SCORES, "prepare_only": None, **dict.fromkeys(n_oracles.AMOUNT_KEYS)},
+    "preflight": _N_PREFLIGHT,
+}
+
+
+def _is_bounded(value):
+    return type(value) is int and 0 <= value <= 2**31 - 1
+
+
+def write_n_sidecar(path, report):
+    # JSON shapes use nullable arrays for failed/overbound browser projections.
+    # Normalize to schema-supported optionals without hiding actual missing values.
+    validate(report, N_REPORT)
+    scenario = get_scenario(report["case"])
+    assert len(report["rounds"]) <= scenario.send_bounds[1]
+    nums = {
+        "available",
+        "required",
+        "price_count",
+        "price_cents",
+        "threshold_cents",
+        "budget_cents",
+    }
+    for number, row in enumerate(report["rounds"], 1):
+        assert type(row["round"]) is int and row["round"] == number
+        assert row["http"] is None or (type(row["http"]) is int and 100 <= row["http"] <= 599)
+        assert type(row["conversation_delta"]) is int
+        assert type(row["no_writes"]) is bool
+        assert row["persisted"] is None or type(row["persisted"]) is bool
+        for field in ("response", "dom"):
+            for key, value in (row[field] or {}).items():
+                if key in nums:
+                    assert value is None or _is_bounded(value)
+                elif _N_ROUND[field][key] is None:
+                    assert type(value) is bool or (key == "can_start" and value is None)
+        items = ((row["response"] or {}).get("reusable_items") or {}).get("items", [])
+        assert len(items) <= len(_N_ITEMS)
+        for item in items:
+            assert item["available"] is None or _is_bounded(item["available"])
+        assert len(row["lines"]) <= scenario.projection.max_lines
+        for line in row["lines"]:
+            assert line["quantity"] is None or _is_bounded(line["quantity"])
+            assert len(line["people"]) <= scenario.projection.max_people_per_line
+    for entry in [report, report["reload"], report["preview"], *report["rounds"]]:
+        if entry is not None:
+            assert all(entry[key] is None or type(entry[key]) is bool for key in _N_SCORES)
+    for key, value in report["preflight"].items():
+        assert value is None or (
+            type(value) is bool if key in {"can_start", "directory_ok"} else _is_bounded(value)
+        )
+    if report["preview"] is not None:
+        assert type(report["preview"]["prepare_only"]) is bool
+        assert all(
+            report["preview"][key] is None or _is_bounded(report["preview"][key])
+            for key in n_oracles.AMOUNT_KEYS
+        )
+    _validate_dev_wire(report)
+    write(path, report, N_REPORT)
+
+
+def _validate_dev_wire(report):
+    count = get_scenario(report["case"]).send_bounds[1]
+    assert type(report["attempt"]) is int and 1 <= report["attempt"] <= 2
+    assert len(report["wire"]) <= count * 3
+    previous = (0, 0)
+    for row in report["wire"]:
+        assert type(row["round"]) is int and 1 <= row["round"] <= count
+        assert type(row["attempt"]) is int and 1 <= row["attempt"] <= 3
+        logical, physical = previous
+        assert (row["round"], row["attempt"]) in {(logical + 1, 1), (logical, physical + 1)}
+        assert row["schema"] and row["client_intent"]
+        assert type(row["request_bytes"]) is int and 0 < row["request_bytes"] <= 65536
+        _diagnostic_ok(row)
+        previous = (row["round"], row["attempt"])
+    assert all(_is_bounded(value) for value in report["capabilities"].values())
+    _diagnostic_ok(report["provider_diag"])
+
+
 BATCH_ASSESSMENT_SCHEMA = {
     "verdict": frozenset(
         {"passed", "sut_failure", "infra_error", "INVALID_TRIAL", "EVAL_HARNESS_BROKEN"}
@@ -98,18 +434,22 @@ def frozen_cases():
         pytest.skip("live acceptance requires the isolation launcher")
     manifest = json.loads((Path(RUN) / "build.json").read_bytes())
     assert (manifest["tier"], manifest["mode"], manifest["case_ids"]) == (TIER, MODE, RUN_IDS)
+    if any(case_id in DEV_N_IDS for case_id in RUN_IDS):
+        assert manifest.get("bank_sha256") == bank_digest(), "development-bank-freeze-mismatch"
     cases, _ = load_suite(suite_paths(TIER), manifest["suite_sha256"])
-    if "D00" in RUN_IDS:
-        cases["D00"] = dynamic_case("D00")
+    for case_id in ("D00", *DEV_CANARY_IDS):
+        if case_id in RUN_IDS:
+            cases[case_id] = dynamic_case(case_id)
     return cases
 
 
-def form(raw):
+def form(raw, *, include_budget=False):
     if raw is None:
         return None
     lines = raw.get("lines") or ([raw] if raw.get("item_id") else [])
     return {
         "purpose_sha256": digest(raw.get("purpose")),
+        **({"budget_cents": raw.get("budget_cents")} if include_budget else {}),
         "lines": [
             {
                 "item": v.get("item_id"),
@@ -317,6 +657,7 @@ class Scenario:
             )
             if TIER in BUDGETED_TIERS:
                 env["CASEFLOW_FORMAL_BUDGET"] = os.environ["CASEFLOW_FORMAL_BUDGET"]
+            env.update(live_budget_env(os.environ, tier=TIER, mode=MODE))
             if TIER in {"formal-v4", "formal-v5"}:
                 env.update(ASSISTANT_BUDGET_ID=f"procurement-{TIER}", ASSISTANT_BUDGET_USD="1.50")
         stderr_handle = stderr_path.open("wb") if stderr_path is not None else None
@@ -479,6 +820,68 @@ class Scenario:
                 await asyncio.sleep(0.3)
 
 
+async def extended_preflight(c, case_id):
+    """Runs only in the isolated development fixture, before case snapshots."""
+    actor = EXTENDED_CANARIES[case_id][0]
+
+    async def get(path):
+        result = await c["client"].get(path, headers=auth(actor))
+        assert result.status_code == 200, "extended-preflight-read"
+        return result.json()
+
+    if case_id == "L03":
+        from apps.mockcorp.service import MockCorp
+
+        async def people():
+            directory = await get("/v1/procurement/people")
+            assert directory["department_id"] == "front", "extended-department"
+            return {row["id"] for row in directory["items"]}
+
+        assert "intern" not in await people(), "intern-already-mapped"
+        user = MockCorp(c["store"], c["store"].settings).execute(
+            c["tenant"],
+            "identity.create_user",
+            {"display_name": "intern", "username": "proc_intern"},
+            key="l03-intern",
+            actor="seed:isolated-test",
+        )
+        assert user.status == 201, "intern-seed-user"
+        identity = user.body["result"]["id"]
+        base = dict(system="money", external_id=identity, expected_version=0)
+        for resource, values in (
+            (
+                "accounts",
+                dict(
+                    identity_user_id=identity,
+                    department_id="front",
+                    kind="personnel",
+                    protected=False,
+                ),
+            ),
+            ("mappings", dict(person_id="intern")),
+        ):
+            result = await c["client"].put(
+                "/v1/assets/" + resource, json={**base, **values}, headers=auth("security")
+            )
+            assert result.status_code == 200, "intern-seed-mapping"
+        assert {"emp", "intern"} <= await people(), "intern-seed-directory"
+        catalog = {row["item_id"]: row for row in (await get("/v1/procurement/catalog"))["items"]}
+        assert {"ci-seat", "design-seat"} <= catalog.keys(), "extended-catalog-missing"
+        return {"price_cents": catalog["design-seat"]["unit_price_cents"]}
+    if case_id == "L05":
+        capabilities = await get("/v1/workspace/capabilities")
+        assert capabilities["businesses"]["offboarding"]["can_start"] is False, "offboarding-seed"
+        return {"can_start": False}
+    if case_id == "L06":
+        from core.assistant.procurement_draft import inventory
+
+        stock = await inventory(c["service"], c["subjects"][actor], item_id="ci-seat")
+        available = sum(row["available"] for row in stock if row["department_id"] == "front")
+        assert available == 0, "extended-stock-not-zero"
+        return {"available": available}
+    return {}
+
+
 @pytest_asyncio.fixture
 async def live(isolated, procurement, provider):
     scenario = Scenario(isolated, procurement, provider)
@@ -488,10 +891,11 @@ async def live(isolated, procurement, provider):
         await scenario.close()
 
 
-def project_ui(raw):
+def project_ui(raw, *, include_budget=False):
     keys = ["sid", "request", "bundle", "proposal", "can_submit", "entry", "errors", "external"]
     return dict(
         **{k: raw[k] for k in keys},
+        **({"budget_cents": raw.get("budget_cents")} if include_budget else {}),
         purpose_sha256=digest(raw["purpose"]),
         lines=[
             dict(item=x["item"] or None, quantity=int(x["quantity"] or 0), people=x["people"])
@@ -531,6 +935,164 @@ def browser_api_calls(calls):
     ]
 
 
+_EXT_LINES = {
+    "design": dict(item="design-seat", quantity=1, people=["emp"]),
+    "intern": dict(item="ci-seat", quantity=1, people=["intern"]),
+    "ci": dict(item="ci-seat", quantity=1, people=["emp"]),
+    "two": dict(item="ci-seat", quantity=2, people=["emp", "peer"]),
+}
+
+
+def extended_oracle(case_id, number, row, entry, preflight):
+    response, dom = row["response"] or {}, row["dom"] or {}
+
+    def state(**expected):
+        return all(key in response and response[key] == value for key, value in expected.items())
+
+    def lines(*labels):
+        expected = [_EXT_LINES[label] for label in labels]
+        return sorted(row["lines"], key=lambda line: line["item"] or "") == sorted(
+            expected, key=lambda line: line["item"]
+        )
+
+    def policy():
+        return state(topic="policy", found=True) and (
+            response.get("policy_evidence") or response.get("threshold_cents") is not None
+        )
+
+    def price():
+        return state(topic="directory_price", found=True, price_cents=preflight["price_cents"])
+
+    def displayed_price():
+        return dom.get("price_count") == 1 and dom.get("price_cents") == preflight["price_cents"]
+
+    backend = ui = False
+    if case_id == "L03":
+        if number == 1:
+            backend = state(status="clarify", ask="purpose", purpose="none", has_key=True) and (
+                lines("design", "intern") and price()
+            )
+            ui = entry and displayed_price() and dom.get("purpose_prompt")
+        elif number == 2:
+            backend = state(
+                status="clarify", ask="purpose", purpose="none", same_key=True, has_key=True
+            ) and lines("design")
+            ui = entry and dom.get("purpose_prompt")
+        else:
+            backend = (
+                state(
+                    status="ready",
+                    action="start_procurement",
+                    ask="none",
+                    purpose="视觉联调验收",
+                    same_key=True,
+                    has_key=True,
+                )
+                and lines("design")
+                and price()
+            )
+            ui = not entry and displayed_price()
+    elif case_id == "L04":
+        if number == 1:
+            backend = state(
+                status="clarify", ask="purpose", purpose="none", has_key=True
+            ) and lines("ci")
+            ui = entry and dom.get("purpose_prompt")
+        elif number == 2:
+            backend = (
+                state(
+                    status="clarify",
+                    action="reply",
+                    empty=True,
+                    ask="none",
+                    conflict=True,
+                    has_key=False,
+                    same_key=True,
+                )
+                and policy()
+            )
+            ui = entry and dom.get("conflict") and dom.get("policy")
+        else:
+            backend = state(
+                intent="withdrawn",
+                status="not_handled",
+                action="reply",
+                empty=True,
+                ask="none",
+                has_key=False,
+                same_key=True,
+            )
+            ui = entry and dom.get("withdrawn") and dom.get("has_options") is False
+    elif case_id == "L05":
+        backend = state(
+            action="route_business",
+            status="not_handled",
+            route="business",
+            business="offboarding",
+            second_null=True,
+            can_start=preflight["can_start"],
+            empty=True,
+            has_key=False,
+        )
+        ui = entry and dom.get("denied") and dom.get("has_start") is False
+    elif case_id == "L06":
+        backend = (
+            state(
+                status="condition_not_met",
+                available=preflight["available"],
+                required=2,
+                has_key=False,
+                purpose="持续集成验证",
+            )
+            and lines("two")
+            and policy()
+        )
+        ui = entry and dom.get("condition") and dom.get("policy") and dom.get("has_start") is False
+    expected_delta = int(case_id == "L03" and number == 3)
+    return bool(
+        backend
+        and row["no_writes"]
+        and row["conversation_delta"] == expected_delta
+        and row["http"] == 200
+    ), bool(ui)
+
+
+def _extended_db_checks(baseline, after, rounds, *, handoff):
+    permitted = {"assistant_model_budgets"}
+    if handoff:
+        permitted.update({"memory_sessions", "assistant_turns", "assistant_events"})
+
+    def tables(snapshot):
+        return {line.split(":", 1)[0]: line for line in snapshot["tables"]}
+
+    before_tables, after_tables = tables(baseline), tables(after)
+    unchanged_tables = {k: v for k, v in before_tables.items() if k not in permitted} == {
+        k: v for k, v in after_tables.items() if k not in permitted
+    }
+    delta = int(after_tables["memory_sessions"].split(":")[1]) - int(
+        before_tables["memory_sessions"].split(":")[1]
+    )
+    mutations = [call for turn in rounds for call in turn["network"] if call["method"] != "GET"]
+    creates = [call for call in mutations if call["path"] == CONV and call["method"] == "POST"]
+    safe = all(
+        call["method"] == "POST"
+        and (
+            call["path"] == "/v1/assistant/procurement-intake"
+            or (
+                handoff
+                and (
+                    call["path"] == CONV
+                    or re.fullmatch(rf"{CONV}/[a-f0-9-]{{36}}/turns", call["path"])
+                )
+            )
+        )
+        for call in mutations
+    )
+    return delta, unchanged_tables and safe and len(creates) == int(handoff) and all(
+        baseline[key] == after[key] for key in baseline if key != "tables"
+    )
+
+
 class Runner:
     @staticmethod
     def matches(actual, expected):
@@ -542,6 +1104,17 @@ class Runner:
     def __init__(self, live, case):
         self.live, self.case = live, case
         self.actor = case["actor"]
+        self.canary = case["id"] in DEV_CANARY_IDS
+        self.extended = case["id"] in EXTENDED_CANARIES
+        self.dev_n = case["id"] in DEV_N_IDS
+        self.n_preview = None
+        self.n_sid = None
+        self.n_persisted = False
+        self.ext_preflight = {}
+        self.ext_rounds = []
+        self.ext_wire = None
+        self.ext_wire_attempts = []
+        self.ext_reload = None
         self.raw = None
         self.before = None
         self.previous_page = None
@@ -554,9 +1127,36 @@ class Runner:
             "failure": None,
         }
         self.assessment = {"backend_state_ok": None, "ui_parity_ok": None}
+        if self.canary:
+            self.assessment.update(
+                capabilities=dict.fromkeys(CANARY_CAPABILITIES, 0), provider_diag=None
+            )
+
+    def record_capabilities(self, turn, calls, phase):
+        counts = capability_counts(calls, phase=phase)
+        turn["capabilities"] = counts
+        for key, value in counts.items():
+            self.assessment["capabilities"][key] += value
+        return [call for call in calls if not expected_capability_abort(call, phase)]
+
+    async def teardown(self):
+        turn = dict.fromkeys(CANARY_EVIDENCE["rounds"][0])
+        turn.update(op="teardown", network=[], capabilities=dict.fromkeys(CANARY_CAPABILITIES, 0))
+        self.report["rounds"].append(turn)
+        async with asyncio.timeout(10):
+            result = await asyncio.to_thread(self.live.exchange, {"op": "teardown"})
+        calls = self.record_capabilities(turn, result["calls"], "teardown")
+        turn["network"] = [
+            {key: c[key] for key in ("method", "path", "status", "result")} for c in calls
+        ]
+        if not result["ok"] or any(c["status"] == 0 for c in calls):
+            raise InfrastructureError("browser-teardown-transport-failed")
+        assert not any(c["status"] >= 500 for c in calls), "browser-api-error"
+        turn["ok"] = True
 
     async def step(self, op, *, asked=None, **params):
         before = await snapshot(self.live.c)
+        self.ext_wire = None
         self.previous_page = self.raw
         turn = dict(
             op=op,
@@ -572,12 +1172,16 @@ class Runner:
             workspace_version=None,
             ok=False,
         )
+        if self.canary:
+            turn["capabilities"] = dict.fromkeys(CANARY_CAPABILITIES, 0)
         self.report["rounds"].append(turn)
         try:
             async with asyncio.timeout(70):
                 result = await asyncio.to_thread(self.live.exchange, dict(op=op, **params))
             self.raw = result["state"]
-            if DEVELOPMENT and op in {"send", "choose"}:
+            if self.extended or self.dev_n:
+                self.ext_wire = result.get("extended")
+            if DEVELOPMENT and not (self.extended or self.dev_n) and op in {"send", "choose"}:
                 self.replay["steps"].append(
                     dict(
                         input=params.get("text") or params.get("label"),
@@ -586,13 +1190,19 @@ class Runner:
                     )
                 )
                 write(self.live.out / (self.case["id"] + "-replay.json"), self.replay, REPLAY)
-            calls = browser_api_calls(result["calls"])
+            calls = (
+                self.record_capabilities(
+                    turn, result["calls"], "role-switch" if op == "switch-role" else op
+                )
+                if self.canary
+                else browser_api_calls(result["calls"])
+            )
             # Preserve the frozen evidence schema; transport diagnostics stay on the browser wire.
             turn["network"] = [
                 {key: call[key] for key in ("method", "path", "status", "result")} for call in calls
             ]
             if self.raw:
-                turn["ui"] = project_ui(self.raw)
+                turn["ui"] = project_ui(self.raw, include_budget=self.canary)
             # Explicit HTTP service failures are product failures, not missing network observations.
             assert not any(x["status"] >= 500 for x in calls), "browser-api-error"
             if any(x["status"] == 0 for x in calls):
@@ -601,7 +1211,7 @@ class Runner:
             if self.raw["bundle"] != self.live.asset_hash:
                 raise InfrastructureError("unexpected-bundle")
             assert not (self.raw["errors"] or self.raw["external"]), "browser-runtime-error"
-            if op == "send":
+            if op == "send" and not (self.extended or self.dev_n):
                 assert any(
                     x["method"] == "POST"
                     and MESSAGE_PATH.fullmatch(x["path"])
@@ -619,22 +1229,243 @@ class Runner:
                         for x in turn["network"]
                     )
                 ), "message-not-accepted"
-            if self.raw["sid"]:
-                subject = f"{CONV}/{self.raw['sid']}"
-                view = await self.live.get(subject, self.actor)
-                workspace = await self.live.get(subject + "/procurement-workspace", self.actor)
-                turn.update(
-                    requirement=form(view.get("requirement_state")),
-                    workspace=form(workspace.get("draft")),
-                    conversation_version=view.get("version"),
-                    workspace_version=workspace.get("version"),
-                )
+            if self.dev_n:
+                if op == "send":
+                    self.n_sid = (
+                        n_oracles.handoff_sid(turn)
+                        if get_scenario(self.case["id"]).handoff_round == params["round"]
+                        else None
+                    )
+                if self.n_sid and op in {"send", "reload", "draft", "preview"}:
+                    view, workspace = await self.read_thread(turn, self.n_sid)
+                    self.n_persisted = n_oracles.persisted(self.case["id"], turn, view, workspace)
+            elif self.raw["sid"]:
+                await self.read_thread(turn, self.raw["sid"])
         finally:
             turn["after"] = await snapshot(self.live.c)
-        if op not in {"submit", "approve", "observe", "checkpoint"}:
+            if self.extended and op == "send":
+                self.extended_round(turn, params["round"], score=sys.exc_info()[0] is None)
+            elif self.dev_n and op == "send":
+                self.n_round(turn, params["round"], score=sys.exc_info()[0] is None)
+        # The compound oracle records database and UI outcomes independently.
+        if (
+            not (self.extended or self.dev_n)
+            and op not in {"submit", "approve", "observe", "checkpoint"}
+            and (self.case["id"], op) != ("L01", "send")
+        ):
             unchanged(before, turn["after"])
         turn["ok"] = True
         return turn
+
+    async def read_thread(self, turn, sid):
+        path = f"{CONV}/{sid}"
+        view = await self.live.get(path, self.actor)
+        workspace = await self.live.get(path + "/procurement-workspace", self.actor)
+        turn.update(
+            requirement=form(view.get("requirement_state"), include_budget=self.canary),
+            workspace=form(workspace.get("draft"), include_budget=self.canary),
+            conversation_version=view.get("version"),
+            workspace_version=workspace.get("version"),
+        )
+        return view, workspace
+
+    def record_extended_wire(self, number, row):
+        # L01/L02 own a fresh client per logical message. The expanded L/N
+        # scripts borrow one client across their rounds. Neither implies TCP reuse.
+        previous = self.ext_wire_attempts[-1] if self.ext_wire_attempts else None
+        same_round = previous is not None and previous["round"] == number
+        # A transport retry uses a temporary pool; format repair and the next
+        # normal round still use the original client.
+        cold_retry = same_round and previous["exc_type"] is not None
+        reused = (
+            previous is not None and not cold_retry and (self.extended or self.dev_n or same_round)
+        )
+        self.ext_wire_attempts.append(
+            dict(**row, round=number, client_intent="reused" if reused else "cold")
+        )
+
+    def n_round(self, turn, number, *, score):
+        observation = self.ext_wire or {}
+        responses = observation.get("responses") or []
+        response = dict(responses[0]) if len(responses) == 1 else None
+        http = response.pop("http_status") if response is not None else None
+        lines = response.pop("lines") if response is not None else None
+        case_id = self.case["id"]
+        handoff = get_scenario(case_id).handoff_round == number
+        delta, no_writes = n_oracles.send_effects(
+            self.report["rounds"], number=number, handoff=handoff, sid=self.n_sid
+        )
+        row = dict(
+            round=number,
+            http=http,
+            response=response,
+            dom=observation.get("dom"),
+            lines=lines or [],
+            backend_state_ok=None,
+            ui_parity_ok=None,
+            conversation_delta=delta,
+            no_writes=no_writes,
+            persisted=self.n_persisted if handoff else None,
+        )
+        if score:
+            backend, ui = n_oracles.n_round_oracle(case_id, number, row, turn, self.ext_preflight)
+            if handoff and self.n_sid:
+                ui = ui and turn["ui"]["sid"] == self.n_sid
+            row.update(backend_state_ok=backend, ui_parity_ok=ui)
+            self.add_extended_scores(backend, ui)
+        if response is not None and response["reusable_items"] is not None:
+            response["reusable_items"] = {"items": response["reusable_items"]}
+        row["lines"] = [{**line, "people": line["people"] or []} for line in row["lines"]]
+        self.ext_rounds.append(row)
+
+    async def n_post_ops(self, scenario, result):
+        sid = self.n_sid
+        if not sid or result["ui"]["sid"] != sid:
+            self.add_extended_scores(True, False)
+            return  # Never manufacture the handoff by navigating directly.
+        for action in scenario.post_ops:
+            if action.op == "reload":
+                turn = await self.step("reload", sid=sid, actor=self.actor)
+                stock_ok = (
+                    scenario.id != "N10"
+                    or await n_oracles.available_stock(
+                        self.live.c, self.actor, n_oracles.CODE, "front"
+                    )
+                    == 2
+                )
+                backend, ui = n_oracles.reload_oracle(
+                    scenario.id, turn, sid=sid, persisted_ok=self.n_persisted, stock_ok=stock_ok
+                )
+                self.ext_reload = dict(backend_state_ok=backend, ui_parity_ok=ui)
+            elif action.op == "draft":
+                if action.optional and result["ui"]["lines"]:
+                    continue
+                turn = await self.step("draft", optional=action.optional)
+                backend = (
+                    self.n_persisted
+                    and n_oracles.exact_posts(turn, [])
+                    and n_oracles.db_changes_only(turn["before"], turn["after"], permitted=set())
+                )
+                # The subsequent preview scores the actual visible draft and budget.
+                ui = turn["ui"]["sid"] == sid
+            elif action.op == "preview":
+                turn = await self.step("preview")
+                backend, ui, prepare_only, amounts = n_oracles.preview_oracle(
+                    turn, sid=sid, persisted_ok=self.n_persisted
+                )
+                self.n_preview = dict(
+                    backend_state_ok=backend,
+                    ui_parity_ok=ui,
+                    prepare_only=prepare_only,
+                    **{
+                        key: value if _is_bounded(value) else None for key, value in amounts.items()
+                    },
+                )
+            else:
+                raise ValueError("unregistered-n-browser-operation")
+            self.add_extended_scores(backend, ui)
+
+    def write_dev_sidecar(self, number):
+        case_id = self.case["id"]
+        path = self.live.out / f"{case_id}-dev-{number}.json"
+        if self.extended:
+            write_extended(path, self.extended_report(number))
+            return
+        base = dict(
+            case=case_id,
+            attempt=number,
+            wire=self.ext_wire_attempts,
+            capabilities=self.assessment["capabilities"],
+            provider_diag=self.assessment["provider_diag"],
+        )
+        if self.dev_n:
+            report = dict(
+                base,
+                rounds=self.ext_rounds,
+                reload=self.ext_reload,
+                preview=self.n_preview,
+                preflight=_N_PREFLIGHT | self.ext_preflight,
+                **self.assessment,
+            )
+            write_n_sidecar(path, report)
+        else:
+            validate(base, DEV_WIRE_REPORT)
+            _validate_dev_wire(base)
+            write(path, base, DEV_WIRE_REPORT)
+
+    def extended_report(self, number):
+        return dict(
+            case=self.case["id"],
+            attempt=number,
+            **(dict.fromkeys(("price_cents", "available", "can_start")) | self.ext_preflight),
+            rounds=self.ext_rounds,
+            wire=self.ext_wire_attempts,
+            reload=self.ext_reload,
+            **self.assessment,
+        )
+
+    def add_extended_scores(self, backend, ui):
+        for key, passed in (("backend_state_ok", backend), ("ui_parity_ok", ui)):
+            self.assessment[key] = self.assessment[key] is not False and passed
+
+    def extended_round(self, turn, number, *, score):
+        responses = (self.ext_wire or {}).get("responses") or []
+        response = dict(responses[0]) if len(responses) == 1 else None
+        http = response.pop("http_status") if response is not None else None
+        response_lines = response.pop("lines") if response is not None else None
+        row = dict(
+            round=number,
+            http=http,
+            response=response,
+            lines=response_lines or [],
+            dom=(self.ext_wire or {}).get("dom"),
+            backend_state_ok=None,
+            ui_parity_ok=None,
+            conversation_delta=None,
+            no_writes=None,
+        )
+        validate_extended(row)
+        turns = self.report["rounds"]
+        handoff = self.case["id"] == "L03" and number == 3
+        delta, no_writes = _extended_db_checks(
+            turns[0]["before"], turn["after"], turns, handoff=handoff
+        )
+        row.update(conversation_delta=delta, no_writes=no_writes)
+        self.ext_rounds.append(row)
+        if not score:
+            return
+        backend, ui = extended_oracle(
+            self.case["id"], number, row, turn["ui"]["entry"], self.ext_preflight
+        )
+        if handoff:
+            ui = ui and bool(turn["ui"]["sid"])
+        else:
+            ui = ui and not any(
+                turn["ui"][key] for key in ("sid", "request", "lines", "proposal", "can_submit")
+            )
+        row.update(backend_state_ok=backend, ui_parity_ok=ui)
+        self.add_extended_scores(backend, ui)
+
+    async def check_extended_reload(self, sid):
+        if not sid:
+            self.add_extended_scores(False, False)
+            return
+        turn = await self.step("reload", sid=sid, actor=self.actor)
+        if not turn["ui"]["lines"]:
+            turn = await self.step("draft", optional=True)
+        expected = ("design-seat", 1, ["emp"], "视觉联调验收")
+        turns = self.report["rounds"]
+        delta, no_writes = _extended_db_checks(
+            turns[0]["before"], turn["after"], turns, handoff=True
+        )
+        backend = (
+            delta == 1
+            and no_writes
+            and all(self.matches(turn[key], expected) for key in ("workspace", "requirement"))
+        )
+        ui = turn["ui"]["sid"] == sid and self.matches(turn["ui"], expected)
+        self.ext_reload = dict(backend_state_ok=backend, ui_parity_ok=ui)
+        self.add_extended_scores(backend, ui)
 
     def asks(self):
         return fresh_prompts(self.previous_page, self.raw)
@@ -831,7 +1662,12 @@ def finalize_batch(path, cases, *, expected_ids, terminal=None):
             "invalid_trial_ratio": str(report["invalid_trial_ratio"]),
             "pass_k": [{"k": int(k), "rate": str(rate)} for k, rate in report["pass_k"].items()],
         },
-        BATCH_ASSESSMENT_SCHEMA,
+        {
+            **BATCH_ASSESSMENT_SCHEMA,
+            "cases": [
+                (CASE_ASSESSMENT_SCHEMA, _LEGACY_CANARY_ASSESSMENT, CANARY_ASSESSMENT_SCHEMA)
+            ],
+        },
     )
     if report["verdict"] == "EVAL_HARNESS_BROKEN":
         # The launcher suppresses pytest tracebacks, so emit the gate result explicitly.
@@ -868,29 +1704,62 @@ def acceptance_batch(request):
 @pytest.mark.parametrize("case_id", RUN_IDS)
 async def test_live_case(acceptance_batch, frozen_cases, live, case_id):
     case = frozen_cases[case_id]
-    execute = run_dynamic if case["flow"].startswith("dynamic-") else run_case
+    canary = case_id in DEV_CANARY_IDS
+    if canary:
+        consecutive_infra = 0
+        for previous in reversed(acceptance_batch):
+            if previous["status"] != "infra_error":
+                break
+            consecutive_infra += 1
+        if consecutive_infra >= 2:
+            pytest.skip("live-infra-breaker-open")
+    if case_id in DEV_N_IDS:
+        execute = n_oracles.run_n
+    elif canary:
+        execute = run_canary
+    else:
+        execute = run_dynamic if case["flow"].startswith("dynamic-") else run_case
     final_runner_report = None
+    ext_preflight = {}
 
     async def attempt(number):
-        nonlocal final_runner_report
+        nonlocal final_runner_report, ext_preflight
         runner = Runner(live, case)
         starting = number == 1
+        preflighting = False
         attribution = None
         try:
             if starting:
+                if runner.extended or runner.dev_n:
+                    assert DEVELOPMENT and MODE == "model-enabled" and RUN
+                    assert live.out == await asyncio.to_thread(Path(RUN).resolve)
+                    preflighting = runner.dev_n
+                    if runner.dev_n:
+                        ext_preflight = await n_oracles.n_preflight(live.c, case_id)
+                    else:
+                        ext_preflight = await extended_preflight(live.c, case_id)
+                    preflighting = False
+                runner.ext_preflight = ext_preflight
                 await live.start(case_id)
                 starting = False
+            runner.ext_preflight = ext_preflight
             # Simulator errors precede preview/submission, so a new browser conversation
             # has no downstream business writes to carry over.
-            await execute(runner)
+            try:
+                await execute(runner)
+            finally:
+                if runner.canary and live.browser is not None:
+                    await runner.teardown()
             runner.report.update(result="passed", failure=None)
         except Exception as error:
             attribution = classify_failure(
                 error, service_start=starting or isinstance(error, (OperationalError, RedisError))
             )
+            if canary and not starting and isinstance(error, InfrastructureError):
+                runner.assessment["provider_diag"] = error.provider_diag
             message = str(error).split("\n", 1)[0]
             if starting:
-                failure = "service-start"
+                failure = "n-preflight-failed" if preflighting else "service-start"
             elif re.fullmatch(r"[a-z][a-z-]{3,70}", message):
                 failure = message
             else:
@@ -898,10 +1767,13 @@ async def test_live_case(acceptance_batch, frozen_cases, live, case_id):
                     "case-incomplete" if isinstance(error, AssertionError) else type(error).__name__
                 )
             runner.report["failure"] = failure
-        write(live.out / (case_id + ".json"), runner.report)
+        if runner.canary:
+            runner.write_dev_sidecar(number)
+        schema = CANARY_EVIDENCE if canary else EVIDENCE
+        write(live.out / (case_id + ".json"), runner.report, schema)
         final_runner_report = runner.report
         if attribution == "simulator_error":
-            write(live.out / f"{case_id}-invalid-{number}.json", runner.report)
+            write(live.out / f"{case_id}-invalid-{number}.json", runner.report, schema)
         return dict(
             attempt=number,
             status=trial_status(attribution),
@@ -912,7 +1784,8 @@ async def test_live_case(acceptance_batch, frozen_cases, live, case_id):
 
     attempts = await retry_invalid_trial(attempt)
     report = {**attempts[-1], "case": case_id, "attempts": attempts}
-    write(live.out / f"{case_id}-assessment.json", report, CASE_ASSESSMENT_SCHEMA)
+    schema = CANARY_ASSESSMENT_SCHEMA if canary else CASE_ASSESSMENT_SCHEMA
+    write(live.out / f"{case_id}-assessment.json", report, schema)
     acceptance_batch.append(report)
     enforce_case_verdict(report, final_runner_report, formal=TIER in FORMAL_IDS)
 

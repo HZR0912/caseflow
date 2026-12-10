@@ -88,6 +88,7 @@ function mountConv(business: string, unfinishedItems: any[], extraHandlers?: (pa
     if (path === "/v1/approval-requests/req-proc-1")
       return {
         id: "req-proc-1",
+        can_revise: true,
         snapshot: { procurement: {}, plan: { steps: [] } },
         corrections: [{ id: "corr-proc-1", source_id: "req-proc-1", result_id: null }],
         procurement_result: { retained_orders: [] },
@@ -466,6 +467,7 @@ it("does not leak initialCorrectionId or retainedCount when switching procuremen
       if (path === "/v1/approval-requests/req-proc-2")
         return {
           id: "req-proc-2",
+          can_revise: true,
           snapshot: { procurement: {}, plan: { steps: [] } },
           corrections: [],
           procurement_result: { retained_orders: [] },

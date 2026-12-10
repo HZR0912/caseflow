@@ -1,0 +1,3371 @@
+{
+  "status": "passed",
+  "embedding_price": "unknown",
+  "request_cap": 82,
+  "probe": {
+    "http_status": 200,
+    "elapsed_ms": 250,
+    "dimensions": 1024
+  },
+  "eval_exit": 0,
+  "as_of": "2026-04-01",
+  "reports": [
+    {
+      "n": 48,
+      "recall": 0.9166666666666666,
+      "mrr": 0.890625,
+      "top1": 0.875,
+      "top3": 0.8958333333333334,
+      "version_conflict": 1.0,
+      "version_checked": 10,
+      "offset_verified": 165,
+      "offset_returned": 165,
+      "offset_accuracy": 1.0,
+      "mode": "offline-text",
+      "embedder": null,
+      "top_k": 5,
+      "retrieved_top_k": 5,
+      "chunks": 112,
+      "single_turn": {
+        "n": 40,
+        "recall": 0.9,
+        "mrr": 0.9,
+        "top1": 0.9,
+        "top3": 0.9,
+        "version_conflict": 1.0,
+        "version_checked": 10,
+        "offset_verified": 133,
+        "offset_returned": 133,
+        "offset_accuracy": 1.0
+      },
+      "multi_turn": {
+        "n": 8,
+        "recall": 1.0,
+        "mrr": 0.84375,
+        "top1": 0.75,
+        "top3": 0.875,
+        "version_conflict": null,
+        "version_checked": 0,
+        "offset_verified": 32,
+        "offset_returned": 32,
+        "offset_accuracy": 1.0
+      },
+      "rewritten_queries": 8,
+      "nonempty_routes": {
+        "text": 47,
+        "text_rewrite_1": 8
+      },
+      "failed_routes": {},
+      "rows": [
+        {
+          "id": "ac-intern-duration",
+          "query": "实习生的账号最长多久失效",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#003",
+          "hits": [
+            "access-control@2026.1#003",
+            "travel-expense@2026.1#000",
+            "access-control@2026.1#000"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#000"
+          ],
+          "expected": [
+            "access-control@2026.1#003"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 4,
+          "offset_returned": 4,
+          "offset_failures": [],
+          "routes": {
+            "text": 12
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "ac-prod-permission",
+          "query": "生产环境权限最长多少天，到期怎么办",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#006",
+          "hits": [
+            "access-control@2026.1#006",
+            "access-control@2026.1#003"
+          ],
+          "superseded": [],
+          "expected": [
+            "access-control@2026.1#006"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 2,
+          "offset_returned": 2,
+          "offset_failures": [],
+          "routes": {
+            "text": 19
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "ac-batch",
+          "query": "一次性给 5 个人开权限需要谁批",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#007",
+          "hits": [
+            "access-control@2026.1#007",
+            "access-control@2026.1#010",
+            "access-control@2026.1#004"
+          ],
+          "superseded": [],
+          "expected": [
+            "access-control@2026.1#007"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 3,
+          "offset_returned": 3,
+          "offset_failures": [],
+          "routes": {
+            "text": 22
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "ac-offboarding",
+          "query": "员工离职当天账号要处理吗",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#008",
+          "hits": [
+            "access-control@2026.1#008",
+            "procurement-seat@2026.1#007",
+            "access-control@2026.1#002",
+            "access-control@2026.1#012"
+          ],
+          "superseded": [],
+          "expected": [
+            "access-control@2026.1#008"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 4,
+          "offset_returned": 4,
+          "offset_failures": [],
+          "routes": {
+            "text": 17
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "ac-review",
+          "query": "权限多久复核一次",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#010",
+          "hits": [
+            "access-control@2026.1#010",
+            "access-control@2026.1#007",
+            "travel-expense@2026.1#010"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#009"
+          ],
+          "expected": [
+            "access-control@2026.1#010"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 4,
+          "offset_returned": 4,
+          "offset_failures": [],
+          "routes": {
+            "text": 16
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "te-hotel-current",
+          "query": "去上海出差住宿一晚最多能报多少",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "travel-expense@2026.1#005",
+          "hits": [
+            "travel-expense@2026.1#005"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#005"
+          ],
+          "expected": [
+            "travel-expense@2026.1#005"
+          ],
+          "expected_superseded": [
+            "travel-expense@2025.2#005"
+          ],
+          "superseded_ok": true,
+          "version_errors": [],
+          "offset_verified": 2,
+          "offset_returned": 2,
+          "offset_failures": [],
+          "routes": {
+            "text": 21
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "te-lodging-other-city",
+          "query": "去合肥出差住宿标准是多少",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "travel-expense@2026.1#005",
+          "hits": [
+            "travel-expense@2026.1#005",
+            "travel-expense@2026.1#006",
+            "travel-expense@2026.1#008",
+            "travel-expense@2026.1#012"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#005",
+            "travel-expense@2025.2#006",
+            "travel-expense@2025.2#008"
+          ],
+          "expected": [
+            "travel-expense@2026.1#005"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 7,
+          "offset_returned": 7,
+          "offset_failures": [],
+          "routes": {
+            "text": 21
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "te-approval-tier",
+          "query": "出差预算比较大时需要部门负责人还是分管副总审批",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "travel-expense@2026.1#003",
+          "hits": [
+            "travel-expense@2026.1#003",
+            "procurement-seat@2026.1#002",
+            "travel-expense@2026.1#013",
+            "travel-expense@2026.1#004",
+            "access-control@2026.1#007"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#003",
+            "travel-expense@2025.2#004",
+            "travel-expense@2025.2#011"
+          ],
+          "expected": [
+            "travel-expense@2026.1#003"
+          ],
+          "expected_superseded": [
+            "travel-expense@2025.2#003"
+          ],
+          "superseded_ok": true,
+          "version_errors": [],
+          "offset_verified": 8,
+          "offset_returned": 8,
+          "offset_failures": [],
+          "routes": {
+            "text": 30
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "te-meal-allowance",
+          "query": "国内出差吃饭补贴一天多少钱",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "travel-expense@2026.1#008",
+          "hits": [
+            "travel-expense@2026.1#008",
+            "travel-expense@2026.1#009",
+            "travel-expense@2026.1#005",
+            "travel-expense@2026.1#007",
+            "procurement-seat@2026.1#009"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#008",
+            "travel-expense@2025.2#005",
+            "travel-expense@2025.2#007"
+          ],
+          "expected": [
+            "travel-expense@2026.1#008"
+          ],
+          "expected_superseded": [
+            "travel-expense@2025.2#008"
+          ],
+          "superseded_ok": true,
+          "version_errors": [],
+          "offset_verified": 8,
+          "offset_returned": 8,
+          "offset_failures": [],
+          "routes": {
+            "text": 18
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "te-reimburse-deadline",
+          "query": "出差回来多久之内要报销",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "travel-expense@2026.1#010",
+          "hits": [
+            "travel-expense@2026.1#010",
+            "travel-expense@2026.1#008"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#009",
+            "travel-expense@2025.2#008"
+          ],
+          "expected": [
+            "travel-expense@2026.1#010"
+          ],
+          "expected_superseded": [
+            "travel-expense@2025.2#009"
+          ],
+          "superseded_ok": true,
+          "version_errors": [],
+          "offset_verified": 4,
+          "offset_returned": 4,
+          "offset_failures": [],
+          "routes": {
+            "text": 20
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "te-emergency",
+          "query": "线上出事来不及提前申请出差怎么办",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": false,
+          "rank": null,
+          "top1": null,
+          "hits": [],
+          "superseded": [],
+          "expected": [
+            "travel-expense@2026.1#004"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 0,
+          "offset_returned": 0,
+          "offset_failures": [],
+          "routes": {
+            "text": 24
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "home-owner",
+          "query": "差旅管理办法是哪个部门发布的",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "travel-expense@2026.1#013",
+          "hits": [
+            "travel-expense@2026.1#013",
+            "travel-expense@2026.1#008",
+            "travel-expense@2026.1#006"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#011",
+            "travel-expense@2025.2#006",
+            "travel-expense@2025.2#008"
+          ],
+          "expected": [
+            "travel-expense@2026.1#013"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 6,
+          "offset_returned": 6,
+          "offset_failures": [],
+          "routes": {
+            "text": 30
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "pc-seat-limit",
+          "query": "设计工具席位一个团队最多几个",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.1#005",
+          "hits": [
+            "procurement-seat@2026.1#005",
+            "procurement-seat@2026.1#001",
+            "procurement-seat@2026.1#004",
+            "procurement-seat@2026.1#009"
+          ],
+          "superseded": [],
+          "expected": [
+            "procurement-seat@2026.1#005"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 4,
+          "offset_returned": 4,
+          "offset_failures": [],
+          "routes": {
+            "text": 17
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "pc-idle-seat",
+          "query": "闲置的席位要多久退回",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.1#006",
+          "hits": [
+            "procurement-seat@2026.1#006",
+            "procurement-seat@2026.1#000",
+            "travel-expense@2026.1#010"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#009"
+          ],
+          "expected": [
+            "procurement-seat@2026.1#006"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 4,
+          "offset_returned": 4,
+          "offset_failures": [],
+          "routes": {
+            "text": 14
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "pc-refund",
+          "query": "买错了工具已经开通了还能退多少钱",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.1#009",
+          "hits": [
+            "procurement-seat@2026.1#009",
+            "travel-expense@2026.1#008"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#008"
+          ],
+          "expected": [
+            "procurement-seat@2026.1#009"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 3,
+          "offset_returned": 3,
+          "offset_failures": [],
+          "routes": {
+            "text": 16
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "pc-no-split",
+          "query": "账户余额不够能不能拆成几单下",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.1#010",
+          "hits": [
+            "procurement-seat@2026.1#010"
+          ],
+          "superseded": [],
+          "expected": [
+            "procurement-seat@2026.1#010"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 1,
+          "offset_returned": 1,
+          "offset_failures": [],
+          "routes": {
+            "text": 2
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "ac-onboarding-before-v3",
+          "query": "新人入职开通账号，主管批完还得手动开工吗？",
+          "as_of": "2026-10-29",
+          "doc_keys": [
+            "access-control"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.2#002",
+          "hits": [
+            "access-control@2026.2#002"
+          ],
+          "superseded": [
+            "access-control@2026.1#002"
+          ],
+          "expected": [
+            "access-control@2026.2#002"
+          ],
+          "expected_superseded": [
+            "access-control@2026.1#002"
+          ],
+          "superseded_ok": true,
+          "version_errors": [],
+          "offset_verified": 2,
+          "offset_returned": 2,
+          "offset_failures": [],
+          "routes": {
+            "text": 14
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "ac-onboarding-on-v3",
+          "query": "新人入职开通账号，主管批完还得手动开工吗？",
+          "as_of": "2026-10-30",
+          "doc_keys": [
+            "access-control"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.3#002",
+          "hits": [
+            "access-control@2026.3#002",
+            "access-control@2026.3#005"
+          ],
+          "superseded": [
+            "access-control@2026.2#002",
+            "access-control@2026.1#002",
+            "access-control@2026.2#005"
+          ],
+          "expected": [
+            "access-control@2026.3#002"
+          ],
+          "expected_superseded": [
+            "access-control@2026.2#002"
+          ],
+          "superseded_ok": true,
+          "version_errors": [],
+          "offset_verified": 5,
+          "offset_returned": 5,
+          "offset_failures": [],
+          "routes": {
+            "text": 24
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "ac-security-before-v3",
+          "query": "新人申请读写权限，部门主管审批后，还得信息安全再批一次吗？",
+          "as_of": "2026-10-29",
+          "doc_keys": [
+            "access-control"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.2#005",
+          "hits": [
+            "access-control@2026.2#005"
+          ],
+          "superseded": [
+            "access-control@2026.1#005"
+          ],
+          "expected": [
+            "access-control@2026.2#005"
+          ],
+          "expected_superseded": [
+            "access-control@2026.1#005"
+          ],
+          "superseded_ok": true,
+          "version_errors": [],
+          "offset_verified": 2,
+          "offset_returned": 2,
+          "offset_failures": [],
+          "routes": {
+            "text": 28
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "ac-security-on-v3",
+          "query": "新人申请读写权限，部门主管审批后，还得信息安全再批一次吗？",
+          "as_of": "2026-10-30",
+          "doc_keys": [
+            "access-control"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.3#005",
+          "hits": [
+            "access-control@2026.3#005",
+            "access-control@2026.3#002"
+          ],
+          "superseded": [
+            "access-control@2026.1#005",
+            "access-control@2026.2#005",
+            "access-control@2026.2#002",
+            "access-control@2026.1#002"
+          ],
+          "expected": [
+            "access-control@2026.3#005"
+          ],
+          "expected_superseded": [
+            "access-control@2026.2#005"
+          ],
+          "superseded_ok": true,
+          "version_errors": [],
+          "offset_verified": 6,
+          "offset_returned": 6,
+          "offset_failures": [],
+          "routes": {
+            "text": 30
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "pc-signoff-before-v3",
+          "query": "买软件正好五千元，还需要财务签字吗？",
+          "as_of": "2026-10-31",
+          "doc_keys": [
+            "procurement-seat"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.2#002",
+          "hits": [
+            "procurement-seat@2026.2#002"
+          ],
+          "superseded": [
+            "procurement-seat@2026.1#002"
+          ],
+          "expected": [
+            "procurement-seat@2026.2#002"
+          ],
+          "expected_superseded": [
+            "procurement-seat@2026.1#002"
+          ],
+          "superseded_ok": true,
+          "version_errors": [],
+          "offset_verified": 2,
+          "offset_returned": 2,
+          "offset_failures": [],
+          "routes": {
+            "text": 24
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "pc-signoff-on-v3",
+          "query": "买软件正好五千元，还需要财务签字吗？",
+          "as_of": "2026-11-01",
+          "doc_keys": [
+            "procurement-seat"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.3#002",
+          "hits": [
+            "procurement-seat@2026.3#002"
+          ],
+          "superseded": [
+            "procurement-seat@2026.1#002",
+            "procurement-seat@2026.2#002"
+          ],
+          "expected": [
+            "procurement-seat@2026.3#002"
+          ],
+          "expected_superseded": [
+            "procurement-seat@2026.2#002"
+          ],
+          "superseded_ok": true,
+          "version_errors": [],
+          "offset_verified": 3,
+          "offset_returned": 3,
+          "offset_failures": [],
+          "routes": {
+            "text": 30
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "pc-followup-over-threshold",
+          "query": "超了呢？",
+          "as_of": "2026-11-01",
+          "doc_keys": [
+            "procurement-seat"
+          ],
+          "extra_queries": [
+            "咱们买软件采购金额到多少要财务签字；超了呢？"
+          ],
+          "multi_turn": true,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.3#002",
+          "hits": [
+            "procurement-seat@2026.3#002",
+            "procurement-seat@2026.3#009"
+          ],
+          "superseded": [
+            "procurement-seat@2026.1#002",
+            "procurement-seat@2026.2#002",
+            "procurement-seat@2026.1#009",
+            "procurement-seat@2026.2#009"
+          ],
+          "expected": [
+            "procurement-seat@2026.3#002"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 6,
+          "offset_returned": 6,
+          "offset_failures": [],
+          "routes": {
+            "text_rewrite_1": 30
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "pc-followup-other-department",
+          "query": "跨部门呢？",
+          "as_of": "2026-11-01",
+          "doc_keys": [
+            "procurement-seat"
+          ],
+          "extra_queries": [
+            "替同事买席位,要有员工所属部门的代办范围吗；跨部门呢？"
+          ],
+          "multi_turn": true,
+          "hit": true,
+          "rank": 4,
+          "top1": "procurement-seat@2026.3#001",
+          "hits": [
+            "procurement-seat@2026.3#001",
+            "procurement-seat@2026.3#004",
+            "procurement-seat@2026.3#002",
+            "procurement-seat@2026.3#005",
+            "procurement-seat@2026.3#003"
+          ],
+          "superseded": [
+            "procurement-seat@2026.1#004",
+            "procurement-seat@2026.2#004",
+            "procurement-seat@2026.1#005",
+            "procurement-seat@2026.1#002",
+            "procurement-seat@2026.2#005",
+            "procurement-seat@2026.2#002",
+            "procurement-seat@2026.1#001",
+            "procurement-seat@2026.2#001"
+          ],
+          "expected": [
+            "procurement-seat@2026.3#005"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 13,
+          "offset_returned": 13,
+          "offset_failures": [],
+          "routes": {
+            "text": 13,
+            "text_rewrite_1": 30
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "ac-followup-intern",
+          "query": "实习生呢？",
+          "as_of": "2026-04-01",
+          "doc_keys": [
+            "access-control"
+          ],
+          "extra_queries": [
+            "新同事的账号有效期跟入职协议有关吗；实习生呢？"
+          ],
+          "multi_turn": true,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#003",
+          "hits": [
+            "access-control@2026.1#003"
+          ],
+          "superseded": [],
+          "expected": [
+            "access-control@2026.1#003"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 1,
+          "offset_returned": 1,
+          "offset_failures": [],
+          "routes": {
+            "text": 1,
+            "text_rewrite_1": 8
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "pc-followup-activated",
+          "query": "已经开通呢？",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [
+            "软件买错了,没开通的订单能申请全额退款吗；已经开通呢？"
+          ],
+          "multi_turn": true,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.1#009",
+          "hits": [
+            "procurement-seat@2026.1#009",
+            "access-control@2026.1#002",
+            "access-control@2026.1#000",
+            "access-control@2026.1#003",
+            "access-control@2026.1#004"
+          ],
+          "superseded": [],
+          "expected": [
+            "procurement-seat@2026.1#009"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 5,
+          "offset_returned": 5,
+          "offset_failures": [],
+          "routes": {
+            "text": 5,
+            "text_rewrite_1": 26
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "ac-followup-expired-prod",
+          "query": "到期了怎么办？",
+          "as_of": "2026-04-01",
+          "doc_keys": [
+            "access-control"
+          ],
+          "extra_queries": [
+            "临时申请的生产环境权限,最多批多少天；到期了怎么办？"
+          ],
+          "multi_turn": true,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#006",
+          "hits": [
+            "access-control@2026.1#006",
+            "access-control@2026.1#003"
+          ],
+          "superseded": [],
+          "expected": [
+            "access-control@2026.1#006"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 2,
+          "offset_returned": 2,
+          "offset_failures": [],
+          "routes": {
+            "text": 2,
+            "text_rewrite_1": 14
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "pc-followup-seat-offboarding",
+          "query": "离职呢？",
+          "as_of": "2026-04-01",
+          "doc_keys": [
+            "procurement-seat"
+          ],
+          "extra_queries": [
+            "员工转出项目组,名下的软件席位要在几天内解绑回收；离职呢？"
+          ],
+          "multi_turn": true,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.1#007",
+          "hits": [
+            "procurement-seat@2026.1#007"
+          ],
+          "superseded": [],
+          "expected": [
+            "procurement-seat@2026.1#007"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 1,
+          "offset_returned": 1,
+          "offset_failures": [],
+          "routes": {
+            "text": 1,
+            "text_rewrite_1": 12
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "te-followup-late-expense",
+          "query": "逾期了怎么处理？",
+          "as_of": "2026-04-01",
+          "doc_keys": [
+            "travel-expense"
+          ],
+          "extra_queries": [
+            "出差回来,报销申请最晚什么时候交；逾期了怎么处理？"
+          ],
+          "multi_turn": true,
+          "hit": true,
+          "rank": 2,
+          "top1": "travel-expense@2026.1#012",
+          "hits": [
+            "travel-expense@2026.1#012",
+            "travel-expense@2026.1#010"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#009"
+          ],
+          "expected": [
+            "travel-expense@2026.1#010"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 3,
+          "offset_returned": 3,
+          "offset_failures": [],
+          "routes": {
+            "text": 1,
+            "text_rewrite_1": 19
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "ac-followup-contractor",
+          "query": "外包呢？",
+          "as_of": "2026-04-01",
+          "doc_keys": [
+            "access-control"
+          ],
+          "extra_queries": [
+            "实习人员的账号有效期能比协议长吗；外包呢？"
+          ],
+          "multi_turn": true,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#003",
+          "hits": [
+            "access-control@2026.1#003"
+          ],
+          "superseded": [],
+          "expected": [
+            "access-control@2026.1#003"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 1,
+          "offset_returned": 1,
+          "offset_failures": [],
+          "routes": {
+            "text": 1,
+            "text_rewrite_1": 8
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "pc-dual-approval-same-person",
+          "query": "高额采购要过两道审批，主管兼财务能一个人签完吗？",
+          "as_of": "2026-11-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.3#002",
+          "hits": [
+            "procurement-seat@2026.3#002",
+            "preview-read@2026.1#002"
+          ],
+          "superseded": [
+            "procurement-seat@2026.1#002",
+            "procurement-seat@2026.2#002"
+          ],
+          "expected": [
+            "procurement-seat@2026.3#002"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 4,
+          "offset_returned": 4,
+          "offset_failures": [],
+          "routes": {
+            "text": 30
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "pc-dual-approval-first-step",
+          "query": "大额买软件是先找领导确认业务必要性，还是直接找财务批？",
+          "as_of": "2026-11-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.3#002",
+          "hits": [
+            "procurement-seat@2026.3#002",
+            "access-control@2026.3#006",
+            "procurement-seat@2026.3#009",
+            "procurement-seat@2026.3#003"
+          ],
+          "superseded": [
+            "access-control@2026.1#006",
+            "access-control@2026.2#006",
+            "procurement-seat@2026.1#002",
+            "procurement-seat@2026.2#002",
+            "procurement-seat@2026.1#003",
+            "procurement-seat@2026.2#003"
+          ],
+          "expected": [
+            "procurement-seat@2026.3#002"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 10,
+          "offset_returned": 10,
+          "offset_failures": [],
+          "routes": {
+            "text": 30
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "pc-buy-for-other-team",
+          "query": "帮别的部门同事买软件席位，要有他们部门的代办权限吗？",
+          "as_of": "2026-11-01",
+          "doc_keys": [
+            "procurement-seat"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": false,
+          "rank": null,
+          "top1": "procurement-seat@2026.3#002",
+          "hits": [
+            "procurement-seat@2026.3#002"
+          ],
+          "superseded": [
+            "procurement-seat@2026.1#002",
+            "procurement-seat@2026.2#002"
+          ],
+          "expected": [
+            "procurement-seat@2026.3#005"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 3,
+          "offset_returned": 3,
+          "offset_failures": [],
+          "routes": {
+            "text": 30
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "ac-onboarding-other-team",
+          "query": "HR 能帮另一个部门的新人办入职开通吗，还是得在自己的职责范围内？",
+          "as_of": "2026-10-30",
+          "doc_keys": [
+            "access-control"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.3#002",
+          "hits": [
+            "access-control@2026.3#002",
+            "access-control@2026.3#005"
+          ],
+          "superseded": [
+            "access-control@2026.2#002",
+            "access-control@2026.1#002",
+            "access-control@2026.2#005",
+            "access-control@2026.1#005"
+          ],
+          "expected": [
+            "access-control@2026.3#002"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 6,
+          "offset_returned": 6,
+          "offset_failures": [],
+          "routes": {
+            "text": 27
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "pc-unopened-refund-window",
+          "query": "软件订单一直没开通，过了几天就不能申请退费了？",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.1#009",
+          "hits": [
+            "procurement-seat@2026.1#009"
+          ],
+          "superseded": [],
+          "expected": [
+            "procurement-seat@2026.1#009"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 1,
+          "offset_returned": 1,
+          "offset_failures": [],
+          "routes": {
+            "text": 26
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "pc-refund-after-unbinding",
+          "query": "席位开过又解绑了，能当成从没开通过的订单退款吗？",
+          "as_of": "2026-11-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.3#009",
+          "hits": [
+            "procurement-seat@2026.3#009",
+            "procurement-seat@2026.3#010"
+          ],
+          "superseded": [
+            "procurement-seat@2026.1#009",
+            "procurement-seat@2026.2#009",
+            "procurement-seat@2026.1#010",
+            "procurement-seat@2026.2#010"
+          ],
+          "expected": [
+            "procurement-seat@2026.3#009"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 6,
+          "offset_returned": 6,
+          "offset_failures": [],
+          "routes": {
+            "text": 30
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "pc-refund-months-left",
+          "query": "订阅已经激活了，退钱是看还剩几个月服务期吗？",
+          "as_of": "2026-04-01",
+          "doc_keys": [
+            "procurement-seat"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.1#009",
+          "hits": [
+            "procurement-seat@2026.1#009"
+          ],
+          "superseded": [],
+          "expected": [
+            "procurement-seat@2026.1#009"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 1,
+          "offset_returned": 1,
+          "offset_failures": [],
+          "routes": {
+            "text": 2
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "pc-unassigned-seat-deadline",
+          "query": "买了软件许可还没分给人，空着的席位得在几天内转给别人？",
+          "as_of": "2026-04-01",
+          "doc_keys": [
+            "procurement-seat"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": false,
+          "rank": null,
+          "top1": null,
+          "hits": [],
+          "superseded": [],
+          "expected": [
+            "procurement-seat@2026.1#006"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 0,
+          "offset_returned": 0,
+          "offset_failures": [],
+          "routes": {
+            "text": 12
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "pc-reuse-idle-license",
+          "query": "有现成的空闲许可，软件席位分给同事还要扣钱吗？",
+          "as_of": "2026-11-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.3#006",
+          "hits": [
+            "procurement-seat@2026.3#006",
+            "procurement-seat@2026.3#005"
+          ],
+          "superseded": [
+            "procurement-seat@2026.1#006",
+            "procurement-seat@2026.2#006",
+            "procurement-seat@2026.1#005",
+            "procurement-seat@2026.2#005"
+          ],
+          "expected": [
+            "procurement-seat@2026.3#006"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 6,
+          "offset_returned": 6,
+          "offset_failures": [],
+          "routes": {
+            "text": 30
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "pc-recover-seat-on-transfer",
+          "query": "同事转出项目组了，他的软件席位多久必须收回来？",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.1#007",
+          "hits": [
+            "procurement-seat@2026.1#007"
+          ],
+          "superseded": [],
+          "expected": [
+            "procurement-seat@2026.1#007"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 1,
+          "offset_returned": 1,
+          "offset_failures": [],
+          "routes": {
+            "text": 14
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "ac-disable-on-last-day",
+          "query": "同事今天办离职，谁负责停掉账号并收回访问权限？",
+          "as_of": "2026-04-01",
+          "doc_keys": [
+            "access-control"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#008",
+          "hits": [
+            "access-control@2026.1#008"
+          ],
+          "superseded": [],
+          "expected": [
+            "access-control@2026.1#008"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 1,
+          "offset_returned": 1,
+          "offset_failures": [],
+          "routes": {
+            "text": 14
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "ac-recover-after-transfer",
+          "query": "换岗之后，原岗位的权限还可以留几天才回收？",
+          "as_of": "2026-04-01",
+          "doc_keys": [
+            "access-control"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#009",
+          "hits": [
+            "access-control@2026.1#009"
+          ],
+          "superseded": [],
+          "expected": [
+            "access-control@2026.1#009"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 1,
+          "offset_returned": 1,
+          "offset_failures": [],
+          "routes": {
+            "text": 14
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "ac-admin-review-cadence",
+          "query": "管理员权限是每季度查一次，还是跟全量权限一起年底再查？",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#010",
+          "hits": [
+            "access-control@2026.1#010"
+          ],
+          "superseded": [],
+          "expected": [
+            "access-control@2026.1#010"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 1,
+          "offset_returned": 1,
+          "offset_failures": [],
+          "routes": {
+            "text": 30
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "ac-review-unowned-access",
+          "query": "权限盘点时发现找不到负责人的无主权限，可以直接清空吗？",
+          "as_of": "2026-10-30",
+          "doc_keys": [
+            "access-control"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.3#010",
+          "hits": [
+            "access-control@2026.3#010"
+          ],
+          "superseded": [
+            "access-control@2026.1#010",
+            "access-control@2026.2#010"
+          ],
+          "expected": [
+            "access-control@2026.3#010"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 3,
+          "offset_returned": 3,
+          "offset_failures": [],
+          "routes": {
+            "text": 30
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "ac-prod-no-auto-renewal",
+          "query": "线上生产环境的授权到期后会自动延长，还是得重走申请？",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#006",
+          "hits": [
+            "access-control@2026.1#006",
+            "access-control@2026.1#003"
+          ],
+          "superseded": [],
+          "expected": [
+            "access-control@2026.1#006"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 2,
+          "offset_returned": 2,
+          "offset_failures": [],
+          "routes": {
+            "text": 17
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "ac-vendor-contract-end",
+          "query": "外包合同结束了，外包同事的账号还可以继续用吗？",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#003",
+          "hits": [
+            "access-control@2026.1#003"
+          ],
+          "superseded": [],
+          "expected": [
+            "access-control@2026.1#003"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 1,
+          "offset_returned": 1,
+          "offset_failures": [],
+          "routes": {
+            "text": 11
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "te-expense-receipt-screenshot",
+          "query": "差旅报销只留了电子发票截图，能当原件交吗？",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "travel-expense@2026.1#011",
+          "hits": [
+            "travel-expense@2026.1#011"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#010"
+          ],
+          "expected": [
+            "travel-expense@2026.1#011"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 2,
+          "offset_returned": 2,
+          "offset_failures": [],
+          "routes": {
+            "text": 27
+          },
+          "degraded_routes": {}
+        },
+        {
+          "id": "te-after-new-year",
+          "query": "去年年底出差，跨年了最晚要在几月几号前报销？",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": false,
+          "rank": null,
+          "top1": null,
+          "hits": [],
+          "superseded": [],
+          "expected": [
+            "travel-expense@2026.1#010"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 0,
+          "offset_returned": 0,
+          "offset_failures": [],
+          "routes": {
+            "text": 20
+          },
+          "degraded_routes": {}
+        }
+      ],
+      "prefixes_enabled": true,
+      "prefix_source": "source-template"
+    },
+    {
+      "n": 48,
+      "recall": 0.9166666666666666,
+      "mrr": 0.8819444444444445,
+      "top1": 0.8541666666666666,
+      "top3": 0.9166666666666666,
+      "version_conflict": 1.0,
+      "version_checked": 10,
+      "offset_verified": 167,
+      "offset_returned": 167,
+      "offset_accuracy": 1.0,
+      "mode": "online-hybrid",
+      "embedder": "dashscope:text-embedding-v3",
+      "top_k": 5,
+      "retrieved_top_k": 5,
+      "chunks": 112,
+      "single_turn": {
+        "n": 40,
+        "recall": 0.9,
+        "mrr": 0.8875,
+        "top1": 0.875,
+        "top3": 0.9,
+        "version_conflict": 1.0,
+        "version_checked": 10,
+        "offset_verified": 133,
+        "offset_returned": 133,
+        "offset_accuracy": 1.0
+      },
+      "multi_turn": {
+        "n": 8,
+        "recall": 1.0,
+        "mrr": 0.8541666666666666,
+        "top1": 0.75,
+        "top3": 1.0,
+        "version_conflict": null,
+        "version_checked": 0,
+        "offset_verified": 34,
+        "offset_returned": 34,
+        "offset_accuracy": 1.0
+      },
+      "rewritten_queries": 8,
+      "nonempty_routes": {
+        "text": 47,
+        "vector": 48,
+        "text_rewrite_1": 8,
+        "vector_rewrite_1": 8
+      },
+      "failed_routes": {},
+      "rows": [
+        {
+          "id": "ac-intern-duration",
+          "query": "实习生的账号最长多久失效",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#003",
+          "hits": [
+            "access-control@2026.1#003",
+            "travel-expense@2026.1#000",
+            "access-control@2026.1#000"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#000"
+          ],
+          "expected": [
+            "access-control@2026.1#003"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 4,
+          "offset_returned": 4,
+          "offset_failures": [],
+          "routes": {
+            "text": 12,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "ac-prod-permission",
+          "query": "生产环境权限最长多少天，到期怎么办",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#006",
+          "hits": [
+            "access-control@2026.1#006",
+            "access-control@2026.1#003"
+          ],
+          "superseded": [],
+          "expected": [
+            "access-control@2026.1#006"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 2,
+          "offset_returned": 2,
+          "offset_failures": [],
+          "routes": {
+            "text": 19,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "ac-batch",
+          "query": "一次性给 5 个人开权限需要谁批",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#007",
+          "hits": [
+            "access-control@2026.1#007",
+            "access-control@2026.1#010",
+            "access-control@2026.1#004"
+          ],
+          "superseded": [],
+          "expected": [
+            "access-control@2026.1#007"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 3,
+          "offset_returned": 3,
+          "offset_failures": [],
+          "routes": {
+            "text": 22,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "ac-offboarding",
+          "query": "员工离职当天账号要处理吗",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#008",
+          "hits": [
+            "access-control@2026.1#008",
+            "access-control@2026.1#002",
+            "access-control@2026.1#012",
+            "procurement-seat@2026.1#007"
+          ],
+          "superseded": [],
+          "expected": [
+            "access-control@2026.1#008"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 4,
+          "offset_returned": 4,
+          "offset_failures": [],
+          "routes": {
+            "text": 17,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "ac-review",
+          "query": "权限多久复核一次",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#010",
+          "hits": [
+            "access-control@2026.1#010",
+            "access-control@2026.1#007",
+            "travel-expense@2026.1#010"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#009"
+          ],
+          "expected": [
+            "access-control@2026.1#010"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 4,
+          "offset_returned": 4,
+          "offset_failures": [],
+          "routes": {
+            "text": 16,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "te-hotel-current",
+          "query": "去上海出差住宿一晚最多能报多少",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "travel-expense@2026.1#005",
+          "hits": [
+            "travel-expense@2026.1#005"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#005"
+          ],
+          "expected": [
+            "travel-expense@2026.1#005"
+          ],
+          "expected_superseded": [
+            "travel-expense@2025.2#005"
+          ],
+          "superseded_ok": true,
+          "version_errors": [],
+          "offset_verified": 2,
+          "offset_returned": 2,
+          "offset_failures": [],
+          "routes": {
+            "text": 21,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "te-lodging-other-city",
+          "query": "去合肥出差住宿标准是多少",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "travel-expense@2026.1#005",
+          "hits": [
+            "travel-expense@2026.1#005",
+            "travel-expense@2026.1#006",
+            "travel-expense@2026.1#008",
+            "travel-expense@2026.1#012"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#005",
+            "travel-expense@2025.2#006",
+            "travel-expense@2025.2#008"
+          ],
+          "expected": [
+            "travel-expense@2026.1#005"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 7,
+          "offset_returned": 7,
+          "offset_failures": [],
+          "routes": {
+            "text": 21,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "te-approval-tier",
+          "query": "出差预算比较大时需要部门负责人还是分管副总审批",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "travel-expense@2026.1#003",
+          "hits": [
+            "travel-expense@2026.1#003",
+            "travel-expense@2026.1#004",
+            "procurement-seat@2026.1#002",
+            "travel-expense@2026.1#013",
+            "access-control@2026.1#007"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#003",
+            "travel-expense@2025.2#004",
+            "travel-expense@2025.2#011"
+          ],
+          "expected": [
+            "travel-expense@2026.1#003"
+          ],
+          "expected_superseded": [
+            "travel-expense@2025.2#003"
+          ],
+          "superseded_ok": true,
+          "version_errors": [],
+          "offset_verified": 8,
+          "offset_returned": 8,
+          "offset_failures": [],
+          "routes": {
+            "text": 30,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "te-meal-allowance",
+          "query": "国内出差吃饭补贴一天多少钱",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "travel-expense@2026.1#008",
+          "hits": [
+            "travel-expense@2026.1#008",
+            "travel-expense@2026.1#005",
+            "travel-expense@2026.1#009",
+            "travel-expense@2026.1#007",
+            "procurement-seat@2026.1#009"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#008",
+            "travel-expense@2025.2#005",
+            "travel-expense@2025.2#007"
+          ],
+          "expected": [
+            "travel-expense@2026.1#008"
+          ],
+          "expected_superseded": [
+            "travel-expense@2025.2#008"
+          ],
+          "superseded_ok": true,
+          "version_errors": [],
+          "offset_verified": 8,
+          "offset_returned": 8,
+          "offset_failures": [],
+          "routes": {
+            "text": 18,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "te-reimburse-deadline",
+          "query": "出差回来多久之内要报销",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "travel-expense@2026.1#010",
+          "hits": [
+            "travel-expense@2026.1#010",
+            "travel-expense@2026.1#008"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#009",
+            "travel-expense@2025.2#008"
+          ],
+          "expected": [
+            "travel-expense@2026.1#010"
+          ],
+          "expected_superseded": [
+            "travel-expense@2025.2#009"
+          ],
+          "superseded_ok": true,
+          "version_errors": [],
+          "offset_verified": 4,
+          "offset_returned": 4,
+          "offset_failures": [],
+          "routes": {
+            "text": 20,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "te-emergency",
+          "query": "线上出事来不及提前申请出差怎么办",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": false,
+          "rank": null,
+          "top1": null,
+          "hits": [],
+          "superseded": [],
+          "expected": [
+            "travel-expense@2026.1#004"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 0,
+          "offset_returned": 0,
+          "offset_failures": [],
+          "routes": {
+            "text": 24,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "home-owner",
+          "query": "差旅管理办法是哪个部门发布的",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "travel-expense@2026.1#013",
+          "hits": [
+            "travel-expense@2026.1#013",
+            "travel-expense@2026.1#006",
+            "travel-expense@2026.1#008"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#011",
+            "travel-expense@2025.2#006",
+            "travel-expense@2025.2#008"
+          ],
+          "expected": [
+            "travel-expense@2026.1#013"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 6,
+          "offset_returned": 6,
+          "offset_failures": [],
+          "routes": {
+            "text": 30,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "pc-seat-limit",
+          "query": "设计工具席位一个团队最多几个",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.1#005",
+          "hits": [
+            "procurement-seat@2026.1#005",
+            "procurement-seat@2026.1#001",
+            "procurement-seat@2026.1#004",
+            "procurement-seat@2026.1#009"
+          ],
+          "superseded": [],
+          "expected": [
+            "procurement-seat@2026.1#005"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 4,
+          "offset_returned": 4,
+          "offset_failures": [],
+          "routes": {
+            "text": 17,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "pc-idle-seat",
+          "query": "闲置的席位要多久退回",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.1#006",
+          "hits": [
+            "procurement-seat@2026.1#006",
+            "procurement-seat@2026.1#000",
+            "travel-expense@2026.1#010"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#009"
+          ],
+          "expected": [
+            "procurement-seat@2026.1#006"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 4,
+          "offset_returned": 4,
+          "offset_failures": [],
+          "routes": {
+            "text": 14,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "pc-refund",
+          "query": "买错了工具已经开通了还能退多少钱",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.1#009",
+          "hits": [
+            "procurement-seat@2026.1#009",
+            "travel-expense@2026.1#008"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#008"
+          ],
+          "expected": [
+            "procurement-seat@2026.1#009"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 3,
+          "offset_returned": 3,
+          "offset_failures": [],
+          "routes": {
+            "text": 16,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "pc-no-split",
+          "query": "账户余额不够能不能拆成几单下",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.1#010",
+          "hits": [
+            "procurement-seat@2026.1#010"
+          ],
+          "superseded": [],
+          "expected": [
+            "procurement-seat@2026.1#010"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 1,
+          "offset_returned": 1,
+          "offset_failures": [],
+          "routes": {
+            "text": 2,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "ac-onboarding-before-v3",
+          "query": "新人入职开通账号，主管批完还得手动开工吗？",
+          "as_of": "2026-10-29",
+          "doc_keys": [
+            "access-control"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.2#002",
+          "hits": [
+            "access-control@2026.2#002"
+          ],
+          "superseded": [
+            "access-control@2026.1#002"
+          ],
+          "expected": [
+            "access-control@2026.2#002"
+          ],
+          "expected_superseded": [
+            "access-control@2026.1#002"
+          ],
+          "superseded_ok": true,
+          "version_errors": [],
+          "offset_verified": 2,
+          "offset_returned": 2,
+          "offset_failures": [],
+          "routes": {
+            "text": 14,
+            "vector": 28
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "ac-onboarding-on-v3",
+          "query": "新人入职开通账号，主管批完还得手动开工吗？",
+          "as_of": "2026-10-30",
+          "doc_keys": [
+            "access-control"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.3#002",
+          "hits": [
+            "access-control@2026.3#002",
+            "access-control@2026.3#005"
+          ],
+          "superseded": [
+            "access-control@2026.2#002",
+            "access-control@2026.1#002",
+            "access-control@2026.2#005"
+          ],
+          "expected": [
+            "access-control@2026.3#002"
+          ],
+          "expected_superseded": [
+            "access-control@2026.2#002"
+          ],
+          "superseded_ok": true,
+          "version_errors": [],
+          "offset_verified": 5,
+          "offset_returned": 5,
+          "offset_failures": [],
+          "routes": {
+            "text": 24,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "ac-security-before-v3",
+          "query": "新人申请读写权限，部门主管审批后，还得信息安全再批一次吗？",
+          "as_of": "2026-10-29",
+          "doc_keys": [
+            "access-control"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.2#005",
+          "hits": [
+            "access-control@2026.2#005"
+          ],
+          "superseded": [
+            "access-control@2026.1#005"
+          ],
+          "expected": [
+            "access-control@2026.2#005"
+          ],
+          "expected_superseded": [
+            "access-control@2026.1#005"
+          ],
+          "superseded_ok": true,
+          "version_errors": [],
+          "offset_verified": 2,
+          "offset_returned": 2,
+          "offset_failures": [],
+          "routes": {
+            "text": 28,
+            "vector": 28
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "ac-security-on-v3",
+          "query": "新人申请读写权限，部门主管审批后，还得信息安全再批一次吗？",
+          "as_of": "2026-10-30",
+          "doc_keys": [
+            "access-control"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.3#005",
+          "hits": [
+            "access-control@2026.3#005",
+            "access-control@2026.3#002"
+          ],
+          "superseded": [
+            "access-control@2026.1#005",
+            "access-control@2026.2#005",
+            "access-control@2026.2#002",
+            "access-control@2026.1#002"
+          ],
+          "expected": [
+            "access-control@2026.3#005"
+          ],
+          "expected_superseded": [
+            "access-control@2026.2#005"
+          ],
+          "superseded_ok": true,
+          "version_errors": [],
+          "offset_verified": 6,
+          "offset_returned": 6,
+          "offset_failures": [],
+          "routes": {
+            "text": 30,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "pc-signoff-before-v3",
+          "query": "买软件正好五千元，还需要财务签字吗？",
+          "as_of": "2026-10-31",
+          "doc_keys": [
+            "procurement-seat"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.2#002",
+          "hits": [
+            "procurement-seat@2026.2#002"
+          ],
+          "superseded": [
+            "procurement-seat@2026.1#002"
+          ],
+          "expected": [
+            "procurement-seat@2026.2#002"
+          ],
+          "expected_superseded": [
+            "procurement-seat@2026.1#002"
+          ],
+          "superseded_ok": true,
+          "version_errors": [],
+          "offset_verified": 2,
+          "offset_returned": 2,
+          "offset_failures": [],
+          "routes": {
+            "text": 24,
+            "vector": 24
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "pc-signoff-on-v3",
+          "query": "买软件正好五千元，还需要财务签字吗？",
+          "as_of": "2026-11-01",
+          "doc_keys": [
+            "procurement-seat"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.3#002",
+          "hits": [
+            "procurement-seat@2026.3#002"
+          ],
+          "superseded": [
+            "procurement-seat@2026.1#002",
+            "procurement-seat@2026.2#002"
+          ],
+          "expected": [
+            "procurement-seat@2026.3#002"
+          ],
+          "expected_superseded": [
+            "procurement-seat@2026.2#002"
+          ],
+          "superseded_ok": true,
+          "version_errors": [],
+          "offset_verified": 3,
+          "offset_returned": 3,
+          "offset_failures": [],
+          "routes": {
+            "text": 30,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "pc-followup-over-threshold",
+          "query": "超了呢？",
+          "as_of": "2026-11-01",
+          "doc_keys": [
+            "procurement-seat"
+          ],
+          "extra_queries": [
+            "咱们买软件采购金额到多少要财务签字；超了呢？"
+          ],
+          "multi_turn": true,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.3#002",
+          "hits": [
+            "procurement-seat@2026.3#002",
+            "procurement-seat@2026.3#009"
+          ],
+          "superseded": [
+            "procurement-seat@2026.2#002",
+            "procurement-seat@2026.1#002",
+            "procurement-seat@2026.1#009",
+            "procurement-seat@2026.2#009"
+          ],
+          "expected": [
+            "procurement-seat@2026.3#002"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 6,
+          "offset_returned": 6,
+          "offset_failures": [],
+          "routes": {
+            "vector": 30,
+            "text_rewrite_1": 30,
+            "vector_rewrite_1": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "pc-followup-other-department",
+          "query": "跨部门呢？",
+          "as_of": "2026-11-01",
+          "doc_keys": [
+            "procurement-seat"
+          ],
+          "extra_queries": [
+            "替同事买席位,要有员工所属部门的代办范围吗；跨部门呢？"
+          ],
+          "multi_turn": true,
+          "hit": true,
+          "rank": 3,
+          "top1": "procurement-seat@2026.3#001",
+          "hits": [
+            "procurement-seat@2026.3#001",
+            "procurement-seat@2026.3#002",
+            "procurement-seat@2026.3#005",
+            "procurement-seat@2026.3#003",
+            "procurement-seat@2026.3#004"
+          ],
+          "superseded": [
+            "procurement-seat@2026.2#002",
+            "procurement-seat@2026.1#005",
+            "procurement-seat@2026.1#002",
+            "procurement-seat@2026.2#005",
+            "procurement-seat@2026.1#004",
+            "procurement-seat@2026.2#004",
+            "procurement-seat@2026.2#001",
+            "procurement-seat@2026.1#001",
+            "procurement-seat@2026.1#003",
+            "procurement-seat@2026.2#003"
+          ],
+          "expected": [
+            "procurement-seat@2026.3#005"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 15,
+          "offset_returned": 15,
+          "offset_failures": [],
+          "routes": {
+            "text": 13,
+            "vector": 30,
+            "text_rewrite_1": 30,
+            "vector_rewrite_1": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "ac-followup-intern",
+          "query": "实习生呢？",
+          "as_of": "2026-04-01",
+          "doc_keys": [
+            "access-control"
+          ],
+          "extra_queries": [
+            "新同事的账号有效期跟入职协议有关吗；实习生呢？"
+          ],
+          "multi_turn": true,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#003",
+          "hits": [
+            "access-control@2026.1#003"
+          ],
+          "superseded": [],
+          "expected": [
+            "access-control@2026.1#003"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 1,
+          "offset_returned": 1,
+          "offset_failures": [],
+          "routes": {
+            "text": 1,
+            "vector": 14,
+            "text_rewrite_1": 8,
+            "vector_rewrite_1": 14
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "pc-followup-activated",
+          "query": "已经开通呢？",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [
+            "软件买错了,没开通的订单能申请全额退款吗；已经开通呢？"
+          ],
+          "multi_turn": true,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.1#009",
+          "hits": [
+            "procurement-seat@2026.1#009",
+            "access-control@2026.1#002",
+            "access-control@2026.1#003",
+            "access-control@2026.1#004",
+            "access-control@2026.1#000"
+          ],
+          "superseded": [],
+          "expected": [
+            "procurement-seat@2026.1#009"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 5,
+          "offset_returned": 5,
+          "offset_failures": [],
+          "routes": {
+            "text": 5,
+            "vector": 30,
+            "text_rewrite_1": 26,
+            "vector_rewrite_1": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "ac-followup-expired-prod",
+          "query": "到期了怎么办？",
+          "as_of": "2026-04-01",
+          "doc_keys": [
+            "access-control"
+          ],
+          "extra_queries": [
+            "临时申请的生产环境权限,最多批多少天；到期了怎么办？"
+          ],
+          "multi_turn": true,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#006",
+          "hits": [
+            "access-control@2026.1#006",
+            "access-control@2026.1#003"
+          ],
+          "superseded": [],
+          "expected": [
+            "access-control@2026.1#006"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 2,
+          "offset_returned": 2,
+          "offset_failures": [],
+          "routes": {
+            "text": 2,
+            "vector": 14,
+            "text_rewrite_1": 14,
+            "vector_rewrite_1": 14
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "pc-followup-seat-offboarding",
+          "query": "离职呢？",
+          "as_of": "2026-04-01",
+          "doc_keys": [
+            "procurement-seat"
+          ],
+          "extra_queries": [
+            "员工转出项目组,名下的软件席位要在几天内解绑回收；离职呢？"
+          ],
+          "multi_turn": true,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.1#007",
+          "hits": [
+            "procurement-seat@2026.1#007"
+          ],
+          "superseded": [],
+          "expected": [
+            "procurement-seat@2026.1#007"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 1,
+          "offset_returned": 1,
+          "offset_failures": [],
+          "routes": {
+            "text": 1,
+            "vector": 12,
+            "text_rewrite_1": 12,
+            "vector_rewrite_1": 12
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "te-followup-late-expense",
+          "query": "逾期了怎么处理？",
+          "as_of": "2026-04-01",
+          "doc_keys": [
+            "travel-expense"
+          ],
+          "extra_queries": [
+            "出差回来,报销申请最晚什么时候交；逾期了怎么处理？"
+          ],
+          "multi_turn": true,
+          "hit": true,
+          "rank": 2,
+          "top1": "travel-expense@2026.1#012",
+          "hits": [
+            "travel-expense@2026.1#012",
+            "travel-expense@2026.1#010"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#009"
+          ],
+          "expected": [
+            "travel-expense@2026.1#010"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 3,
+          "offset_returned": 3,
+          "offset_failures": [],
+          "routes": {
+            "text": 1,
+            "vector": 26,
+            "text_rewrite_1": 19,
+            "vector_rewrite_1": 26
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "ac-followup-contractor",
+          "query": "外包呢？",
+          "as_of": "2026-04-01",
+          "doc_keys": [
+            "access-control"
+          ],
+          "extra_queries": [
+            "实习人员的账号有效期能比协议长吗；外包呢？"
+          ],
+          "multi_turn": true,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#003",
+          "hits": [
+            "access-control@2026.1#003"
+          ],
+          "superseded": [],
+          "expected": [
+            "access-control@2026.1#003"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 1,
+          "offset_returned": 1,
+          "offset_failures": [],
+          "routes": {
+            "text": 1,
+            "vector": 14,
+            "text_rewrite_1": 8,
+            "vector_rewrite_1": 14
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "pc-dual-approval-same-person",
+          "query": "高额采购要过两道审批，主管兼财务能一个人签完吗？",
+          "as_of": "2026-11-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.3#002",
+          "hits": [
+            "procurement-seat@2026.3#002",
+            "preview-read@2026.1#002"
+          ],
+          "superseded": [
+            "procurement-seat@2026.2#002",
+            "procurement-seat@2026.1#002"
+          ],
+          "expected": [
+            "procurement-seat@2026.3#002"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 4,
+          "offset_returned": 4,
+          "offset_failures": [],
+          "routes": {
+            "text": 30,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "pc-dual-approval-first-step",
+          "query": "大额买软件是先找领导确认业务必要性，还是直接找财务批？",
+          "as_of": "2026-11-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.3#002",
+          "hits": [
+            "procurement-seat@2026.3#002",
+            "procurement-seat@2026.3#003",
+            "procurement-seat@2026.3#009",
+            "access-control@2026.3#006"
+          ],
+          "superseded": [
+            "procurement-seat@2026.2#002",
+            "procurement-seat@2026.1#002",
+            "procurement-seat@2026.1#003",
+            "procurement-seat@2026.2#003",
+            "access-control@2026.1#006",
+            "access-control@2026.2#006"
+          ],
+          "expected": [
+            "procurement-seat@2026.3#002"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 10,
+          "offset_returned": 10,
+          "offset_failures": [],
+          "routes": {
+            "text": 30,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "pc-buy-for-other-team",
+          "query": "帮别的部门同事买软件席位，要有他们部门的代办权限吗？",
+          "as_of": "2026-11-01",
+          "doc_keys": [
+            "procurement-seat"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": false,
+          "rank": null,
+          "top1": "procurement-seat@2026.3#002",
+          "hits": [
+            "procurement-seat@2026.3#002"
+          ],
+          "superseded": [
+            "procurement-seat@2026.2#002",
+            "procurement-seat@2026.1#002"
+          ],
+          "expected": [
+            "procurement-seat@2026.3#005"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 3,
+          "offset_returned": 3,
+          "offset_failures": [],
+          "routes": {
+            "text": 30,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "ac-onboarding-other-team",
+          "query": "HR 能帮另一个部门的新人办入职开通吗，还是得在自己的职责范围内？",
+          "as_of": "2026-10-30",
+          "doc_keys": [
+            "access-control"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.3#002",
+          "hits": [
+            "access-control@2026.3#002",
+            "access-control@2026.3#005"
+          ],
+          "superseded": [
+            "access-control@2026.2#002",
+            "access-control@2026.1#002",
+            "access-control@2026.2#005",
+            "access-control@2026.1#005"
+          ],
+          "expected": [
+            "access-control@2026.3#002"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 6,
+          "offset_returned": 6,
+          "offset_failures": [],
+          "routes": {
+            "text": 27,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "pc-unopened-refund-window",
+          "query": "软件订单一直没开通，过了几天就不能申请退费了？",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.1#009",
+          "hits": [
+            "procurement-seat@2026.1#009"
+          ],
+          "superseded": [],
+          "expected": [
+            "procurement-seat@2026.1#009"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 1,
+          "offset_returned": 1,
+          "offset_failures": [],
+          "routes": {
+            "text": 26,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "pc-refund-after-unbinding",
+          "query": "席位开过又解绑了，能当成从没开通过的订单退款吗？",
+          "as_of": "2026-11-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.3#009",
+          "hits": [
+            "procurement-seat@2026.3#009",
+            "procurement-seat@2026.3#010"
+          ],
+          "superseded": [
+            "procurement-seat@2026.1#009",
+            "procurement-seat@2026.2#009",
+            "procurement-seat@2026.2#010",
+            "procurement-seat@2026.1#010"
+          ],
+          "expected": [
+            "procurement-seat@2026.3#009"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 6,
+          "offset_returned": 6,
+          "offset_failures": [],
+          "routes": {
+            "text": 30,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "pc-refund-months-left",
+          "query": "订阅已经激活了，退钱是看还剩几个月服务期吗？",
+          "as_of": "2026-04-01",
+          "doc_keys": [
+            "procurement-seat"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.1#009",
+          "hits": [
+            "procurement-seat@2026.1#009"
+          ],
+          "superseded": [],
+          "expected": [
+            "procurement-seat@2026.1#009"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 1,
+          "offset_returned": 1,
+          "offset_failures": [],
+          "routes": {
+            "text": 2,
+            "vector": 12
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "pc-unassigned-seat-deadline",
+          "query": "买了软件许可还没分给人，空着的席位得在几天内转给别人？",
+          "as_of": "2026-04-01",
+          "doc_keys": [
+            "procurement-seat"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": false,
+          "rank": null,
+          "top1": null,
+          "hits": [],
+          "superseded": [],
+          "expected": [
+            "procurement-seat@2026.1#006"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 0,
+          "offset_returned": 0,
+          "offset_failures": [],
+          "routes": {
+            "text": 12,
+            "vector": 12
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "pc-reuse-idle-license",
+          "query": "有现成的空闲许可，软件席位分给同事还要扣钱吗？",
+          "as_of": "2026-11-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.3#006",
+          "hits": [
+            "procurement-seat@2026.3#006",
+            "procurement-seat@2026.3#005"
+          ],
+          "superseded": [
+            "procurement-seat@2026.1#006",
+            "procurement-seat@2026.2#006",
+            "procurement-seat@2026.1#005",
+            "procurement-seat@2026.2#005"
+          ],
+          "expected": [
+            "procurement-seat@2026.3#006"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 6,
+          "offset_returned": 6,
+          "offset_failures": [],
+          "routes": {
+            "text": 30,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "pc-recover-seat-on-transfer",
+          "query": "同事转出项目组了，他的软件席位多久必须收回来？",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "procurement-seat@2026.1#007",
+          "hits": [
+            "procurement-seat@2026.1#007"
+          ],
+          "superseded": [],
+          "expected": [
+            "procurement-seat@2026.1#007"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 1,
+          "offset_returned": 1,
+          "offset_failures": [],
+          "routes": {
+            "text": 14,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "ac-disable-on-last-day",
+          "query": "同事今天办离职，谁负责停掉账号并收回访问权限？",
+          "as_of": "2026-04-01",
+          "doc_keys": [
+            "access-control"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#008",
+          "hits": [
+            "access-control@2026.1#008"
+          ],
+          "superseded": [],
+          "expected": [
+            "access-control@2026.1#008"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 1,
+          "offset_returned": 1,
+          "offset_failures": [],
+          "routes": {
+            "text": 14,
+            "vector": 14
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "ac-recover-after-transfer",
+          "query": "换岗之后，原岗位的权限还可以留几天才回收？",
+          "as_of": "2026-04-01",
+          "doc_keys": [
+            "access-control"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#009",
+          "hits": [
+            "access-control@2026.1#009"
+          ],
+          "superseded": [],
+          "expected": [
+            "access-control@2026.1#009"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 1,
+          "offset_returned": 1,
+          "offset_failures": [],
+          "routes": {
+            "text": 14,
+            "vector": 14
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "ac-admin-review-cadence",
+          "query": "管理员权限是每季度查一次，还是跟全量权限一起年底再查？",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#010",
+          "hits": [
+            "access-control@2026.1#010"
+          ],
+          "superseded": [],
+          "expected": [
+            "access-control@2026.1#010"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 1,
+          "offset_returned": 1,
+          "offset_failures": [],
+          "routes": {
+            "text": 30,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "ac-review-unowned-access",
+          "query": "权限盘点时发现找不到负责人的无主权限，可以直接清空吗？",
+          "as_of": "2026-10-30",
+          "doc_keys": [
+            "access-control"
+          ],
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.3#010",
+          "hits": [
+            "access-control@2026.3#010"
+          ],
+          "superseded": [
+            "access-control@2026.1#010",
+            "access-control@2026.2#010"
+          ],
+          "expected": [
+            "access-control@2026.3#010"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 3,
+          "offset_returned": 3,
+          "offset_failures": [],
+          "routes": {
+            "text": 30,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "ac-prod-no-auto-renewal",
+          "query": "线上生产环境的授权到期后会自动延长，还是得重走申请？",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 2,
+          "top1": "access-control@2026.1#003",
+          "hits": [
+            "access-control@2026.1#003",
+            "access-control@2026.1#006"
+          ],
+          "superseded": [],
+          "expected": [
+            "access-control@2026.1#006"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 2,
+          "offset_returned": 2,
+          "offset_failures": [],
+          "routes": {
+            "text": 17,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "ac-vendor-contract-end",
+          "query": "外包合同结束了，外包同事的账号还可以继续用吗？",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "access-control@2026.1#003",
+          "hits": [
+            "access-control@2026.1#003"
+          ],
+          "superseded": [],
+          "expected": [
+            "access-control@2026.1#003"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 1,
+          "offset_returned": 1,
+          "offset_failures": [],
+          "routes": {
+            "text": 11,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "te-expense-receipt-screenshot",
+          "query": "差旅报销只留了电子发票截图，能当原件交吗？",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": true,
+          "rank": 1,
+          "top1": "travel-expense@2026.1#011",
+          "hits": [
+            "travel-expense@2026.1#011"
+          ],
+          "superseded": [
+            "travel-expense@2025.2#010"
+          ],
+          "expected": [
+            "travel-expense@2026.1#011"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 2,
+          "offset_returned": 2,
+          "offset_failures": [],
+          "routes": {
+            "text": 27,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        },
+        {
+          "id": "te-after-new-year",
+          "query": "去年年底出差，跨年了最晚要在几月几号前报销？",
+          "as_of": "2026-04-01",
+          "doc_keys": null,
+          "extra_queries": [],
+          "multi_turn": false,
+          "hit": false,
+          "rank": null,
+          "top1": null,
+          "hits": [],
+          "superseded": [],
+          "expected": [
+            "travel-expense@2026.1#010"
+          ],
+          "expected_superseded": [],
+          "superseded_ok": null,
+          "version_errors": [],
+          "offset_verified": 0,
+          "offset_returned": 0,
+          "offset_failures": [],
+          "routes": {
+            "text": 20,
+            "vector": 30
+          },
+          "degraded_routes": {},
+          "online_vector_state": "hybrid"
+        }
+      ],
+      "online_vector_states": {
+        "hybrid": 48
+      },
+      "prefixes_enabled": true,
+      "prefix_source": "source-template"
+    }
+  ],
+  "policy_chunks": {
+    "total": 112,
+    "embedded": 112
+  },
+  "embedding_requests": 69,
+  "embedding_failures": 0,
+  "embedding_stop": null,
+  "last_http_status": 200
+}

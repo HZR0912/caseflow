@@ -205,6 +205,44 @@ def load(cursor, settings, subject, call):
     return row, gate, grant, step, entry, expected, key
 
 
+def _expected_step_binding(row, step, expected):
+    arguments = step.model_dump(mode="json")["arguments"]
+    binding = {
+        "operation": step.operation,
+        "arguments_digest": arguments_digest(step.operation, arguments),
+    }
+    refund = (row["snapshot"].get("procurement") or {}).get("refund") or {}
+    policy = refund.get("policy")
+    if step.operation != "money.refund" or policy not in {"seat_refund_b1", "seat_refund_b2"}:
+        return binding
+
+    proof = refund.get("proof")
+    if not isinstance(proof, dict) or refund.get("proof_digest") != digest(proof):
+        raise GrantError(403, "provider_stage_call_mismatch")
+    args = {
+        "order_id": refund.get("order_id"),
+        "amount_cents": refund.get("amount_cents"),
+        "case_id": proof.get("case_id"),
+        "proof_digest": refund["proof_digest"],
+    }
+    review = {}
+    if policy == "seat_refund_b2":
+        review = {field: proof.get(field) for field in ("review_id", "decision_actor")}
+        if not all(isinstance(value, str) and value for value in review.values()):
+            raise GrantError(403, "provider_stage_call_mismatch")
+        args["review_id"] = review["review_id"]
+    if not args["case_id"] or args != arguments or args != expected:
+        raise GrantError(403, "provider_stage_call_mismatch")
+    binding["seat_refund"] = {
+        "policy": policy,
+        "proof_digest": args["proof_digest"],
+        "case_id": args["case_id"],
+        "arguments_digest": arguments_digest(step.operation, args),
+        **review,
+    }
+    return binding
+
+
 def validate_stage_call(store, settings, subject, call, operation, payload, key):
     with (
         store._connect() as conn,
@@ -246,13 +284,7 @@ def validate_stage_call(store, settings, subject, call, operation, payload, key)
             or key != stable_key
             or call.expires_at > gate["expires_at"].timestamp()
             or arguments_digest(operation, payload) != arguments_digest(operation, expected)
-            or grant.steps[step.id]
-            != {
-                "operation": step.operation,
-                "arguments_digest": arguments_digest(
-                    step.operation, step.model_dump(mode="json")["arguments"]
-                ),
-            }
+            or grant.steps[step.id] != _expected_step_binding(row, step, expected)
         ):
             raise GrantError(403, "provider_stage_call_mismatch")
         from core.assets.operations import ASSET_SCHEMAS

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ProcurementOutcome from './ProcurementOutcome.vue';
+import SeatRefundForm from './SeatRefundForm.vue';
 import BusinessSummary from './BusinessSummary.vue';
 import Field from './Field.vue';
 import DataState from './DataState.vue';
@@ -8,8 +9,13 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import EvidenceExcerpt from "./EvidenceExcerpt.vue";
 import { ApiError } from "./session";
 import {
+  clearWorkspaceAttempt,
+  persistWorkspaceAttempt,
   procurementWorkspacePath,
+  readWorkspaceAttempt,
+  workspaceAttemptSlot,
   type ProcurementWorkspaceState,
+  type WorkspaceSubmitAttempt,
 } from "./procurement-workspace-draft";
 import CorrectionPanel from "./CorrectionPanel.vue";
 import StageTimeline from "./StageTimeline.vue";
@@ -56,7 +62,9 @@ const structuredQuote = ref<StructuredQuote>();
 const workspaceQuoteSignature = ref("");
 const workspaceWriteFenced = ref(false);
 const workspaceRetryAvailable = ref(false);
-let workspaceAttempt: { path: string; init: RequestInit } | undefined;
+const workspaceSlot = computed(() => workspaceAttemptSlot(props.identity?.tenant, props.identity?.id, props.conversationId));
+let workspaceAttempt: WorkspaceSubmitAttempt | undefined;
+let workspaceStorageBlocked = false;
 const workspaceReady = computed(() => !workspaceWriteFenced.value && editableWorkspace.value &&
   workspaceQuoteSignature.value !== "" &&
   workspaceQuoteSignature.value === JSON.stringify(editedDemand()) &&
@@ -212,7 +220,8 @@ watch(refundableOrders, orders => {
 });
 const canRevise = computed(() => {
   const row = selected.value;
-  if (!row || selectedClosed.value || selectedHasPendingVerification.value || !caps.value.can_create) return false;
+  const linkedOriginal = workspacePath.value && (!workspaceState.value || row?.id === workspaceState.value.request_ref?.id);
+  if (linkedOriginal || !row || selectedClosed.value || selectedHasPendingVerification.value || !caps.value.can_create) return false;
   if (typeof row.can_revise === "boolean") return row.can_revise;
   return (
     row.requester === props.identity.id &&
@@ -347,7 +356,7 @@ async function submitBatch() {
   notice.value = `本批已提交审批：${batch.id}。`;
   await refresh();
 }
-const correction = ref<any>(props.correction || null);
+const correction = ref<any>(props.conversationId ? null : props.correction ?? null);
 const cancellationReason = ref("");
 let cancellationAttempt: { body: string; key: string } | null = null;
 let decisionAttempt: { body: string; key: string } | null = null;
@@ -453,11 +462,13 @@ const post = (value: unknown): RequestInit => ({
   body: JSON.stringify(value),
 });
 function editedDemand() {
+  const { assignment_intent, budget_cents } = workspaceState.value!.draft!;
   return {
-    ...workspaceState.value!.draft!,
+    assignment_intent,
+    budget_cents,
     purpose: purpose.value,
     lines: lines.value.map(({ item_id, quantity, assignee_ids, reuse }) => ({
-      item_id, quantity, assignee_ids, ...(reuse ? { reuse } : {}),
+      item_id, quantity, assignee_ids: [...assignee_ids], ...(reuse ? { reuse } : {}),
     })),
   };
 }
@@ -600,7 +611,7 @@ async function act(action: () => Promise<void>, allowDuringCheck = false) {
   } catch (e) {
     if (ticket === generation && (!concurrentRead || detailTicket === detailGeneration)) {
       if (!concurrentRead && workspacePath.value && !revisedFrom.value && e instanceof ApiError) {
-        if (e.status === 409) {
+        if (e.status === 409 && !(action === getQuotes && e.code === "procurement_insufficient_available_seats")) {
           workspaceWriteFenced.value = true;
           workspaceRetryAvailable.value = false;
         }
@@ -608,7 +619,7 @@ async function act(action: () => Promise<void>, allowDuringCheck = false) {
         if ([401, 403, 404, 410].includes(e.status)) {
           workspaceState.value = undefined;
           workspaceQuoteSignature.value = "";
-          workspaceAttempt = undefined;
+          workspaceRetryAvailable.value = false;
         }
       }
       error.value = e instanceof Error ? e.message : "采购操作失败";
@@ -856,9 +867,10 @@ async function load() {
   workspaceState.value = undefined;
   workspaceQuoteSignature.value = "";
   structuredQuote.value = undefined;
-  workspaceWriteFenced.value = false;
+  workspaceWriteFenced.value = Boolean(workspacePath.value);
   workspaceRetryAvailable.value = false;
   workspaceAttempt = undefined;
+  workspaceStorageBlocked = false;
   selected.value = null;
   account.value = null;
   policy.value = null;
@@ -885,7 +897,11 @@ async function load() {
     thresholdYuan.value = centsToYuan(policy.value.threshold_cents);
     return;
   }
-  if (permissions.can_create) readAttempts();
+  if (permissions.can_create) {
+    if (workspacePath.value) await restoreWorkspaceAttempt(ticket);
+    if (ticket !== generation) return;
+    readAttempts();
+  }
   const reads = await Promise.allSettled([
     props.api("/v1/procurement/catalog").then((v) => {
       if (ticket === generation) items.value = v.items;
@@ -914,9 +930,10 @@ async function load() {
   );
   if (failure && ticket === generation)
     error.value = String(failure.reason?.message || failure.reason);
-  if (ticket === generation && correction.value)
+  if (ticket === generation && !workspacePath.value && correction.value)
     await resumeCorrection(correction.value);
-  if (ticket === generation && workspacePath.value && permissions.can_create && !failure) {
+  if (ticket === generation && workspacePath.value && permissions.can_create && !failure &&
+      !workspaceWriteFenced.value && !workspaceState.value) {
     const state: ProcurementWorkspaceState = await props.api(workspacePath.value);
     if (ticket !== generation) return;
     await showWorkspaceState(state);
@@ -930,24 +947,45 @@ async function showWorkspaceState(state: NonNullable<typeof workspaceState.value
     purpose.value = state.draft.purpose;
   }
 }
+async function restoreWorkspaceAttempt(ticket: number) {
+  const slot = workspaceSlot.value;
+  if (!slot) {
+    error.value = "无法确认原提交所属的身份和会话，已暂停提交。";
+    return;
+  }
+  try {
+    workspaceAttempt = readWorkspaceAttempt(slot);
+  } catch (e) {
+    workspaceStorageBlocked = true;
+    error.value = e instanceof Error ? e.message : "无法读取原提交记录。";
+    return;
+  }
+  workspaceWriteFenced.value = !!workspaceAttempt;
+  if (!workspaceAttempt) return;
+  try {
+    await lookupWorkspaceAttempt(workspaceAttempt, ticket, slot);
+  } catch (e) {
+    if (currentWorkspaceAttempt(ticket, slot))
+      error.value = e instanceof Error ? e.message : "无法核对原提交。";
+  }
+}
 async function reloadWorkspace() {
   const ticket = generation;
   const path = workspacePath.value;
   if (!path) return;
-  if (workspaceAttempt) {
-    try {
-      await lookupWorkspaceAttempt(workspaceAttempt, ticket);
-      return;
-    } catch (e) {
-      if (!(e instanceof ApiError) || e.status !== 409) throw e;
-    }
+  const slot = workspaceSlot.value;
+  if (!slot || !caps.value.can_create || workspaceStorageBlocked) {
+    await load();
+    return;
   }
-  if (ticket !== generation) return;
+  if (workspaceAttempt) {
+    await lookupWorkspaceAttempt(workspaceAttempt, ticket, slot);
+    return;
+  }
   const state = await props.api(path);
-  if (ticket !== generation) return;
+  if (!currentWorkspaceAttempt(ticket, slot)) return;
   workspaceWriteFenced.value = false;
   workspaceRetryAvailable.value = false;
-  workspaceAttempt = undefined;
   workspaceQuoteSignature.value = "";
   structuredQuote.value = undefined;
   await showWorkspaceState(state);
@@ -989,12 +1027,21 @@ async function getQuotes() {
     workspaceQuoteSignature.value = "";
     structuredQuote.value = undefined;
     for (const line of lines.value) line.quote = null;
+    const path = workspacePath.value;
+    const version = workspaceState.value.version;
     const draft = editedDemand();
     const signature = JSON.stringify(draft);
-    const quote = await props.api(workspacePath.value + "/quote", post({
-      expected_version: workspaceState.value.version, draft,
-    }));
-    if (ticket !== generation || signature !== JSON.stringify(editedDemand())) return;
+    const isCurrent = () => ticket === generation && path === workspacePath.value &&
+      version === workspaceState.value?.version && !workspaceWriteFenced.value && !revisedFrom.value &&
+      signature === JSON.stringify(editedDemand());
+    let quote;
+    try {
+      quote = await props.api(path + "/quote", post({ expected_version: version, draft }));
+    } catch (e) {
+      if (isCurrent()) throw e;
+      return;
+    }
+    if (!isCurrent()) return;
     if (structuredWorkspaceEdit.value && (draft.lines.length > 1 || draft.lines[0].reuse)) {
       const reviewed: StructuredQuote = quote;
       if (!reviewed.allocation_digest || reviewed.lines?.length !== draft.lines.length ||
@@ -1044,7 +1091,7 @@ async function getQuotes() {
 async function submit() {
   if (workspacePath.value && !revisedFrom.value) {
     if (!workspaceReady.value || !workspaceState.value || !confirmed.value) return;
-    const body = post({
+    const body: WorkspaceSubmitAttempt["body"] = {
       expected_version: workspaceState.value.version,
       draft: editedDemand(),
       expected_total_cents: total.value,
@@ -1053,15 +1100,8 @@ async function submit() {
         allocation_digest: structuredQuote.value.allocation_digest,
       } : { quote: editingLines.value[0].quote.quote }),
       exception_reason: editingExceptionReason.value || null,
-    });
-    workspaceAttempt = {
-      path: workspacePath.value + "/submit",
-      init: {
-        ...body,
-        headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
-      },
     };
-    await sendWorkspaceAttempt(workspaceAttempt);
+    await sendWorkspaceAttempt({ key: crypto.randomUUID(), body }, false);
     return;
   }
   if (correction.value?.business_type === "refund")
@@ -1123,50 +1163,99 @@ async function submit() {
   notice.value = "已提交，审批完成后后台自动付款并交付。";
   await refresh();
 }
-async function receiveWorkspaceSubmit(state: ProcurementWorkspaceState, ticket: number) {
-  if (ticket !== generation) return;
-  if (!state.request_ref) throw new Error("未收到已提交申请编号，请核对原提交。");
+function currentWorkspaceAttempt(ticket: number, slot: string) {
+  return ticket === generation && slot === workspaceSlot.value;
+}
+function workspaceSubmitInit(attempt: WorkspaceSubmitAttempt) {
+  return {
+    ...post(attempt.body),
+    headers: { "Content-Type": "application/json", "Idempotency-Key": attempt.key },
+  };
+}
+function forgetWorkspaceAttempt(slot: string, attempt: WorkspaceSubmitAttempt) {
+  clearWorkspaceAttempt(slot, attempt);
   workspaceAttempt = undefined;
   workspaceWriteFenced.value = false;
   workspaceRetryAvailable.value = false;
-  await showWorkspaceState(state);
 }
-async function lookupWorkspaceAttempt(attempt: NonNullable<typeof workspaceAttempt>, ticket: number) {
+function hasWorkspaceRequest(state: ProcurementWorkspaceState | null | undefined): state is ProcurementWorkspaceState {
+  return state?.request_ref?.kind === "approval" &&
+    typeof state.request_ref.id === "string" && !!state.request_ref.id.trim();
+}
+async function receiveWorkspaceSubmit(state: ProcurementWorkspaceState, slot: string, attempt: WorkspaceSubmitAttempt) {
+  // Display the verified original even if the browser temporarily fails to clear the slot.
+  try {
+    forgetWorkspaceAttempt(slot, attempt);
+  } finally {
+    await showWorkspaceState(state);
+  }
+}
+async function lookupWorkspaceAttempt(attempt: WorkspaceSubmitAttempt, ticket: number, slot: string) {
+  const path = workspacePath.value;
+  if (!path || !currentWorkspaceAttempt(ticket, slot) || !caps.value.can_create) return;
+  workspaceRetryAvailable.value = false;
   let state: ProcurementWorkspaceState;
   try {
-    state = await props.api(attempt.path + "/lookup", attempt.init);
+    state = await props.api(path + "/submit/lookup", workspaceSubmitInit(attempt));
   } catch (e) {
-    if (ticket !== generation) return;
-    if (e instanceof ApiError && e.code === "assistant_procurement_workspace_submit_not_committed") {
+    if (!currentWorkspaceAttempt(ticket, slot)) return;
+    if (e instanceof ApiError && e.status === 404 &&
+        e.code === "assistant_procurement_workspace_submit_not_committed" && !workspaceState.value?.request_ref) {
       workspaceRetryAvailable.value = true;
       notice.value = "尚未查到原提交，可重试原请求。";
       return;
     }
     throw e;
   }
-  await receiveWorkspaceSubmit(state, ticket);
+  if (!currentWorkspaceAttempt(ticket, slot)) return;
+  if (!hasWorkspaceRequest(state)) throw new Error("未收到已提交申请编号，请核对原提交。");
+  await receiveWorkspaceSubmit(state, slot, attempt);
 }
-async function sendWorkspaceAttempt(attempt: NonNullable<typeof workspaceAttempt>) {
+// Explicit 409 refusals before creation; only the first send can use these to discard its attempt.
+const WORKSPACE_PRE_WRITE_REFUSALS = new Set([
+  "assistant_procurement_over_budget",
+  "assistant_procurement_draft_or_inventory_changed",
+  "procurement_lead_exception_explanation_required",
+  "procurement_quote_changed_or_expired",
+  "procurement_seat_capacity_insufficient",
+]);
+async function sendWorkspaceAttempt(attempt: WorkspaceSubmitAttempt, retry: boolean) {
   const ticket = generation;
+  const slot = workspaceSlot.value;
+  const path = workspacePath.value;
+  if (!slot || !path || !caps.value.can_create) return;
+  workspaceWriteFenced.value = true;
   workspaceRetryAvailable.value = false;
-  let state: ProcurementWorkspaceState;
+  workspaceQuoteSignature.value = "";
   try {
-    state = await props.api(attempt.path, attempt.init);
+    persistWorkspaceAttempt(slot, attempt, retry);
   } catch (e) {
-    if (ticket !== generation) return;
-    if (e instanceof ApiError && e.status < 500) {
-      workspaceAttempt = undefined;
+    workspaceStorageBlocked = true;
+    throw new Error("无法保存原提交记录，未发送请求。", { cause: e });
+  }
+  workspaceAttempt = attempt;
+  let state: ProcurementWorkspaceState | undefined;
+  try {
+    state = await props.api(path + "/submit", workspaceSubmitInit(attempt));
+  } catch (e) {
+    if (!currentWorkspaceAttempt(ticket, slot)) return;
+    if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408) {
+      if (!retry && e.status === 409 && WORKSPACE_PRE_WRITE_REFUSALS.has(e.code ?? "")) {
+        forgetWorkspaceAttempt(slot, attempt);
+        structuredQuote.value = undefined;
+        for (const line of lines.value) line.quote = null;
+        error.value = e.message;
+        return;
+      }
       throw e;
     }
-    workspaceWriteFenced.value = true;
-    workspaceQuoteSignature.value = "";
-    await lookupWorkspaceAttempt(attempt, ticket);
-    return;
   }
-  await receiveWorkspaceSubmit(state, ticket);
+  if (!currentWorkspaceAttempt(ticket, slot)) return;
+  if (hasWorkspaceRequest(state)) await receiveWorkspaceSubmit(state, slot, attempt);
+  else await lookupWorkspaceAttempt(attempt, ticket, slot);
 }
 async function retryWorkspaceAttempt() {
-  if (workspaceRetryAvailable.value && workspaceAttempt) await sendWorkspaceAttempt(workspaceAttempt);
+  if (workspaceRetryAvailable.value && workspaceAttempt) await sendWorkspaceAttempt(workspaceAttempt, true);
 }
 async function open(id: string) {
   const ticket = generation;
@@ -1347,9 +1436,7 @@ watch(
     revisedFrom.value = null;
     onboardingIds.value = [];
     onboardingPeople.value = [];
-    void load().catch((e) => {
-      error.value = String(e?.message || e);
-    });
+    void act(load);
   },
 );
 onMounted(() => {
@@ -1363,6 +1450,7 @@ onMounted(() => {
           if (ticket !== generation) return;
           if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
             generation++;
+            busy.value = false;
             selected.value = null;
             requests.value = [];
             manualReviews.value = [];
@@ -1371,7 +1459,10 @@ onMounted(() => {
             caps.value = {};
             workspaceState.value = undefined;
             workspaceQuoteSignature.value = "";
-            workspaceAttempt = undefined;
+            if (workspaceAttempt) {
+              workspaceWriteFenced.value = true;
+              workspaceRetryAvailable.value = false;
+            }
             if (timer) clearInterval(timer);
           }
           error.value = e instanceof Error ? e.message : "采购进度读取失败";
@@ -1408,8 +1499,9 @@ onUnmounted(() => {
       </template>
       <button v-if="workspaceRetryAvailable" type="button" :disabled="busy" @click="act(retryWorkspaceAttempt)">重试原提交</button>
       <p v-else-if="pendingQuantityItems.length">尚待填写数量：{{ pendingQuantityItems.join('、') }}</p>
-      <p v-else-if="!busy && !error">当前没有可在工作台继续的草稿。</p>
-      <button v-if="!editableWorkspace" type="button" :disabled="busy" @click="returnToConversation">返回原会话</button>
+      <p v-else-if="!workspaceState?.draft && !workspaceState?.request_ref && !workspaceWriteFenced && !busy && !error">当前没有可在工作台继续的草稿。</p>
+       <button v-if="!editableWorkspace && !workspaceWriteFenced" type="button" :disabled="busy" @click="returnToConversation">返回原会话</button>
+       <p v-if="workspaceState?.request_ref">会话修订草稿在原会话中管理。这里仅显示已关联的原申请。</p>
     </section>
     <section v-if="attempts.length && caps.can_create" aria-label="操作恢复">
       <h2>恢复已提交操作</h2>
@@ -1916,6 +2008,8 @@ onUnmounted(() => {
           未开通七天内支持批准金额退款；开通、超窗或比例争议进入财务人工核查，未确认不回账。
         </p>
       </form>
+      <SeatRefundForm v-if="selected.business?.delivery && Object.hasOwn(selected.business.delivery, 'historical_deliveries')"
+        :key="`seat-refunds:${selected.id}`" :api="api" :request-id="selected.id" :identity-key="JSON.stringify(identity)" :disabled="busy" />
       <p v-for="review in manualReviews" :key="review.id">
         人工审核 {{ review.status }} · 负责人 {{ review.owner_id }} ·
         {{ review.reason }}

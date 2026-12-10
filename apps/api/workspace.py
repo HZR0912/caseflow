@@ -84,6 +84,13 @@ def _query(subject, action: str, *, department: str | None = None, **context) ->
     )
 
 
+PROCUREMENT_POLICY_UNAVAILABLE = "procurement_policy_unavailable"
+
+
+async def procurement_create_decision(subject, service):
+    return await service.policy.authorize(_query(subject, "approval.create"))
+
+
 @router.get("/capabilities", response_model=WorkspaceCapabilities)
 async def capabilities(subject: SubjectDep, service: ApprovalDep) -> dict:
     from core.memory.organization import ensure_active_member, managed_departments_for
@@ -123,7 +130,6 @@ async def capabilities(subject: SubjectDep, service: ApprovalDep) -> dict:
         "can_authorize_recovery": ("recovery.authorize", "plain"),
         "can_reconcile": ("approval.reconcile", "plain"),
         "can_resolve": ("approval.resolve", "plain"),
-        "can_request_procurement": ("approval.create", "plain"),
         "can_read_ledger": ("money.read_ledger", "plain"),
         "can_manage_threshold": ("finance.policy.manage", "plain"),
         "can_prepare_personnel": ("personnel.prepare", "scoped"),
@@ -133,7 +139,13 @@ async def capabilities(subject: SubjectDep, service: ApprovalDep) -> dict:
         "can_request_personnel": ("personnel.request", "scoped"),
         "can_read_trace": ("trace.read", "plain"),
     }
-    result: dict[str, Any] = {}
+    # Keep a degraded policy response distinct from a real denial. Both are fail-closed.
+    procurement_decision = await procurement_create_decision(subject, service)
+    result: dict[str, Any] = {
+        "can_request_procurement": bool(
+            member and procurement_decision.allow and not procurement_decision.degraded
+        ),
+    }
     for name, (action, kind) in probes.items():
         if name == "can_read_personnel" and not member:
             # 没有目录记录时不能自证"读自己"的资格；保留拒绝而不是放开。
@@ -217,9 +229,15 @@ async def capabilities(subject: SubjectDep, service: ApprovalDep) -> dict:
             can_start=result["can_request_procurement"],
             can_read_candidates=True,
             scope="managed" if procurement_departments else "self",
-            reason_code=None
-            if result["can_request_procurement"]
-            else "approval_create_not_authorized",
+            reason_code=(
+                "assistant_org_membership_required"
+                if not member
+                else PROCUREMENT_POLICY_UNAVAILABLE
+                if procurement_decision.degraded
+                else "approval_create_not_authorized"
+                if not result["can_request_procurement"]
+                else None
+            ),
         ),
         "offboarding": personnel,
         "role_change": personnel,

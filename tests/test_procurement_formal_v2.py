@@ -76,7 +76,12 @@ async def test_product_and_tester_share_last_call_before_either_sends(tmp_path, 
     assert await ConfiguredModel.complete(SimpleNamespace(reservation=lambda _: 0), {}) == "sent"
     monkeypatch.setenv("CASEFLOW_FORMAL_BUDGET", str(path))
     provider = SimpleNamespace(
-        model="gpt-6.2-sol", timeout_s=5, input_usd_per_million=0, output_usd_per_million=0
+        model="gpt-6.2-sol",
+        base_url="https://example.invalid",
+        api_key=SimpleNamespace(get_secret_value=lambda: "synthetic"),
+        timeout_s=5,
+        input_usd_per_million=0,
+        output_usd_per_million=0,
     )
     with pytest.raises(ApprovalError):
         await tester.next_message(provider, "准备草稿", [], [])

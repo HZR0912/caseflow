@@ -18,6 +18,34 @@ class TransferAsset(AssetCondition):
     receiver_version: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
+class RebindAsset(TransferAsset):
+    case_digest: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$", exclude_if=lambda value: value is None
+    )
+
+
+class UnbindAsset(AssetCondition):
+    case_digest: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$", exclude_if=lambda value: value is None
+    )
+
+
+class SingleSeatCondition(UnbindAsset):
+    """Internal case arguments; no public workflow request can select this template."""
+
+    case_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class SingleSeatRebind(RebindAsset, SingleSeatCondition):
+    case_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    receiver_version: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+SEAT_REBIND = "money.rebind_seat"
+SEAT_UNBIND = "money.unbind_seat"
+SINGLE_SEAT_OPERATIONS = {SEAT_REBIND: SingleSeatRebind, SEAT_UNBIND: SingleSeatCondition}
+
+
 class AdjustPermission(AssetCondition):
     permission: str = Field(pattern=r"^(read|write)$")
 
@@ -39,8 +67,8 @@ ASSET_SCHEMAS = {
     "code.revoke_member": AssetCondition,
     "code.adjust_permission": AdjustPermission,
     "code.grant_member": GrantMember,
-    "money.unbind_seat": AssetCondition,
-    "money.rebind_seat": TransferAsset,
+    SEAT_UNBIND: UnbindAsset,
+    SEAT_REBIND: RebindAsset,
     "identity.soft_disable": AssetCondition,
     **{s + ".restore_asset": RestoreAsset for s in ("identity", "code", "ticket", "money")},
 }

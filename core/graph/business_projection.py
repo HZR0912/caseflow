@@ -231,6 +231,19 @@ def project(record, *, payments=None):
         action = "查看人工结案结果"
     elif record.get("manually_closed"):
         action = "原采购已人工结案，后续办理已停止"
+    delivery = record.get("procurement_result")
+    if (
+        delivery is not None
+        and record.get("manually_closed")
+        and "allocatable_remaining" in delivery
+    ):
+        delivery = dict(
+            delivery,
+            allocatable_remaining={
+                "quantity": None,
+                "reason": (record.get("allocation_scope") or {}).get("reason"),
+            },
+        )
     return dict(
         schema_version=1,
         business_type=kind,
@@ -254,7 +267,7 @@ def project(record, *, payments=None):
             policy_version=procurement.get("policy_version") or onboarding.get("policy_version"),
             can_decide=bool(record.get("can_decide") and status == "awaiting_approval"),
         ),
-        delivery=record.get("procurement_result"),
+        delivery=delivery,
         relations=record.get("procurement_relations", []),
     )
 

@@ -1,0 +1,14 @@
+{
+  "status": "failed",
+  "embedding_price": "unknown",
+  "request_cap": 84,
+  "probe": {
+    "http_status": 200,
+    "elapsed_ms": 282,
+    "dimensions": 1024
+  },
+  "failure": "embedding-request-failed",
+  "embedding_requests": 2,
+  "embedding_failures": 1,
+  "embedding_stop": null
+}

@@ -7,6 +7,7 @@ from copy import deepcopy
 from datetime import UTC, datetime
 
 import httpx
+from core.access_lifecycle.undo import seat_restore_has_capacity
 from core.assets.accounts import qualified_account
 from core.assets.contracts import InventoryScope
 from core.assets.evidence import (
@@ -18,6 +19,7 @@ from core.assets.evidence import (
 )
 from core.assets.operations import ASSET_SCHEMAS
 from core.assets.scope import checked_scope
+from core.errors import ApprovalError
 from core.tools.grant import GrantError
 from core.tools.payload import PlanCipher
 from core.tools.preview_auth import digest
@@ -27,7 +29,7 @@ from psycopg.types.json import Jsonb
 from apps.mockcorp.domain import BusinessError, Changes, active_user, require
 from apps.mockcorp.inventory import project
 from apps.mockcorp.service import error_reply
-from apps.mockcorp.store import LogEntry, Outcome, Reply
+from apps.mockcorp.store import LogEntry, Outcome, Reply, locked_refund_capacity
 
 
 def account(
@@ -66,7 +68,10 @@ def snapshot_scope(conn, settings, subject, p, system, request_id):
     if not row or row[3] != p["person_id"]:
         raise BusinessError(403, "asset_snapshot_scope_invalid")
     result = row[1]
-    if not result["complete"] or any(not s["complete"] for s in result["systems"].values()):
+    if p.get("case_digest"):
+        if system != "money" or not result["systems"]["money"]["complete"]:
+            raise BusinessError(409, "asset_inventory_incomplete")
+    elif not result["complete"] or any(not s["complete"] for s in result["systems"].values()):
         raise BusinessError(409, "asset_inventory_incomplete")
     scope = InventoryScope.model_validate(row[0])
     current = next(
@@ -248,9 +253,14 @@ def restore(conn, state, tenant, p, system, scope, request_id, settings, binding
             order = require(state, "orders", c["before"]["order_id"])
             active_user(state, c["before"]["user_id"])
             occupied = [s for s in state["seats"].values() if s["active"] and s["id"] != c["id"]]
-            if (
-                order["refunded_cents"]
-                or sum(s["order_id"] == order["id"] for s in occupied) >= order["quantity"]
+            if not asyncio.run(
+                seat_restore_has_capacity(
+                    _ReadConnection(conn),
+                    tenant,
+                    order,
+                    c["id"],
+                    already_active=bool(actual and actual["active"]),
+                )
             ):
                 raise BusinessError(409, "asset_restore_capacity_unavailable")
             if any(
@@ -414,17 +424,77 @@ def mutate(conn, state, subject, operation, p, scope, request_id, settings, bind
             raise BusinessError(403, "asset_financial_authority_required")
         seat = require(state, "seats", rid)
         order = require(state, "orders", seat["order_id"])
-        if seat["user_id"] != source or order["refunded_cents"]:
+        availability, pending, active, claims = locked_refund_capacity(conn, tenant, state, order)
+        held = next((q for q in claims if q["seat_id"] == rid), None)
+        case_stop = operation == "money.unbind_seat" and p.get("case_digest")
+        if (
+            seat["user_id"] != source
+            or availability.blocked
+            or rid in availability.refunded_ids
+            or ((receiver or case_stop) and not seat["active"])
+        ):
             raise BusinessError(409, "asset_seat_source_changed")
+        if case_stop:
+            row = conn.execute(
+                "SELECT snapshot FROM approval_requests WHERE tenant=%s AND id=%s",
+                (tenant, request_id),
+            ).fetchone()
+            case = (row[0].get("seat_aftercare") if row else None) or {}
+            if (
+                not held
+                or held["state"] != "reserved"
+                or held["asset_request_id"] != request_id
+                or held["stop_receipt_key"]
+                or case.get("kind") != "refund_stop"
+                or case.get("case_id") != str(held["case_id"])
+                or case.get("claim_id") != held["id"]
+                or digest(case) != p["case_digest"]
+                or not order.get("quote")
+                or order["item"] != seat["item"]
+            ):
+                raise BusinessError(409, "seat_refund_stop_claim_changed")
+            status = conn.execute(
+                "SELECT status FROM procurement_seat_refund_cases WHERE tenant=%s AND id=%s",
+                (tenant, held["case_id"]),
+            ).fetchone()
+            if status != ("pending_stop",):
+                raise BusinessError(409, "seat_refund_stop_claim_changed")
+        elif held:
+            raise BusinessError(409, "seat_refund_claim_changed")
         if receiver:
             occupied = [s for s in state["seats"].values() if s["active"] and s["id"] != rid]
-            if sum(s["order_id"] == order["id"] for s in occupied) >= order["quantity"] or any(
+            if len(active) + availability.refunded_count + pending > order["quantity"] or any(
                 s["user_id"] == receiver and s["item"] == seat["item"] for s in occupied
             ):
                 raise BusinessError(409, "asset_seat_capacity_unavailable")
-        changes.put(
-            "seats", {**seat, "active": receiver is not None, "user_id": receiver or source}
-        )
+        if p.get("case_digest") and not case_stop:
+            from core.procurement.intake import license_usage
+
+            if not receiver or order["item"] != seat["item"]:
+                raise BusinessError(409, "asset_seat_source_changed")
+            receiver_person = asyncio.run(
+                qualified_account(
+                    _ReadConnection(conn),
+                    tenant,
+                    system,
+                    p["receiver_account_id"],
+                    scope.department_id,
+                    receiver=True,
+                    lock=True,
+                )
+            )["person_id"]
+            order_ids = [o["id"] for o in state["orders"].values() if o["item"] == seat["item"]]
+            try:
+                usage = asyncio.run(license_usage(_ReadConnection(conn), tenant, order_ids))
+            except ApprovalError as exc:
+                raise BusinessError(exc.status, exc.detail) from exc
+            if any(receiver_person in entry["reserved_people"] for entry in usage.values()):
+                raise BusinessError(409, "asset_seat_receiver_reserved")
+            changes.put("seats", {**seat, "user_id": receiver})
+        else:
+            changes.put(
+                "seats", {**seat, "active": receiver is not None, "user_id": receiver or source}
+            )
     elif operation == "identity.soft_disable":
         if kind != "account" or rid != p["source_account_id"] or not data["sessions_complete"]:
             raise BusinessError(409, "asset_identity_sessions_unknown")
@@ -468,6 +538,18 @@ def execute_asset(store, settings, subject, call, operation, payload, key, *, dr
     def handle(state, receipt, conn):
         from core.tools.stage_provider import validate_stage_call
 
+        if p.get("case_digest"):
+            # Use the same lock order as revocation: request, then gate. The store
+            # already holds the supplier state lock, so refunds/binds cannot race the write.
+            conn.execute(
+                "SELECT id FROM approval_requests WHERE tenant=%s AND id=%s FOR SHARE",
+                (subject.tenant, call.request_id),
+            )
+            conn.execute(
+                "SELECT gate_id FROM approval_gates WHERE tenant=%s AND request_id=%s "
+                "AND gate_id=%s FOR SHARE",
+                (subject.tenant, call.request_id, call.gate_id),
+            )
         validate_stage_call(store, settings, subject, call, operation, p, key)
         if receipt:
             if receipt["fingerprint"] != fingerprint:
@@ -551,6 +633,15 @@ def execute_asset(store, settings, subject, call, operation, payload, key, *, dr
                         Jsonb(parents),
                     ),
                 )
+                if operation == "money.unbind_seat" and p.get("case_digest"):
+                    linked = conn.execute(
+                        "UPDATE procurement_seat_refund_claims SET stop_receipt_key=%s "
+                        "WHERE tenant=%s AND asset_request_id=%s AND seat_id=%s "
+                        "AND state='reserved' AND stop_receipt_key IS NULL RETURNING id",
+                        (key, subject.tenant, call.request_id, p["resource_id"].split(":", 1)[1]),
+                    ).fetchone()
+                    if not linked:
+                        raise BusinessError(409, "seat_refund_stop_claim_changed")
                 from core.access_lifecycle.expiry import provider_complete
 
                 source = conn.execute(

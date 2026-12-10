@@ -370,6 +370,86 @@ async def pending_recipients(conn, subject, batch, order, bindings, seen_people)
 
 
 async def project_batches(
+    conn, service, subject, original, proof, result, unavailable_reason, *, evidence
+):
+    from core.procurement.delivery import seat_aftercare_projection
+
+    try:
+        scope = await _project_batches(
+            conn, service, subject, original, proof, result, unavailable_reason, evidence=evidence
+        )
+    except ApprovalError as exc:
+        if exc.status != 409 or exc.detail != CONTRADICTION:
+            raise
+        result.update(status="needs_reconciliation", pending_seats=0)
+        scope = {"available": False, "reason": CONTRADICTION}
+    if not original["snapshot"].get("onboarding_p5"):
+        columns = await seat_aftercare_projection(conn, service, subject, original)
+        columns["allocatable_remaining"] = await allocatable_remaining(
+            conn,
+            service,
+            subject,
+            original,
+            proof,
+            scope,
+            unavailable_reason=unavailable_reason,
+            holders=columns["current_holders"],
+        )
+        result.update(columns)
+    return scope
+
+
+async def allocatable_remaining(
+    conn, service, subject, original, proof, scope, *, unavailable_reason, holders
+):
+    from core.procurement.manual_closure import require_open
+    from core.procurement.operations import authorize_parent
+
+    def unavailable(reason):
+        return {"quantity": None, "reason": reason}
+
+    context = original["snapshot"]["procurement"]
+    order = original_order(original, proof)
+    if original["requester"] != subject.id or original["tenant"] != subject.tenant:
+        return unavailable("procurement_revision_requester_required")
+    if any(holder["status"] == "unverified" for holder in holders):
+        return unavailable(CHANGED)
+    if unavailable_reason or not order:
+        return unavailable(unavailable_reason or UNIQUE_ORDER)
+    if scope and not scope["available"]:
+        return unavailable(scope["reason"])
+    if original["status"] not in TERMINAL:
+        return unavailable(IN_PROGRESS)
+    try:
+        await service.require(subject, "approval.create")
+        await authorize_parent(service, conn, original, subject, "revise", allocating=True)
+        await require_open(conn, subject.tenant, original["id"])
+        member, managed = await intake.candidate_scope(conn, subject)
+        department = context["department_id"]
+        if not member or (department != member["department_id"] and department not in managed):
+            return unavailable("procurement_department_forbidden")
+        license = await intake.reusable_license(
+            conn,
+            subject.tenant,
+            department,
+            order["order_id"],
+            order["item_id"],
+            0,
+            service=service,
+            subject=subject,
+        )
+    except ApprovalError as exc:
+        if exc.status not in {403, 404, 409, 503}:
+            raise
+        return unavailable(exc.detail)
+    occupied = sum(holder["order_id"] == order["order_id"] for holder in holders)
+    return {
+        "quantity": max(0, min(license["available"], order["quantity"] - occupied)),
+        "reason": None,
+    }
+
+
+async def _project_batches(
     conn,
     service,
     subject,
@@ -685,7 +765,7 @@ async def project_batches(
                 usage = (await intake.license_usage(conn, original["tenant"], [order["order_id"]]))[
                     order["order_id"]
                 ]
-                free = max(0, intake.free_license_seats(order["quantity"], usage))
+                free = intake.free_license_seats(order["quantity"], usage)
                 result.update(status="partially_delivered", pending_seats=min(remaining, free))
         scope = {"available": False, "reason": unavailable_reason}
         if forbidden:
@@ -702,7 +782,7 @@ async def project_batches(
     usage = (await intake.license_usage(conn, original["tenant"], [order["order_id"]]))[
         order["order_id"]
     ]
-    free = max(0, intake.free_license_seats(order["quantity"], usage))
+    free = intake.free_license_seats(order["quantity"], usage)
     result["pending_seats"] = min(remaining, free)
     if seen_people:
         result["status"] = "partially_delivered" if remaining else "delivered"

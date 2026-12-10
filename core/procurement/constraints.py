@@ -1,6 +1,7 @@
 """Deterministic department limits, duplicate checks and explicit lead exceptions."""
 
 from core.errors import ApprovalError
+from core.procurement.seat_capacity import refund_state
 
 
 async def reasons(conn, tenant, department, lines):
@@ -36,11 +37,16 @@ async def reasons(conn, tenant, department, lines):
     for line in lines:
         if line.get("reuse_order_id"):
             continue
-        bought = sum(
-            o["quantity"]
-            for o in state["orders"].values()
-            if o["id"] in ids and o["item"] == line["item_id"] and not o["refunded_cents"]
-        )
+        orders = [
+            o for o in state["orders"].values() if o["id"] in ids and o["item"] == line["item_id"]
+        ]
+        bought = 0
+        for order in orders:
+            refund = refund_state(order)
+            # Preserve the legacy purchase-exception policy without releasing stock.
+            if refund.legacy_frozen and order.get("refunded_cents"):
+                continue
+            bought += order["quantity"] - refund.refunded_count
         if bought:
             result.append("parallel_or_repeat_purchase:" + line["item_id"])
         if line["item_id"] == "design-seat" and bought + line["quantity"] > 3:

@@ -21,6 +21,9 @@ from langgraph.managed.is_last_step import RemainingSteps
 from langgraph.prebuilt import ToolNode
 from psycopg_pool import PoolClosed, PoolTimeout, TooManyRequests
 
+from core.assistant import model_trace
+from core.assistant.model import thinking_body, verified_generation_usage
+from core.assistant.procurement_conversation import stock_draft_condition
 from core.assistant.procurement_dialogue import (
     has_department_roster_request,
     recipient_scope_blocked,
@@ -51,6 +54,7 @@ from core.assistant.procurement_interpreter import (
     TurnProposal,
     UpdateLineOp,
     WithdrawProcurementOp,
+    _strip_json_fences,
     build_interpreter_context,
 )
 from core.errors import ApprovalError
@@ -62,7 +66,7 @@ class InvestigationBudget:
     recursion_limit: int = 12
     max_llm_calls: int = 4
     max_tool_calls: int = 6
-    max_wall_ms: int = 12000
+    max_wall_ms: int = 30000
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +83,26 @@ class InvestigationResult:
     catalog_rows: list[dict] = field(default_factory=list, repr=False)
     resolved_assignees: dict[str, list[str]] = field(default_factory=dict, repr=False)
     blocked_inquiry: dict | None = field(default=None, repr=False)
+    trace_scope: model_trace.Outbound | None = field(default=None, repr=False, compare=False)
+    emit_valid: bool = field(default=False, repr=False, compare=False)
+
+    def trace_decision(self, *, discarded=None):
+        fallback_reason = discarded
+        if not self.emit_valid and not fallback_reason:
+            fallback_reason = next(iter(self.guardrail_violations), "investigation_not_validated")
+        model_trace.decision(
+            "discarded" if discarded else "model" if self.emit_valid else "fallback",
+            touchpoint="procurement_investigation",
+            scope=self.trace_scope,
+            schema="turn_proposal.v2",
+            protocol="validated" if self.emit_valid else None,
+            selected_branch=None
+            if discarded
+            else "emit_proposal"
+            if self.emit_valid
+            else "clarify",
+            fallback_reason=fallback_reason,
+        )
 
 
 class _State(TypedDict):
@@ -104,7 +128,8 @@ _SYSTEM = (
     "复用条件需要查本部门空席；阈值条件需要查目录参考价、阈值和用于抵扣的新购前复用量。"
     "需要接收人时查当前话语中的本人、具体人名或完整本部门员工组；不得用其他可见用户替代。"
     "只引用同轮核验的事实；空席未知不能当成零；参考金额不是报价，达到阈值视为高额。"
-    "条件真假由服务端计算；不要在输出中添加事实、阈值、引文或解释。"
+    "条件由服务端复核；仅当已核实的工具事实支持全部起草条件时才可提议草稿。"
+    "不要在输出中添加事实、阈值、引文或解释。"
 )
 
 
@@ -190,18 +215,21 @@ _THRESHOLD = re.compile(
 _BELOW = re.compile(
     r"低于|少于|小于|不到|不(?:高于|超过|超)|以内|\b(?:below|under|less than|at most)\b", re.I
 )
-_MINIMUM = re.compile(r"至少|足够|够|不(?:少于|低于)|\bat least\b|\benough\b|(?:^|[^没])有", re.I)
+_MINIMUM = re.compile(
+    r"至少|足够|凑够|够|不(?:少于|低于)|\bat least\b|\benough\b|(?:^|[^没])有", re.I
+)
 _SEATS = re.compile(
     rf"(?<![0-9.])({NUMBER})\s*(?:个?\s*(?:可复用(?:的)?|空闲|空余|空)?\s*席(?:位)?|套|份|\b(?:seats?|licenses?)\b)",
     re.I,
 )
+_CI_ALIAS = re.compile(r"(?<![a-z0-9_-])CI\s*并发席位", re.I)
 _SKU = re.compile(r"(?<![a-z0-9_-])[a-z0-9]+(?:-[a-z0-9]+)*-seat(?![a-z0-9_-])", re.I)
 _EDIT = re.compile(
-    r"起草|草稿|申请|添加|新增|增购|追加|办理?|采购|购买|改[成为]|调整|删掉|移除|\b(?:draft|apply|add|update|remove|purchase|buy)\b",
+    r"起草|草拟|草稿|申请|添加|新增|增购|追加|办理?|采购|购买|改[成为]|调整|删掉|移除|\b(?:draft|apply|add|update|remove|purchase|buy)\b",
     re.I,
 )
 _DRAFT_REQUEST = re.compile(
-    r"起草|(?:准备|拟|新建|创建|写|做).{0,12}草稿|"
+    r"起草|草拟|(?:准备|拟|新建|创建|写|做).{0,12}草稿|"
     r"(?:申请|新增|追加|新购|买|采购)\s*(?:[0-9一两二三四五六七八九十]|[a-z0-9_-]+-seat)|"
     r"\b(?:draft|apply for|add|purchase|buy)\b\s+(?:\d|a\b|an\b|[a-z0-9_-]+-seat)",
     re.I,
@@ -238,9 +266,21 @@ class _Conditions:
     otherwise: str
     kinds: tuple[str, ...]
     supported: bool
+    lookup: str = ""
+    stock_minimum: int | None = None
 
 
 def _conditions(text: str) -> _Conditions:
+    if stock := stock_draft_condition(text):
+        return _Conditions(
+            stock["predicate"],
+            stock["action"],
+            "",
+            ("min_available",),
+            True,
+            stock["lookup"],
+            number(stock["minimum"]),
+        )
     first, *alternative = _ELSE.split(text, maxsplit=1)
     otherwise = alternative[0] if alternative else ""
     introducer = _IF.search(first)
@@ -406,19 +446,22 @@ def _condition_results(text, proposal, bundle, lines) -> tuple[list[dict], list[
         for fact in bundle.facts
         if fact.tool_name == "read_catalog"
     }
-    candidates = {match[0].lower() for match in _SKU.finditer(spec.predicate + " " + spec.action)}
-    candidates |= {
-        sku
-        for sku, name in observed_names.items()
-        if _mention(name, spec.predicate + " " + spec.action)
-    }
+    mentions = " ".join((spec.lookup, spec.predicate, spec.action))
+    candidates = {match[0].lower() for match in _SKU.finditer(mentions)}
+    candidates |= {sku for sku, name in observed_names.items() if _mention(name, mentions)}
+    # The spoken alias narrows the lookup, but never substitutes for a catalog fact.
+    if _CI_ALIAS.search(spec.lookup) and "ci-seat" in observed_names:
+        candidates.add("ci-seat")
     if not candidates and target and target.get("item_id"):
         candidates.add(target["item_id"])
     item_id = next(iter(candidates)) if len(candidates) == 1 else None
     action_quantity = _quantity(spec.action)
-    required = _quantity(spec.predicate) if "min_available" in spec.kinds else None
-    if not _SEATS.search(spec.predicate):
-        required = action_quantity
+    if spec.stock_minimum is not None:
+        required = spec.stock_minimum if 1 <= spec.stock_minimum <= 10 else None
+    else:
+        required = _quantity(spec.predicate) if "min_available" in spec.kinds else None
+        if not _SEATS.search(spec.predicate):
+            required = action_quantity
     quantity = action_quantity or (
         required if not _SEATS.search(spec.action) and not FUZZY.search(spec.action) else None
     )
@@ -578,12 +621,23 @@ def validate_investigation_output(
     if blocked:
         errors.append(_RECIPIENT_BLOCKED)
     for op in proposal.ops:
-        if any(
+        unverified_item = any(
             value is not None and value not in items
             for value in (
                 getattr(op, "item_id", None),
                 getattr(op, "new_item_id", None),
                 getattr(op, "target_item_id", None),
+            )
+        )
+        if unverified_item and not (
+            isinstance(op, AskInquiryOp)
+            and op.topic == "reusable_license"
+            and op.item_id is not None
+            and _mention(op.item_id, text)
+            # A zero-stock observation can answer this inquiry without vouching for the SKU.
+            and any(
+                f.tool_name == "read_reusable_licenses" and f.payload.get("item_id") == op.item_id
+                for f in bundle.facts
             )
         ):
             errors.append("unverified_item")
@@ -645,14 +699,27 @@ class _Bridge:
         self.calls = 0
         self.reserved = Decimal(0)
         self.raw_calls: dict[str, dict] = {}
+        self.emit_scope = None
 
     def _body(self, dialogue, context, bundle, *, emit: bool) -> dict:
         provider = self.model.provider
         instruction = (
-            "现在输出且只输出 TurnProposal v2 JSON。不再调用工具。" + COMPACT_TURN_PROPOSAL_SPEC
+            "只输出一个纯 JSON 对象（TurnProposal v2），不要 Markdown 围栏或多余解释；"
+            "不要调用工具。若条件不满足或未核实（例如可复用空席少于要求），"
+            "绝不输出 add_line、update_line、remove_line 或 set_draft_meta。"
+            "此时仅可输出有已调用工具事实支持的 ask_inquiry，或在 ops 中输出"
+            '{"op":"clarify_needed"}。'
+            "条件满足时，若未另说起草几席，用明确的最低空席数作为草稿数量。"
+            "个人支出上限和业务用途写入 set_draft_meta。\n" + COMPACT_TURN_PROPOSAL_SPEC
             if emit
-            else "使用只读工具查证，需要时一并调用。已有充分事实就停止调用工具；"
-            "最终 JSON 将另行请求。"
+            else "可独立执行的只读工具查询应在同一轮并行调用。"
+            "查询某商品可复用库存时，若目录信息尚未核实，可并行调用 "
+            "read_catalog 与 read_reusable_licenses。"
+            "用户说“CI 并发席位”时，用 ci-seat 查询目录和本部门库存。"
+            "用户未问及审批门槛或制度时，不要调用 read_budget_threshold 或 search_policy。"
+            "预算上限不等于审批门槛。一旦查清判断条件所需的事实，立即停止调用工具；"
+            "尤其是已证实可复用空席不足时，不要继续查找支持起草的事实。"
+            "停止后将另行请求最终 JSON。"
         )
         messages = [
             {"role": "system", "content": _SYSTEM + "\n" + instruction},
@@ -683,9 +750,13 @@ class _Bridge:
         else:
             body["tools"] = bundle.tool_schemas()
             body["tool_choice"] = "auto"
-        if provider.name.casefold() == "deepseek" and provider.model == "deepseek-flash":
-            body["thinking"] = {"type": "disabled"}
-        return body
+        return thinking_body(
+            provider,
+            getattr(self.model, "thinking_mode", None),
+            MAX_OUTPUT_TOKENS,
+            body,
+            bridge=True,
+        )
 
     async def complete(self, dialogue, context, bundle, *, emit: bool) -> dict:
         if self.calls >= self.max_calls:
@@ -701,7 +772,7 @@ class _Bridge:
         amount = (
             (
                 (len(wire) + 1024) * Decimal(str(provider.input_usd_per_million))
-                + MAX_OUTPUT_TOKENS * Decimal(str(provider.output_usd_per_million))
+                + body["max_tokens"] * Decimal(str(provider.output_usd_per_million))
             )
             / Decimal(1_000_000)
         ).quantize(Decimal("0.00000001"), rounding=ROUND_UP)
@@ -719,22 +790,36 @@ class _Bridge:
             if remaining <= 0:
                 raise TimeoutError
             self.calls += 1
-            response = await client.post(
-                provider.base_url.rstrip("/") + "/chat/completions",
-                headers={
-                    "Authorization": "Bearer " + provider.api_key.get_secret_value(),
-                    "Content-Type": "application/json",
-                },
-                content=wire,
-                timeout=min(provider.timeout_s, remaining),
-                follow_redirects=False,
-            )
+            with model_trace.outbound("procurement_investigation") as scope:
+                if emit:
+                    self.emit_scope = scope
+                response = await client.post(
+                    provider.base_url.rstrip("/") + "/chat/completions",
+                    headers={
+                        "Authorization": "Bearer " + provider.api_key.get_secret_value(),
+                        "Content-Type": "application/json",
+                    },
+                    content=wire,
+                    timeout=min(provider.timeout_s, remaining),
+                    follow_redirects=False,
+                )
             response.raise_for_status()
             if len(response.content) > 64000:
                 raise _ModelStop("invalid_model_response")
             try:
-                choice = _strict_json(response.text)["choices"][0]
+                data = _strict_json(response.text)
+                choice = data["choices"][0]
                 message = choice["message"]
+                if body["max_tokens"] > MAX_OUTPUT_TOKENS:
+                    usage = data.get("usage")
+                    if not isinstance(usage, dict) or not verified_generation_usage(
+                        provider,
+                        usage.get("prompt_tokens"),
+                        usage.get("completion_tokens"),
+                        body["max_tokens"],
+                        amount,
+                    ):
+                        raise _ModelStop("invalid_model_response")
                 calls = message.get("tool_calls")
                 finish = choice.get("finish_reason")
                 if finish not in ((None, "stop", "tool_calls") if not emit else (None, "stop")):
@@ -753,11 +838,12 @@ class _Bridge:
                 RecursionError,
             ) as exc:
                 raise _ModelStop("invalid_model_response") from exc
-            return message
+            # Only carry the protocol fields into the graph, never reasoning content.
+            return {"content": content, "tool_calls": calls}
 
         if self.model.client is not None:
             return await send(self.model.client)
-        async with httpx.AsyncClient(follow_redirects=False) as client:
+        async with httpx.AsyncClient(follow_redirects=False, trust_env=False) as client:
             return await send(client)
 
     def decode_batch(self, message, bundle, slots) -> AIMessage | None:
@@ -815,7 +901,15 @@ def _reply(text, proposal, trace, estimate, refs, errors) -> str | None:
         elif any(entry["outcome"] == "unknown" for entry in trace):
             parts.append("条件证据不足，未起草采购。")
         elif not errors and any(isinstance(op, _DRAFT_OPS) for op in proposal.ops):
-            parts.append("已核实起草条件；本次调查未取正式报价或提交。")
+            condition_sources = {source for entry in trace for source in entry["source_ids"]}
+            stock = "、".join(
+                f"{ref['item_id']} 当前可复用 {ref['available']} 席"
+                for ref in refs
+                if ref["tool_name"] == "read_reusable_licenses"
+                and ref["source_id"] in condition_sources
+            )
+            summary = f"（可复用库存：{stock}）" if stock else ""
+            parts.append(f"已核实起草条件{summary}；本次调查未取正式报价或提交。")
     if estimate is not None:
         parts.append(f"按新增购买数量和目录参考价估算为 {estimate} 分；不是正式报价。")
     if _policy_requested(text) and (
@@ -859,7 +953,7 @@ async def run_investigation(
     budget = budget or InvestigationBudget()
     clock = asyncio.get_running_loop().time
     started = clock()
-    deadline = started + max(0, min(budget.max_wall_ms, 12000)) / 1000
+    deadline = started + max(0, min(budget.max_wall_ms, 30000)) / 1000
     max_tools = max(0, min(budget.max_tool_calls, 6))
     bridge = _Bridge(
         model, bundle.context.approvals, max(0, min(budget.max_llm_calls, 4)), deadline
@@ -875,6 +969,7 @@ async def run_investigation(
     errors: list[str] = []
     reason = None
     extra_reads = 0
+    emit_validated = False
 
     def stop(code: str) -> None:
         nonlocal reason
@@ -944,7 +1039,7 @@ async def run_investigation(
         return "agent" if can_search(state, at_agent=False) else "emit_proposal"
 
     async def emit(state: _State) -> dict:
-        nonlocal proposal, blocked_inquiry, extra_reads
+        nonlocal proposal, blocked_inquiry, extra_reads, emit_validated
         if not alive():
             return {}
         # An unexecuted rejected batch must never appear in the final provider message.
@@ -961,8 +1056,12 @@ async def run_investigation(
                 if message.get("tool_calls"):
                     raise _ModelStop("write_not_allowed")
                 raw = message.get("content")
+                if not isinstance(raw, str):
+                    raise ValueError("json_object_required")
+                raw = _strip_json_fences(raw)
                 _strict_json(raw)
                 proposal = TurnProposal.model_validate_json(raw, strict=True)
+                emit_validated = True
             except _ModelStop as exc:
                 failure(exc)
             except (ValueError, TypeError, RecursionError):
@@ -1084,4 +1183,6 @@ async def run_investigation(
         else [fact.payload for fact in bundle.facts if fact.tool_name == "read_catalog"],
         resolved_assignees=assignees,
         blocked_inquiry=blocked_inquiry,
+        trace_scope=bridge.emit_scope,
+        emit_valid=emit_validated and not errors and alive(),
     )

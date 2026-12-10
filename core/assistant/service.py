@@ -3,13 +3,25 @@
 import json
 import re
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from uuid import NAMESPACE_URL, uuid5
 
 import psycopg
 from cryptography.fernet import InvalidToken
 from psycopg.types.json import Jsonb
+from pydantic import ValidationError
 
-from core.assistant import procurement_conversation, procurement_draft, submitted_procurement
+from core.assistant import (
+    aftercare_classifier,
+    draft_history,
+    model_trace,
+    procurement_conversation,
+    procurement_draft,
+    procurement_line_edit,
+    submitted_procurement,
+    successor_discard,
+)
+from core.assistant.model import bind_thinking_mode
 from core.errors import ApprovalError
 from core.graph.approval_service import digest
 from core.graph.workflow import Redactor
@@ -22,6 +34,9 @@ class Conversations:
     def __init__(self, approvals, adapters=None):
         self.approvals, self.adapters = approvals, adapters
         self.legacy = SessionService(MemoryService(approvals))
+
+    def on_connection(self, conn):
+        return Conversations(self.approvals.on_connection(conn), self.adapters)
 
     async def capabilities(self, subject):
         from apps.api.workspace import capabilities
@@ -245,6 +260,7 @@ class Conversations:
 
     def turn_content(self, subject, sid, sealed, *, business_context=False):
         turn = self.open(subject, sid, sealed)
+        turn.pop("project_line_ids", None)
         if business_context:
             turn["content"] = turn.pop("selected_content", turn["content"])
         return turn
@@ -254,21 +270,35 @@ class Conversations:
         async with self.approvals.connection() as conn:
             row = await self.row(conn, subject, sid)
             await self.admit(subject, row["business_type"])
-            # Only bounded recent display; dedup records are never truncated.
+            is_procurement = row["business_type"] == "procurement"
+            branch = (
+                await draft_history.active_branch(conn, sid, row["version"])
+                if is_procurement
+                else draft_history.Branch()
+            )
+            # Bound the turn read by the observed row version under READ COMMITTED.
             turns = await (
                 await conn.execute(
-                    "SELECT * FROM assistant_turns WHERE session_id=%s ORDER BY version "
-                    "DESC LIMIT 50",
-                    (sid,),
+                    "SELECT * FROM assistant_turns WHERE session_id=%s AND version<=%s "
+                    "ORDER BY version DESC LIMIT 51",
+                    (sid, row["version"]),
                 )
             ).fetchall()
-            refs = await (
-                await conn.execute(
-                    "SELECT request_kind,request_id,proposal_digest,business_key FROM "
-                    "assistant_submissions WHERE session_id=%s ORDER BY created_at",
-                    (sid,),
-                )
-            ).fetchall()
+            truncated = len(turns) > 50
+            turns = turns[:50]
+            refs = await draft_history.submission_refs(conn, sid)
+            batch = is_procurement and await draft_history.is_batch(conn, sid)
+            eligible = is_procurement and not refs and not batch
+            tombstone = (
+                await successor_discard.latest_tombstone(conn, sid, row["version"])
+                if is_procurement
+                else {}
+            )
+            successor = (
+                await successor_discard.active(self, conn, subject, sid, row, refs, tombstone)
+                if is_procurement and refs and not batch
+                else None
+            )
             history = await (
                 await conn.execute(
                     "SELECT revision,digest,source_version,created_at FROM assistant_proposals "
@@ -302,60 +332,195 @@ class Conversations:
                             "summary": explanation["summary"],
                         }
                     )
+            decoded = [
+                (
+                    t,
+                    self.turn_content(
+                        subject, sid, t["content"], business_context=business_context
+                    ),
+                )
+                for t in reversed(turns)
+            ]
+            history_turns = [
+                {
+                    "turn_key": str(t["turn_key"]),
+                    "version": t["version"],
+                    "created_at": t["created_at"].isoformat(),
+                    **payload,
+                }
+                for t, payload in decoded
+            ]
+            successor_boundary = tombstone.get("version", 0)
+            active_turns = [
+                t for t in history_turns if t["version"] >= max(branch.version, successor_boundary)
+            ]
+            if successor and not any(
+                t["turn_key"] == successor["draft_turn_key"] for t in active_turns
+            ):
+                anchor = await draft_history.find_turn(conn, sid, successor["draft_turn_key"])
+                if anchor and anchor["version"] >= max(branch.version, successor_boundary):
+                    active_turns.insert(
+                        0,
+                        {
+                            "turn_key": successor["draft_turn_key"],
+                            "version": anchor["version"],
+                            "created_at": anchor["created_at"].isoformat(),
+                            **self.turn_content(
+                                subject, sid, anchor["content"], business_context=business_context
+                            ),
+                        },
+                    )
+            if latest_run and latest_run["source_version"] != row["version"]:
+                latest_run["status"] = "stale"
+            procurement = {}
+            if is_procurement:
+                state = active_turns[-1].get("requirement_state", {}) if active_turns else {}
+                state = draft_history.carry_branch(state, {}, branch)
+                line_edit_allowed = procurement_line_edit.allowed(
+                    state, branch=branch.version, batch=batch, submitted=bool(refs)
+                )
+                procurement = {
+                    "requirement_state": procurement_line_edit.numbered(state)
+                    if line_edit_allowed
+                    else state,
+                    "line_edit_allowed": line_edit_allowed,
+                    "active_since_version": branch.version,
+                    "successor_discarded_since_version": successor_boundary,
+                    "active_successor": successor_discard.public(successor),
+                    **draft_history.restore_metadata(
+                        decoded, branch, truncated=truncated, eligible=eligible
+                    ),
+                }
             return {
                 **self.summary(row),
-                **(
-                    {
-                        "requirement_state": self.open(subject, sid, turns[0]["content"]).get(
-                            "requirement_state", {}
-                        )
-                    }
-                    if row["business_type"] == "procurement" and turns
-                    else {}
-                ),
+                **procurement,
                 "summaries": summaries,
                 "latest_run": {**latest_run, "turn_key": str(latest_run["turn_key"])}
                 if latest_run
                 else None,
                 "proposals": history,
-                "turns": [
-                    {
-                        "turn_key": str(t["turn_key"]),
-                        "version": t["version"],
-                        "created_at": t["created_at"].isoformat(),
-                        **self.turn_content(
-                            subject, sid, t["content"], business_context=business_context
-                        ),
-                    }
-                    for t in reversed(turns)
-                ],
-                "submissions": [
-                    {
-                        "business_key": str(r["business_key"]),
-                        "proposal_digest": r["proposal_digest"],
-                        "request_ref": {"kind": r["request_kind"], "id": r["request_id"]},
-                    }
-                    for r in refs
-                ],
+                "turns": history_turns,
+                "active_turns": active_turns,
+                "submissions": refs,
             }
 
+    async def investigate_procurement(self, subject, text, view, request, model):
+        from core.assistant.procurement_interpreter import ConversationalOp, TurnProposal
+        from core.graph.investigation_subgraph import InvestigationResult, run_investigation
+        from core.graph.readonly_tools import ReadonlyToolBundle, ReadonlyToolContext
+
+        if request is None or model is None:
+            return InvestigationResult(
+                proposal=TurnProposal(
+                    schema_version=2, ops=[ConversationalOp(op="clarify_needed")]
+                ),
+                reply=None,
+                condition_trace=[],
+                evidence_refs=[],
+                preconditions=[],
+                budget_exhausted=False,
+                budget_reason=None,
+                guardrail_violations=["investigation_unavailable"],
+                usage={},
+            )
+        return await run_investigation(
+            text=text,
+            prior_state=view.get("requirement_state") or {},
+            scoreboard=procurement_conversation.interpreter_scoreboard(view),
+            recent_turns=procurement_conversation.recent_turns_summary(view),
+            bundle=ReadonlyToolBundle(
+                ReadonlyToolContext(request=request, subject=subject, approvals=self.approvals)
+            ),
+            model=model,
+        )
+
     async def turn(
-        self, subject, sid, body, *, interpreter_model=None, settings=None, request=None
+        self,
+        subject,
+        sid,
+        body,
+        *,
+        interpreter_model=None,
+        aftercare_model=None,
+        settings=None,
+        request=None,
     ):
         view = await self.get(subject, sid)
+        view = {**view, "turns": view["active_turns"]}
+        from core.assistant.procurement_ops import ground_line_adds
+
+        command = getattr(body, "procurement_line_edit", None)
+        if not command and view.get("line_edit_allowed"):
+            # Readback may synthesize legacy IDs. A normal turn continues from the
+            # sealed snapshot, not from its presentation projection.
+            view["requirement_state"] = (view["turns"] or [{}])[-1].get("requirement_state", {})
         safe = self.safe({"content": body.content, "facts": body.facts})
-        fingerprint = digest(body.model_dump(mode="json"))
+        fingerprint = digest(body.model_dump(mode="json", exclude_unset=False))
         interpreted = None
         investigation = None
         cached = None
         prefetched_catalog = None
+        turn_scope = None
+        turn_fallback = None
+        classification = None
+        submitted_route = None
+        identity = (subject.tenant, subject.id, sid, str(body.turn_key))
         request = request if request is not None else getattr(self.adapters, "http_request", None)
         if view["business_type"] == "procurement":
             procurement_conversation.reject_client_conditions(body.facts)
+            if not command and view["submissions"] and "procurement_draft" not in body.facts:
+                submitted_route = submitted_procurement.followup_route(body.content)
+                if (
+                    submitted_route is None
+                    and body.routing_key is None
+                    and body.intake_key is None
+                    and view["version"] == body.expected_version
+                ):
+                    aftercare_model = bind_thinking_mode(aftercare_model, body.thinking_mode)
+                    context = aftercare_classifier.model_context(body.content)
+                    async with self.approvals.connection() as rconn, rconn.transaction():
+                        # Fence the short reservation against concurrent turn writes. This
+                        # shared row lock is released before any provider work starts.
+                        await rconn.execute(
+                            "SELECT id FROM memory_sessions WHERE id=%s AND tenant=%s "
+                            "AND owner_id=%s FOR KEY SHARE",
+                            (sid, subject.tenant, subject.id),
+                        )
+                        observed = await self.row(rconn, subject, sid)
+                        refs = await draft_history.submission_refs(rconn, sid)
+                        if (
+                            observed["version"] == body.expected_version
+                            and refs == view["submissions"]
+                            and not await draft_history.find_turn(rconn, sid, str(body.turn_key))
+                            and await submitted_procurement.can_classify(
+                                rconn,
+                                self.approvals.on_connection(rconn),
+                                subject,
+                                refs,
+                                body.content,
+                            )
+                        ):
+                            amount, reason = await aftercare_classifier.reserve(
+                                rconn,
+                                identity,
+                                fingerprint,
+                                body.expected_version,
+                                aftercare_model,
+                                settings,
+                                context,
+                            )
+                        else:
+                            amount, reason = None, "classification_not_eligible"
+                    classification = (
+                        aftercare_classifier.Outcome(reason=reason)
+                        if reason
+                        else await aftercare_classifier.classify(aftercare_model, context, amount)
+                    )
         has_non_hint_facts = any(k != "procurement_item_id" for k in body.facts)
         # Strictly outside any conversation advisory lock or write transaction.
         if (
             view["business_type"] == "procurement"
+            and not command
             and not view["submissions"]
             and body.routing_key is None
             and (not has_non_hint_facts or body.intake_key is not None)
@@ -381,6 +546,7 @@ class Conversations:
                     )
                 ).fetchone()
             if not already_saved:
+                interpreter_model = bind_thinking_mode(interpreter_model, body.thinking_mode)
                 cached = (
                     INTAKE_CACHE.get(subject.tenant, subject.id, body.intake_key, content=text)
                     if body.intake_key is not None
@@ -388,59 +554,26 @@ class Conversations:
                 )
                 if body.intake_key is not None and cached is None:
                     raise ApprovalError(409, "assistant_procurement_intake_expired")
-                if cached is None and (
-                    not has_non_hint_facts
-                    and not procurement_conversation.blocks_append_interpretation(
-                        text, (view["turns"] or [{}])[-1]
+                narrow = procurement_conversation.stock_draft_condition(text)
+                if narrow and has_non_hint_facts:
+                    raise ApprovalError(422, "assistant_procurement_draft_invalid")
+                if narrow or (
+                    cached is None
+                    and (
+                        not has_non_hint_facts
+                        and not procurement_conversation.blocks_append_interpretation(
+                            text, (view["turns"] or [{}])[-1]
+                        )
+                        and not is_affirmative_only(text)
+                        and not is_short_chitchat(text)
+                        and not revocation_kind(text)
+                        and not procurement_conversation.requests_draft_quote(text)
                     )
-                    and not is_affirmative_only(text)
-                    and not is_short_chitchat(text)
-                    and not revocation_kind(text)
-                    and not procurement_conversation.requests_draft_quote(text)
                 ):
                     if procurement_conversation.requests_investigation(text):
-                        from core.graph.investigation_subgraph import (
-                            InvestigationResult,
-                            run_investigation,
+                        investigation = await self.investigate_procurement(
+                            subject, text, view, request, interpreter_model
                         )
-                        from core.graph.readonly_tools import (
-                            ReadonlyToolBundle,
-                            ReadonlyToolContext,
-                        )
-
-                        if request is None or interpreter_model is None:
-                            from core.assistant.procurement_interpreter import (
-                                ConversationalOp,
-                                TurnProposal,
-                            )
-
-                            investigation = InvestigationResult(
-                                proposal=TurnProposal(
-                                    schema_version=2, ops=[ConversationalOp(op="clarify_needed")]
-                                ),
-                                reply=None,
-                                condition_trace=[],
-                                evidence_refs=[],
-                                preconditions=[],
-                                budget_exhausted=False,
-                                budget_reason=None,
-                                guardrail_violations=["investigation_unavailable"],
-                                usage={},
-                            )
-                        else:
-                            bundle = ReadonlyToolBundle(
-                                ReadonlyToolContext(
-                                    request=request, subject=subject, approvals=self.approvals
-                                )
-                            )
-                            investigation = await run_investigation(
-                                text=text,
-                                prior_state=view.get("requirement_state") or {},
-                                scoreboard=procurement_conversation.interpreter_scoreboard(view),
-                                recent_turns=procurement_conversation.recent_turns_summary(view),
-                                bundle=bundle,
-                                model=interpreter_model,
-                            )
                     elif interpreter_model is not None and interpreter_model.readiness() is None:
                         if request is not None:
                             try:
@@ -454,35 +587,60 @@ class Conversations:
                         interpreter = ProcurementInterpreter(
                             interpreter_model, self.approvals, settings
                         )
-                        interpreted = await interpreter.interpret(
-                            text,
-                            catalog=prefetched_catalog or [],
-                            scoreboard=procurement_conversation.interpreter_scoreboard(view),
-                            recent_turns=procurement_conversation.recent_turns_summary(view),
-                        )
+                        with model_trace.outbound("procurement_turn") as turn_scope:
+                            interpreted = await interpreter.interpret(
+                                text,
+                                catalog=prefetched_catalog or [],
+                                scoreboard=procurement_conversation.interpreter_scoreboard(view),
+                                recent_turns=procurement_conversation.recent_turns_summary(view),
+                            )
+                        if interpreted is None:
+                            turn_fallback = interpreter._last_error_kind or "proposal_unavailable"
+                    elif interpreter_model is not None:
+                        turn_fallback = interpreter_model.readiness()
+
+        def discarded(reason):
+            if classification and classification.attempted:
+                aftercare_classifier.trace("discarded", classification, reason=reason)
+            if turn_scope:
+                turn_scope.decision("discarded", schema="turn_proposal.v2", fallback_reason=reason)
+            if investigation is not None:
+                investigation.trace_decision(discarded=reason)
+
+        decision_after_commit = None
         async with (
             self.approvals.session("assistant:" + sid, wait_for_lock=True) as (conn, _),
             conn.transaction(),
         ):
-            row = await self.row(conn, subject, sid, lock=True)
-            await self.admit(subject, view["business_type"])
-            prior = await (
-                await conn.execute(
-                    "SELECT * FROM assistant_turns WHERE session_id=%s AND turn_key=%s",
-                    (sid, str(body.turn_key)),
-                )
-            ).fetchone()
+            try:
+                row = await self.row(conn, subject, sid, lock=True)
+                bound = self.on_connection(conn)
+                await bound.admit(subject, row["business_type"])
+            except ApprovalError:
+                discarded("authorization_changed")
+                raise
+            prior = await draft_history.find_turn(conn, sid, str(body.turn_key))
             if prior:
+                discarded("turn_replayed")
+                saved = self.open(subject, sid, prior["content"])
+                saved_state = saved.get("requirement_state", {})
+                if saved.get("project_line_ids"):
+                    saved_state = procurement_line_edit.numbered(saved_state)
+                if saved.get("operation_kind"):
+                    raise ApprovalError(409, "assistant_operation_key_conflict")
                 if prior["input_hash"] != fingerprint:
                     raise ApprovalError(409, "assistant_turn_key_payload_mismatch")
-                saved = self.open(subject, sid, prior["content"])
+                if row["business_type"] == "procurement":
+                    tombstone = await successor_discard.latest_tombstone(conn, sid, row["version"])
+                    if prior["version"] < tombstone.get("version", 0):
+                        raise ApprovalError(409, successor_discard.CHANGED)
                 return {
                     "turn_key": str(body.turn_key),
                     "version": prior["version"],
                     "replayed": True,
                     **(
                         {
-                            "requirement_state": saved.get("requirement_state", {}),
+                            "requirement_state": saved_state,
                             **(
                                 {"current_revision": saved["current_revision"]}
                                 if "current_revision" in saved
@@ -503,9 +661,70 @@ class Conversations:
                         else {}
                     ),
                 }
+            if row["version"] != body.expected_version:
+                discarded("version_changed")
             self.version(row, body.expected_version)
             if row["business_type"] == "procurement":
                 self.version(row, view["version"])
+                locked_refs = await draft_history.submission_refs(conn, sid)
+                if view["submissions"] or locked_refs:
+                    await aftercare_classifier.prior_claim(
+                        conn, identity, fingerprint, body.expected_version
+                    )
+                if (
+                    classification
+                    and classification.attempted
+                    and (
+                        locked_refs != view["submissions"]
+                        or not await submitted_procurement.can_classify(
+                            conn, bound.approvals, subject, locked_refs, body.content
+                        )
+                    )
+                ):
+                    discarded("submission_or_visibility_changed")
+                    classification = None
+                    submitted_route = None
+                view["submissions"] = locked_refs
+                if view["submissions"]:
+                    # Submission does not necessarily advance version.
+                    if turn_scope or investigation is not None:
+                        discarded("submission_changed")
+                    cached = interpreted = investigation = prefetched_catalog = None
+                    if (raw := safe["facts"].get("procurement_draft")) is not None:
+                        try:
+                            draft = procurement_draft.Draft.model_validate_json(raw)
+                        except ValidationError as exc:
+                            raise ApprovalError(422, "assistant_procurement_draft_invalid") from exc
+                        if not draft.revision_of:
+                            raise ApprovalError(409, draft_history.FIRST_REQUIRED)
+                        tombstone = await successor_discard.latest_tombstone(
+                            conn, sid, row["version"]
+                        )
+                        candidate = await successor_discard.active(
+                            self, conn, subject, sid, row, view["submissions"], tombstone
+                        )
+                        if tombstone:
+                            successor_discard.require_active_draft(draft, candidate)
+                        if tombstone or (candidate and candidate["correction_id"]):
+                            source = await successor_discard.check_source(
+                                conn, bound.approvals, subject, draft.revision_of
+                            )
+                            correction = None
+                            if (
+                                candidate
+                                and candidate["source_request_id"] == draft.revision_of
+                                and candidate["payment_proof"] == draft.payment_proof
+                                and candidate["correction_id"]
+                            ):
+                                correction = await successor_discard.correction_row(
+                                    conn, subject, source, candidate["correction_id"]
+                                )
+                                safe["correction_id"] = correction["id"]
+                            await successor_discard.formal_successor(
+                                conn, bound.approvals, subject, source, correction
+                            )
+            if command and (row["business_type"] != "procurement" or view["submissions"]):
+                raise ApprovalError(409, "assistant_procurement_line_edit_unavailable")
             version = row["version"] + 1
             if body.routing_key is not None:
                 from core.assistant.routing import selected_clause
@@ -554,8 +773,45 @@ class Conversations:
                     subject,
                     view["submissions"],
                     body.content,
+                    classification=classification.intent if classification else None,
+                    classification_reason=classification.reason if classification else None,
                 )
-            if followup:
+                branch = (followup.get("seat_aftercare") or {}).get("intent")
+                if (
+                    classification
+                    and classification.attempted
+                    and branch
+                    and submitted_route is None
+                ):
+                    decision_after_commit = partial(
+                        aftercare_classifier.trace, "model", classification, branch=branch
+                    )
+                elif classification:
+                    decision_after_commit = partial(
+                        aftercare_classifier.trace,
+                        "fallback",
+                        classification,
+                        branch=submitted_route or "read_only_prompt",
+                        reason=classification.reason,
+                    )
+                elif submitted_route is not None:
+                    decision_after_commit = partial(
+                        aftercare_classifier.trace, "rules", branch=submitted_route
+                    )
+            if command:
+                state, reply = await procurement_line_edit.apply(
+                    bound,
+                    conn,
+                    subject,
+                    sid,
+                    row,
+                    view.get("requirement_state", {}),
+                    command,
+                    request,
+                )
+                safe["requirement_state"] = state
+                safe["procurement_reply"] = reply
+            elif followup:
                 if draft := followup.get("revision_draft"):
                     draft["purpose"] = self.safe(draft["purpose"])
                 safe.update(followup)
@@ -581,7 +837,12 @@ class Conversations:
                     view,
                     safe,
                     conn,
-                    interpreted=interpreted,
+                    interpreted=ground_line_adds(
+                        interpreted,
+                        safe["content"],
+                        procurement_conversation.proposal_base(view.get("requirement_state") or {}),
+                        prefetched_catalog or [],
+                    ),
                     catalog=prefetched_catalog,
                     cached_intake=cached if not has_non_hint_facts else None,
                     investigation=investigation,
@@ -597,8 +858,59 @@ class Conversations:
                 safe["requirement_state"] = state
                 if reply:
                     safe["procurement_reply"] = self.safe(reply)
-            if read_only and row["current_revision"] is not None:
-                safe["current_revision"] = row["current_revision"]
+                if investigation is not None:
+                    decision_after_commit = partial(
+                        investigation.trace_decision,
+                        discarded="business_guard" if safe.get("business_clarification") else None,
+                    )
+                elif interpreted is not None and safe.get("business_clarification"):
+                    decision_after_commit = partial(discarded, "business_guard")
+                else:
+                    decision_after_commit = partial(
+                        model_trace.decision,
+                        "model"
+                        if interpreted is not None
+                        else "fallback"
+                        if turn_fallback
+                        else "rules",
+                        touchpoint="procurement_turn",
+                        scope=turn_scope,
+                        schema="turn_proposal.v2",
+                        protocol="validated" if interpreted is not None else None,
+                        selected_branch=(
+                            "proposal"
+                            if interpreted is not None
+                            else "cached_intake"
+                            if cached
+                            else "deterministic"
+                        ),
+                        fallback_reason=turn_fallback,
+                    )
+            reply_state = None
+            if row["business_type"] == "procurement":
+                branch = await draft_history.active_branch(conn, sid, row["version"])
+                state = draft_history.carry_branch(
+                    safe["requirement_state"], view.get("requirement_state", {}), branch
+                )
+                if procurement_line_edit.allowed(
+                    state,
+                    branch=branch.version,
+                    batch=await draft_history.is_batch(conn, sid),
+                    submitted=bool(view["submissions"]),
+                ):
+                    reply_state = procurement_line_edit.numbered(state)
+                    if len(state.get("lines") or []) > 1:
+                        state = reply_state
+                    elif reply_state != state:
+                        # Replay the public receipt without assigning synthetic IDs to old drafts.
+                        safe["project_line_ids"] = True
+                else:
+                    reply_state = state
+                safe["requirement_state"] = state
+            if read_only:
+                safe["procurement_read_only"] = True
+                if row["current_revision"] is not None:
+                    safe["current_revision"] = row["current_revision"]
             await conn.execute(
                 "INSERT INTO "
                 "assistant_turns(session_id,turn_key,input_hash,version,content) "
@@ -612,7 +924,7 @@ class Conversations:
             await self.event(
                 conn, sid, "turn_saved", {"version": version, "turn_key": str(body.turn_key)}
             )
-            return {
+            response = {
                 "turn_key": str(body.turn_key),
                 "version": version,
                 "replayed": False,
@@ -627,13 +939,12 @@ class Conversations:
                     if safe.get("procurement_reply")
                     else {}
                 ),
-                **(
-                    {"requirement_state": safe["requirement_state"]}
-                    if "requirement_state" in safe
-                    else {}
-                ),
+                **({"requirement_state": reply_state} if reply_state is not None else {}),
                 **({"investigation": safe["investigation"]} if "investigation" in safe else {}),
             }
+        if decision_after_commit:
+            decision_after_commit()
+        return response
 
     @staticmethod
     def version_state(row):
@@ -698,6 +1009,8 @@ class Conversations:
         request = dict(body.request)
         preconditions = []
         if view["business_type"] == "procurement":
+            if view["successor_discarded_since_version"] and not view["active_successor"]:
+                raise ApprovalError(409, successor_discard.CHANGED)
             preconditions = procurement_conversation.proposal_preconditions(
                 view.get("requirement_state", {})
             )
@@ -762,6 +1075,30 @@ class Conversations:
                 self.version(row, body.expected_version)
                 bound = self.approvals.on_connection(conn)
                 if view["business_type"] == "procurement":
+                    if (
+                        not request.get("revision_of")
+                        and not body.correction_id
+                        and await draft_history.has_submission(conn, sid)
+                    ):
+                        raise ApprovalError(
+                            409, "assistant_submitted_procurement_requires_successor"
+                        )
+                    tombstone = await successor_discard.latest_tombstone(conn, sid, row["version"])
+                    if request.get("revision_of") or body.correction_id:
+                        refs = await draft_history.submission_refs(conn, sid)
+                        candidate = await successor_discard.active(
+                            self, conn, subject, sid, row, refs, tombstone
+                        )
+                        if tombstone:
+                            successor_discard.require_active_proposal(
+                                candidate, payload["request"], body.correction_id
+                            )
+                        if (
+                            candidate
+                            and payload["request"].get("revision_of")
+                            == candidate["source_request_id"]
+                        ):
+                            payload["successor_draft_turn_key"] = candidate["draft_turn_key"]
                     await procurement_draft.require_matching(
                         bound,
                         subject,

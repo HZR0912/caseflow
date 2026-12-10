@@ -20,6 +20,7 @@ FUZZY = re.compile(
 START = re.compile(
     r"开始办理采购|申请采购|采购申请|(?:给|为|替)[^，。；！？]{1,20}(?:办|买|采购)|"
     r"(?:帮我|替我|请|我要|我想)(?:办理|买|订购|申请|采购)|"
+    rf"(?:^|[，,。；;])\s*(?:我)?想(?:先)?订\s*(?:{NUMBER})\s*[份席套个]|"
     r"(?:买|订购|购买|新购|采购|办理?)\s*[0-9一两二三四五六七八九十几若干]"
 )
 NAMED_PURCHASE_APPLICATION = re.compile(
@@ -80,7 +81,7 @@ FILL = re.compile(
     r"(?:不足|不够|缺口|差额)[^，。；！？]{0,8}(?:补买|补购|新购|买)|"
     r"(?:补买|补购|新购|买)[^，。；！？]{0,6}(?:差额|缺口)"
 )
-_BUDGET_WORDS = r"上限|最高|最多|不能超过|不超过|不超|是|为|[:：=]"
+_BUDGET_WORDS = r"上限|最高|最多|不能超过|不超过|不超|封顶|是|为|[:：=]"
 _BUDGET_EDIT = r"改[成为到]|调整[为到]|更正[为到]"
 MONEY = re.compile(
     r"(?<![0-9.\-−])(?:人民币|[¥￥])?\s*"
@@ -92,6 +93,18 @@ BUDGET = re.compile(
     rf"预算|最多(?:花|付|用)|不能超过|不超过|不超|上限|"
     rf"(?<![^，。；！？,;!?\n])\s*最多(?=\s*{MONEY.pattern})"
 )
+_PURPOSE_REPLACE = r"(?:把|将)\s*(?:用途|用处)\s*(?:换[成为]|替换[成为])"
+_PURPOSE_REPLACE_FALLBACK = (
+    r"(?:改|修改)(?:一下)?\s*(?:用途|用处)\s*[，,]\s*(?:写成|改成|改为)"
+)
+_SPOKEN_DEFER = re.compile(
+    r"(?:名单|使用人|人员)\s*(?:我)?\s*(?:下周|稍后|之后|以后)\s*再(?:给|定|补)"
+    r"[，,]\s*先(?:别|不要)分(?:配)?给个人"
+)
+_SPOKEN_PURPOSE = re.compile(
+    r"(?:^|[，,；;])\s*(?P<value>(?:下季度)?跑[^，,。；;！？!?]+?)(?:用)?(?=[，,。；;]|$)"
+)
+_DEFERRED_NEGATION = re.compile(r"(?:不再|不|别再|别|不要再|不要)\s*先买后分配")
 SELF_NAMES = ("我自己", "我本人", "本人", "我")
 SELF_RECIPIENT = re.compile(
     r"(?:给|为|替)我(?:自己|本人)?(?:用|使用)|我自己用|"
@@ -123,6 +136,8 @@ def budget_cents(text):
         if former and not MONEY.fullmatch(former):
             return True, None
         fragment = fragment[correction.end() :].strip()
+    if marker[0] == "预算":
+        fragment = re.sub(r"\s*(?:以内|封顶)$", "", fragment).strip()
     amount = MONEY.fullmatch(fragment)
     if not amount:
         return True, None
@@ -148,10 +163,52 @@ def budget_cents(text):
     return True, cents if cents <= 10**12 else None
 
 
+_HYPOTHETICAL_DRAFT_CHANGE = re.compile(
+    r"^\s*(?:(?:请问|想问一下|我想问)\s*)?"
+    r"(?:(?:这个价(?:格)?|现在的价(?:格)?|这份(?:采购)?草稿)\s*)?"
+    r"(?:如果|假如|假设|要是|若)\s*"
+    r"(?:把|将)?\s*(?:(?:数量|席位数|商品|使用人|名单)\s*)?"
+    r"(?:换给|换[成为]?|改配|改[成为]?|调整[到为成]?|替换[成为]?)"
+    r"(?P<target>[^，,。；;！？!?\n]+)"
+)
+_HYPOTHETICAL_QUESTION = re.compile(r"(?:呢|吗|么|如何|怎样|多少钱|多少元|什么价(?:格)?|[？?])")
+_DRAFT_CHANGE_DIRECTIVE = re.compile(
+    r"(?:才|就|再|请|麻烦|直接|确认|明确|照此|记得)\s*"
+    r"(?:帮我\s*)?(?:起草|提交|下单|办理|采购|购买|买|修改|更改|改[成为]|换[成为]|调整)|"
+    r"(?:^|[，,。；;])\s*(?:把|将)?(?:数量|席位数|商品|名单|使用人)\s*(?:改|换|调整)"
+)
+
+
+def is_hypothetical_draft_question(text):
+    """A proposed variation asked as a question, not an instruction to edit or draft."""
+    match = _HYPOTHETICAL_DRAFT_CHANGE.match(text)
+    return bool(
+        match
+        and match["target"].strip()
+        and _HYPOTHETICAL_QUESTION.search(text, match.start("target"))
+        and not _DRAFT_CHANGE_DIRECTIVE.search(text[match.start("target") :])
+    )
+
+
+PREFER_REUSE = re.compile(r"优先.{0,4}复用|先复用|先用(?:现有|已有|空闲)许可")
+
+
+def reuse_with_preference(state):
+    if (
+        "required" in (state.get("reuse"), state.get("reuse_mode"))
+        or state.get("hard_condition") is True
+        or state.get("shortfall_policy") == "block"
+    ):
+        return "required"
+    return "preferred"
+
+
 def requirement_update(text, previous=None, *, started=False):
     """Derive user authorization from the current turn, never from a model or draft JSON."""
     text = text.strip()
     old = previous or {}
+    if is_hypothetical_draft_question(text):
+        return dict(old)
     state = dict(old)
     clauses = re.split(r"[，。；！？,;!?]", text)
     affirmative = "，".join(clause for clause in clauses if not NEGATED.search(clause))
@@ -187,17 +244,17 @@ def requirement_update(text, previous=None, *, started=False):
         state.update(
             condition_pending=unsupported, reuse="required", topup="none", topup_limit=None
         )
-    elif re.search(r"优先.{0,4}复用|先复用|先用(?:现有|已有|空闲)许可", text):
-        state.update(reuse=state.get("reuse") or "preferred", topup="none", topup_limit=None)
+    elif PREFER_REUSE.search(text):
+        state.update(reuse=reuse_with_preference(state), topup="none", topup_limit=None)
     if re.search(r"只(?:用|复用)|仅(?:用|复用)", text):
         state.update(reuse="required", topup="none", topup_limit=None)
     elif denied_topup:
-        state.update(reuse=state.get("reuse") or "preferred", topup="none", topup_limit=None)
-    elif topup and state.get("reuse") != "required":
+        state.update(reuse=reuse_with_preference(state), topup="none", topup_limit=None)
+    elif topup and reuse_with_preference(state) != "required":
         state.update(reuse="preferred", topup="fixed", topup_limit=number(topup[1]))
     elif _TOPUP_BOUND.search(affirmative):
-        state.update(reuse=state.get("reuse") or "preferred", topup="none", topup_limit=None)
-    elif fill and state.get("reuse") != "required":
+        state.update(reuse=reuse_with_preference(state), topup="none", topup_limit=None)
+    elif fill and reuse_with_preference(state) != "required":
         state.update(reuse="preferred", topup="fill", topup_limit=None)
     has_budget, cents = budget_cents(text)
     if has_budget:
@@ -230,20 +287,32 @@ def requirement_update(text, previous=None, *, started=False):
         state.update(topup="none", topup_limit=None)
     if self_seat and (not self_seat[1] or number(self_seat[1]) == 1):
         state["self_reference"] = True
-    if re.search(r"先买后分配|先买.{0,25}(?:后|再)(?:分配|指定)", text) or (
+    if _DEFERRED_NEGATION.search(text):
+        state["deferred_assignment"] = False
+    elif _SPOKEN_DEFER.search(text) or re.search(
+        r"先买后分配|先买.{0,25}(?:后|再)(?:分配|指定)", text
+    ) or (
         re.search(r"(?:现在|先|立即)(?:购买|采购|买)", text)
         and re.search(r"(?:人员|接收人|使用人).{0,8}(?:下周|稍后|之后|以后|再定|待定)", text)
     ):
         state["deferred_assignment"] = True
-    elif re.search(r"名单已齐|人员已定|先指定(?:接收人|人员|使用人)|不(?:再)?先买后分配", text):
+    elif re.search(r"名单已齐|人员已定|先指定(?:接收人|人员|使用人)", text):
         state["deferred_assignment"] = False
-    purpose = re.search(
-        r"(?:用途(?:改为|改成|是|[：:])|用于|(?<!不)(?<!不是)(?<!并非)用来)"
+    if re.search(rf"{_PURPOSE_REPLACE}|{_PURPOSE_REPLACE_FALLBACK}", text):
+        from core.assistant.procurement_dialogue import explicit_purpose
+
+        if new_purpose := explicit_purpose(text):
+            state["purpose"] = new_purpose
+    elif purpose := re.search(
+        r"(?:(?:用途|用处)(?:改为|改成|是|[：:])|用于|(?<!不)(?<!不是)(?<!并非)用来)"
         r"\s*([^，。；！？]+)",
         text,
-    )
-    if purpose:
+    ):
         state["purpose"] = purpose[1].strip()[:500]
+    elif (spoken := _SPOKEN_PURPOSE.search(text)) and (
+        _SPOKEN_DEFER.search(text) or spoken[0].rstrip("，,。；;").endswith("用")
+    ):
+        state["purpose"] = spoken["value"].strip()[:500]
     return state
 
 
@@ -299,6 +368,11 @@ def named_recipients(text, directory):
     return list(dict.fromkeys(result))
 
 
+RESTORED = "restored_requirement"
+RECHECK = "condition_recheck_required"
+PREDICATES = "restored_condition_predicates"
+
+
 def requirement_ask(state):
     if state.get("intent") == "withdrawn":
         return {"type": "withdrawn", "question": "采购办理已暂停。", "options": []}
@@ -318,6 +392,23 @@ def requirement_ask(state):
             "question": "使用人数超过席位数，请调整席位数或名单。",
             "options": [],
         }
+    if state.get(PREDICATES):
+        return {"type": "condition", "question": "请重新核验这项采购条件。", "options": []}
+    if state.get(RESTORED):
+        lines = state.get("lines", [])
+        if not lines or any(not line.get("item_id") for line in lines) or state.get("pending_line"):
+            return {"type": "item", "question": "这次需要采购哪款商品？", "options": []}
+        if any(
+            line.get("restore_assignees_pending")
+            or (
+                not state.get("deferred_assignment")
+                and len(line.get("assignee_ids") or []) < (line.get("quantity") or 0)
+            )
+            for line in lines
+        ):
+            return {"type": "assignees", "question": "请补充使用人名单。", "options": []}
+        if not state.get("purpose"):
+            return {"type": "purpose", "question": "这次采购的用途是什么？", "options": []}
     return None
 
 
@@ -342,7 +433,8 @@ def require_resolved(state):
     if state.get("budget_pending"):
         raise ApprovalError(409, "assistant_procurement_budget_unresolved")
     if state.get("assignees_over_quantity") or any(
-        line.get("department_roster_issue") for line in state.get("lines", [])
+        line.get("department_roster_issue") or line.get("restore_assignees_pending")
+        for line in state.get("lines", [])
     ):
         raise ApprovalError(409, "assistant_procurement_assignees_pending")
     if state.get("lines") and state.get("pending_line") is not None:

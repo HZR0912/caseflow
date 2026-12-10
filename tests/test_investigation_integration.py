@@ -421,7 +421,7 @@ async def test_formal_threshold_equality_is_high_but_budget_cap_equality_is_allo
     sid = await new(c, "procurement", WHO)
     await publish(c, 6000)
     with respx.mock(assert_all_called=False) as routes:
-        replay(c, routes, quote_price=6000)
+        _, quote = replay(c, routes, quote_price=6000)
         if ordinary:
             provider = routes.post(MODEL_URL).mock(
                 return_value=completion(
@@ -447,14 +447,51 @@ async def test_formal_threshold_equality_is_high_but_budget_cap_equality_is_allo
         )
         assert ("investigation" in first) is not ordinary
         assert provider.call_count == (1 if ordinary else 3)
-        body = await prepared_body(c, sid, first["version"], reuse=False)
-        result = await post(c, f"/{sid}/proposals", body, WHO)
         if ordinary:
-            proposal = ok(result)
+            body = await prepared_body(c, sid, first["version"], reuse=False)
+            proposal = ok(await post(c, f"/{sid}/proposals", body, WHO))
             confirmation = ok(await confirm(c, sid, proposal))
             ok(await submit(c, sid, confirmation, str(uuid4())))
         else:
-            rejected(result, CONDITION_NOT_MET)
+            saved = await save_lines(
+                c,
+                sid,
+                first["version"],
+                [{"item_id": "ci-seat", "quantity": 1, "assignee_ids": ["emp"], "reuse": False}],
+                exception_reason="研发项目需要采购",
+            )
+            version = saved["version"]
+            rejected(
+                await post(c, f"/{sid}/procurement-prepare", {"expected_version": version}, WHO),
+                CONDITION_NOT_MET,
+            )
+            assert quote.call_count == 1
+            assert not any((await counts(c, sid)).values())
+            request = {
+                "business_type": "procurement",
+                "text": "采购助手明确方案",
+                "purpose": "研发",
+                "department_id": "front",
+                "lines": [
+                    {
+                        "item_id": "ci-seat",
+                        "quantity": 1,
+                        "assignee_ids": ["emp"],
+                        "quote": "supplier-opaque-quote",
+                    }
+                ],
+                "expected_total_cents": 6000,
+                "exception_reason": "研发项目需要采购",
+            }
+            rejected(
+                await post(
+                    c,
+                    f"/{sid}/proposals",
+                    {"proposal_key": str(uuid4()), "expected_version": version, "request": request},
+                    WHO,
+                ),
+                CONDITION_NOT_MET,
+            )
             assert not any((await counts(c, sid)).values())
 
 
@@ -561,9 +598,12 @@ def reused_line(item, *people):
     return {"item_id": item, "quantity": len(people), "assignee_ids": list(people), "reuse": True}
 
 
-async def save_lines(c, sid, version, lines):
+async def save_lines(c, sid, version, lines, *, exception_reason=None):
     body = turn_body("保存采购草稿", version)
-    body["facts"] = {"procurement_draft": json.dumps({"purpose": "研发", "lines": lines})}
+    draft = {"purpose": "研发", "lines": lines}
+    if exception_reason is not None:
+        draft["exception_reason"] = exception_reason
+    body["facts"] = {"procurement_draft": json.dumps(draft)}
     return ok(await send_turn(c, sid, body))
 
 
@@ -574,7 +614,7 @@ async def test_second_investigation_retains_first_line_conditions(investigation_
     await seed_second(c)
     await publish(c, 6000)
     with respx.mock(assert_all_called=False) as routes:
-        replay(c, routes, with_second=True)
+        _, quote = replay(c, routes, with_second=True)
         model_replay(routes)
         first = ok(await send_turn(c, sid, turn_body()))
         original = first["requirement_state"]["investigation_preconditions"]
@@ -609,21 +649,44 @@ async def test_second_investigation_retains_first_line_conditions(investigation_
             ],
         )
         version = saved["version"]
-        ready = ok(await post(c, f"/{sid}/procurement-prepare", {"expected_version": version}, WHO))
-        assert ready["status"] == "ready", ready
-        if drift == "stock":
+        prepared = await post(c, f"/{sid}/procurement-prepare", {"expected_version": version}, WHO)
+        if drift == "threshold":
+            rejected(prepared, OBS_CHANGED)
+            assert not quote.called
+            assert not any((await counts(c, sid)).values())
+            request = {
+                "business_type": "procurement",
+                "text": "采购助手明确方案",
+                "purpose": "研发",
+                "department_id": "front",
+                "lines": [
+                    {
+                        "item_id": sku,
+                        "quantity": 1,
+                        "assignee_ids": [person],
+                        "reuse_allocations": [{"order_id": order_id, "assignee_ids": [person]}],
+                    }
+                    for sku, person, order_id in (
+                        ("ci-seat", "emp", "front-1"),
+                        (SECOND_SKU, "peer", "front-2"),
+                    )
+                ],
+                "expected_total_cents": 0,
+            }
+        else:
+            ready = ok(prepared)
+            assert ready["status"] == "ready", ready
+            request = ready["request"]
             await stock(c, 1)
         result = await post(
             c,
             f"/{sid}/proposals",
-            {
-                "proposal_key": str(uuid4()),
-                "expected_version": version,
-                "request": ready["request"],
-            },
+            {"proposal_key": str(uuid4()), "expected_version": version, "request": request},
             WHO,
         )
         rejected(result, OBS_CHANGED if drift == "threshold" else CONDITION_NOT_MET)
+        if drift == "threshold":
+            assert not quote.called
         assert not any((await counts(c, sid)).values())
 
 

@@ -57,9 +57,9 @@ const metrics = computed(() => selected.value?.gate?.metrics ?? {});
 const model = computed(() => selected.value?.model ?? null);
 let generation = 0;
 
-async function read(path: string) {
-  const response = await fetch("/v1/eval" + path, {
-    headers: { Authorization: "Bearer " + token.value },
+async function readSummary(requestToken: string) {
+  const response = await fetch("/v1/eval/summary", {
+    headers: { Authorization: "Bearer " + requestToken },
     cache: "no-store",
   });
   if (!response.ok)
@@ -72,15 +72,24 @@ async function read(path: string) {
     );
   return response.json();
 }
+function clearBoard() {
+  token.value = "";
+  runs.value = [];
+  baselines.value = [];
+  selected.value = null;
+}
 async function connect() {
-  token.value = credential.value.trim();
-  credential.value = "";
+  const requestToken = credential.value.trim();
+  if (busy.value || !requestToken) return;
   const version = ++generation;
+  clearBoard();
+  credential.value = "";
   busy.value = true;
   error.value = "";
   try {
-    const result = await read("/summary");
+    const result = await readSummary(requestToken);
     if (version !== generation) return;
+    token.value = requestToken;
     runs.value = result.runs ?? [];
     baselines.value = result.baselines ?? [];
     selected.value = runs.value.find((r) => r.gate) ?? runs.value[0] ?? null;
@@ -93,12 +102,10 @@ async function connect() {
 }
 function logout() {
   generation++;
-  token.value = "";
+  clearBoard();
   credential.value = "";
-  runs.value = [];
-  baselines.value = [];
-  selected.value = null;
   error.value = "";
+  busy.value = false;
 }
 onBeforeUnmount(() => generation++);
 </script>
@@ -130,7 +137,7 @@ onBeforeUnmount(() => generation++);
         autocomplete="off"
         placeholder="输入当前身份的访问凭据"
       /><button :disabled="busy || !credential.trim()">连接 / 切换身份</button
-      ><button v-if="token" type="button" @click="logout">退出</button>
+      ><button v-if="token || busy" type="button" @click="logout">退出</button>
     </form>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="busy" role="status">正在读取评测结果…</p>

@@ -104,7 +104,7 @@ class Adapters:
 
             body = AssistantProcurementRequest.model_validate(payload)
             await self.check_batch(self.service, body.model_dump(mode="json"))
-            if correction_id and not body.revision_of:
+            if correction_id:
                 async with self.service.connection() as conn:
                     correction = await (
                         await conn.execute(
@@ -116,6 +116,8 @@ class Adapters:
                     ).fetchone()
                 if not correction:
                     raise ApprovalError(403, "correction_source_forbidden")
+                if body.revision_of and body.revision_of != correction["source_id"]:
+                    raise ApprovalError(409, "correction_procurement_source_mismatch")
                 body = body.model_copy(update={"revision_of": correction["source_id"]})
             source_revision = None
             if body.revision_of:

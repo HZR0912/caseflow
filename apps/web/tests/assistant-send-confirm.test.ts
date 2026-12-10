@@ -371,7 +371,7 @@ it("重新读取后仍阻止同一超限修订预演", async () => {
     if (url === root) return {items:[{id:sid,business_type:"procurement",version:1}]};
     if (url === base) return {id:sid,business_type:"procurement",version,turns:[...turns],proposals:[],submissions:[{business_key:"old",request_ref:{kind:"approval",id:"parent"}}],requirement_state:{intent:"purchase",item_id:"ci-seat",quantity:3,purpose:"研发"},expires_at:"2099-01-01T00:00:00Z"};
     if (url.endsWith("/procurement-options")) return {people,catalog:[{item_id:"ci-seat",name:"工具席位"}],licenses:[],requests:[]};
-    if (url.endsWith("/parent")) return {snapshot:{procurement:{}}};
+    if (url.endsWith("/parent")) return {can_revise:true, snapshot:{procurement:{}}};
     if (url.endsWith("/turns")) { turns.push({...JSON.parse(String(init!.body)),version:++version}); return {version}; }
     if (url.endsWith("/quote")) return {quote:"q",total_cents:22000};
     if (url.endsWith("/proposals")) throw Object.assign(new Error("冲突"),{status:409,code:"procurement_revision_target_exceeds_paid_license"});
@@ -412,7 +412,7 @@ it("确认成功但提交失败：重新读取后只补提交，不产生第二�
 
 it("新办理默认选中第一项有资格的业务，无资格项不可选", async () => {
   const api = vi.fn(async (path: string, init?: RequestInit) =>
-    init?.method === "POST" ? { id: sid } : { items: [] },
+    init?.method === "POST" ? { id: sid, version: 0 } : { items: [] },
   );
   wrapper = mount(Assistant, {
     props: {

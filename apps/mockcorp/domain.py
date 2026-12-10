@@ -5,6 +5,8 @@ from __future__ import annotations
 from copy import deepcopy
 from uuid import uuid4
 
+from core.procurement.seat_capacity import refund_state
+
 from apps.mockcorp.models import MockSettings
 
 COLLECTIONS = {
@@ -108,6 +110,8 @@ def apply(
     partial: bool = False,
     quote_secret: str = "",
     tenant: str = "",
+    pending_seats: int = 0,
+    refund_units: tuple[int, list[str]] | None = None,
 ) -> tuple[dict, list, int]:
     changes = Changes(state)
     status = 200
@@ -253,16 +257,19 @@ def apply(
                 refunded_cents=0,
                 purchased_at=datetime.now(UTC).isoformat(),
                 currency="CNY",
+                **({"refunded_seat_count": 0, "refunded_seat_ids": []} if quote else {}),
             )
             changes.ledger("purchase", operation, -total, result["id"])
             status = 201
         case "money.bind_seat":
             order = require(state, "orders", p["order_id"])
             active_user(state, p["user_id"])
-            if order["refunded_cents"]:
+            availability = refund_state(order)
+            if availability.blocked:
                 raise BusinessError(409, "order_already_refunded")
             seats = [s for s in state["seats"].values() if s["active"]]
-            if sum(s["order_id"] == order["id"] for s in seats) >= order["quantity"]:
+            occupied = sum(s["order_id"] == order["id"] for s in seats)
+            if occupied + availability.refunded_count + pending_seats >= order["quantity"]:
                 raise BusinessError(409, "purchased_seat_limit")
             if any(s["user_id"] == p["user_id"] and s["item"] == order["item"] for s in seats):
                 raise BusinessError(409, "seat_already_bound")
@@ -270,7 +277,10 @@ def apply(
             status = 201
         case "money.refund":
             order = require(state, "orders", p["order_id"])
-            if order.get("quote"):
+            seat_refund = any(p.get(field) for field in ("case_id", "proof_digest", "review_id"))
+            if seat_refund != (refund_units is not None):
+                raise BusinessError(403, "seat_refund_proof_required")
+            if order.get("quote") and not seat_refund:
                 from datetime import UTC, datetime, timedelta
 
                 if not order.get("purchased_at") or datetime.now(UTC) - datetime.fromisoformat(
@@ -283,12 +293,31 @@ def apply(
             if refunded > order["total_cents"]:
                 raise BusinessError(409, "refund_exceeds_payment")
             changes.balance(p["amount_cents"])
-            changes.put("orders", {**order, "refunded_cents": refunded})
-            if refunded == order["total_cents"]:
+            updated = {**order, "refunded_cents": refunded}
+            result_fields = dict(p)
+            if refund_units is not None:
+                units, ids = refund_units
+                availability = refund_state(order)
+                count = availability.refunded_count + units
+                if (
+                    availability.blocked
+                    or units <= 0
+                    or count > order["quantity"]
+                    or len(ids) > units
+                    or availability.refunded_ids.intersection(ids)
+                ):
+                    raise BusinessError(409, "seat_refund_capacity_changed")
+                updated.update(
+                    refunded_seat_count=count,
+                    refunded_seat_ids=sorted(availability.refunded_ids.union(ids)),
+                )
+                result_fields.update(seat_units=units, seat_ids=ids)
+            changes.put("orders", updated)
+            if not seat_refund and refunded == order["total_cents"]:
                 for seat in list(state["seats"].values()):
                     if seat["order_id"] == order["id"]:
                         changes.put("seats", {**seat, "active": False})
-            result = changes.create("refunds", **p)
+            result = changes.create("refunds", **result_fields)
             changes.ledger("refund", operation, p["amount_cents"], order["id"])
             status = 201
         case _:

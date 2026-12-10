@@ -147,6 +147,7 @@ async def test_eight_second_timeout_hides_candidate_and_same_key_never_calls_mod
 
     conversations = SimpleNamespace(
         get=view,
+        row=view,
         open=lambda *args: copy.deepcopy(payload),
         approvals=SimpleNamespace(connection=connection),
     )

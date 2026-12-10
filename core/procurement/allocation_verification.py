@@ -17,6 +17,7 @@ from core.procurement.receipt_evidence import (
     current_effect,
     step_result,
 )
+from core.procurement.seat_capacity import refund_state
 from core.tools.execution import ALLOCATION_OUTCOME_UNKNOWN
 from core.tools.gateway import ToolResult
 from core.tools.grant import GrantError
@@ -314,13 +315,12 @@ async def require_order_proof(conn, service, parent, batch, targets):
             raise ApprovalError(503, UNAVAILABLE)
         active = await (
             await conn.execute(
-                "SELECT 1 FROM mockcorp_state WHERE tenant=%s "
-                "AND state->'orders'->%s->>'item'=%s "
-                "AND COALESCE((state->'orders'->%s->>'refunded_cents')::bigint,0)=0",
-                (batch["tenant"], order_id, item_id, order_id),
+                "SELECT state->'orders'->%s AS value FROM mockcorp_state WHERE tenant=%s",
+                (order_id, batch["tenant"]),
             )
         ).fetchone()
-        if not active:
+        order = (active or {}).get("value") or {}
+        if order.get("item") != item_id or refund_state(order).blocked:
             raise ApprovalError(503, UNAVAILABLE)
 
 

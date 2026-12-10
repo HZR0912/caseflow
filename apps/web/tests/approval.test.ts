@@ -218,7 +218,8 @@ describe("审批台", () => {
       .find((b) => b.text() === "拒绝并记录理由")!;
     await reject.trigger("click");
     await flushPromises();
-    expect(wrapper.get("[role=alert]").text()).toContain("connection lost");
+    expect(wrapper.get("[role=alert]").text()).toContain("网络连接失败");
+    expect(wrapper.get("[role=alert]").text()).not.toContain("connection lost");
     await reject.trigger("click");
     await flushPromises();
     expect(decisions).toHaveLength(2);

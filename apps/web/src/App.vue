@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import MemoryPanel from "./MemoryPanel.vue";
 import AssetInventoryPanel from "./AssetInventoryPanel.vue";
 import PersonnelPanel from "./PersonnelPanel.vue";
@@ -20,12 +20,14 @@ import {
   type InterfaceView,
 } from "./workspace-route";
 import { ApiError, token } from "./session";
+import { assistantErrorMessage, safeValidationIssues } from "./assistantErrors";
 import { capabilities } from "./session";
 import type { WorkspaceCapabilities } from "./workspace-capabilities";
 import {
   activeStatuses,
   attentionStatuses,
   displayStatus,
+  hasSeatRefundTodo,
   isProcurementClosed,
   statusKey,
   statusTone,
@@ -58,7 +60,18 @@ const error = ref(""),
   reason = ref("");
 const backgroundState = ref(""),
   memorySelection = ref<Record<string, unknown>>();
-const eventAccessDenied = ref(false);
+const deniedEvents = ref<{ id: string; actor: string; tenant: string; credential: string }>();
+let eventReadGeneration = 0;
+const eventAccessDenied = computed(() =>
+  deniedEvents.value?.id === selected.value?.id &&
+  deniedEvents.value?.actor === identity.value?.id &&
+  deniedEvents.value?.tenant === identity.value?.tenant &&
+  deniedEvents.value?.credential === token.value,
+);
+function resetEventAccess() {
+  eventReadGeneration++;
+  deniedEvents.value = undefined;
+}
 const questions = ref<string[]>([]),
   formKey = ref(0);
 const entryMode = ref("conversation");
@@ -123,6 +136,8 @@ const query = ref(""),
   filter = ref("all");
 const lastUpdated = ref(""),
   listLoaded = ref(false);
+type FormCreation = { body: string; key: string; correctionId?: string };
+const unresolvedFormCreation = shallowRef<FormCreation>();
 let creationAttempt: { body: string; key: string } | null = null;
 const correctionIntent = ref<any>(null);
 const fieldIssues = ref<{ loc: (string | number)[]; msg: string }[]>([]);
@@ -152,13 +167,37 @@ let cancellationAttempt: { body: string; key: string } | null = null;
 let timer: ReturnType<typeof setInterval> | undefined;
 let sessionGeneration = 0;
 let revalidationGeneration = 0;
+const assistantEntryEpoch = ref(0);
+let silentAssistantHandoff: { page: string; sameActor: () => boolean } | undefined;
 const capabilitiesState = ref<"idle" | "loading" | "ready" | "error">("idle");
-let capabilitiesController: AbortController | undefined;
+const capabilitiesError = ref("");
+type CapabilityRequest = {
+  controller: AbortController;
+  silent: boolean;
+};
+let activeCapabilitiesRequest: CapabilityRequest | undefined;
+const detachedSilentCapabilities = new Set<CapabilityRequest>();
 
-function cancelCapabilitiesRequest() {
-  const controller = capabilitiesController;
-  capabilitiesController = undefined;
-  controller?.abort();
+function cancelActiveCapabilitiesRequest() {
+  const request = activeCapabilitiesRequest;
+  activeCapabilitiesRequest = undefined;
+  request?.controller.abort();
+}
+
+function cancelAllCapabilitiesRequests() {
+  cancelActiveCapabilitiesRequest();
+  for (const request of detachedSilentCapabilities) request.controller.abort();
+  detachedSilentCapabilities.clear();
+}
+
+function detachSilentCapabilitiesForHandoff(handoff?: NonNullable<typeof silentAssistantHandoff>) {
+  const request = activeCapabilitiesRequest;
+  if (handoff?.sameActor() && request?.silent) {
+    activeCapabilitiesRequest = undefined;
+    detachedSilentCapabilities.add(request);
+    return;
+  }
+  cancelActiveCapabilitiesRequest();
 }
 
 function isAbortError(error: unknown) {
@@ -175,11 +214,12 @@ const myItems = computed(() =>
 const reviewItems = computed(() =>
   items.value.filter(
     (item) =>
-      identity.value?.can_review &&
-      item.requester !== identity.value.id &&
-      statusKey(item) === "awaiting_approval" &&
-      (item.workflow_version === 2 ? item.can_decide === true : item.can_decide !== false) &&
-      !item.decision,
+      hasSeatRefundTodo(item) ||
+      (identity.value?.can_review &&
+        item.requester !== identity.value.id &&
+        statusKey(item) === "awaiting_approval" &&
+        (item.workflow_version === 2 ? item.can_decide === true : item.can_decide !== false) &&
+        !item.decision),
   ),
 );
 const attentionItems = computed(() =>
@@ -255,7 +295,9 @@ const filteredItems = computed(() =>
           ? attentionStatuses.includes(status)
           : filter.value === "closed"
             ? ["rejected", "expired", "manually_closed"].includes(status)
-            : status === filter.value);
+            : filter.value === "awaiting_approval" && route.value === "reviews" && hasSeatRefundTodo(item)
+              ? true
+              : status === filter.value);
     const text = [
       requestTitle(item),
       item.requester,
@@ -272,7 +314,7 @@ const filteredItems = computed(() =>
 );
 const visibleItems = computed(() =>
   route.value === "home" && !query.value && filter.value === "all"
-    ? [...filteredItems.value].sort((a, b) => Number(!!b.can_decide) - Number(!!a.can_decide) || Number(attentionStatuses.includes(statusKey(b))) - Number(attentionStatuses.includes(statusKey(a)))).slice(0, 6)
+    ? [...filteredItems.value].sort((a, b) => Number(!!b.can_decide || hasSeatRefundTodo(b)) - Number(!!a.can_decide || hasSeatRefundTodo(a)) || Number(attentionStatuses.includes(statusKey(b))) - Number(attentionStatuses.includes(statusKey(a)))).slice(0, 6)
     : filteredItems.value,
 );
 const dateLabel = new Intl.DateTimeFormat("zh-CN", {
@@ -281,101 +323,12 @@ const dateLabel = new Intl.DateTimeFormat("zh-CN", {
   day: "numeric",
   weekday: "long",
 }).format(new Date());
-const messages: Record<string, string> = {
-  invalid_or_missing_credentials: "访问码无效或已失效，请重新登录。",
-  subject_inactive: "当前账号已被停用或撤权，无法继续操作。",
-  identity_directory_unavailable:
-    "身份目录服务暂不可用，当前无法验证登录身份，请稍后重试。",
-  identity_directory_timeout:
-    "身份目录服务响应超时，当前无法验证登录身份，请稍后重试。",
-  identity_directory_connection_failed:
-    "身份目录服务连接失败，当前无法验证登录身份，请稍后重试。",
-  workspace_capabilities_unavailable:
-    "工作台权限服务暂不可用，当前无法完成登录，请稍后重试。",
-  workspace_capabilities_timeout:
-    "工作台权限服务响应超时，当前无法完成登录，请稍后重试。",
-  workspace_capabilities_connection_failed:
-    "工作台权限服务连接失败，当前无法完成登录，请稍后重试。",
-  assistant_procurement_preview_unavailable:
-    "采购预演服务暂不可用，请稍后重试。",
-  assistant_version_conflict_reload_required:
-    "会话已有更新，请核对最新版本后重试。",
-  assistant_version_conflict:
-    "会话已有更新，请核对最新版本后重试。",
-  self_approval_forbidden:
-    "申请人不能审批自己的申请，请由另一位合格审批人处理。",
-  duplicate_approver_forbidden: "同一申请人不能在多个审批关口重复签字。",
-  mentor_not_approver:
-    "导师身份不具备业务审批权，请由直属主管或授权审批人处理。",
-  hr_cannot_approve_finance: "人事专员不能审批财务付款或采购订单。",
-  personnel_business_type_conflict:
-    "描述同时包含离职与转岗，请先明确本次办理类型，再核对人员和生效时间。",
-  security_admin_cannot_approve_procurement:
-    "安全管理员不能凭技术角色批准采购。",
-  out_of_department_scope: "该申请不在你负责的部门范围内。",
-  high_amount_capability_required:
-    "高额采购需具备财务高额审批资格的授权人审批。",
-  approval_limit_exceeded: "当前审批额度不足，需转交更高额度授权人审批。",
-  approver_unassigned: "当前部门缺少合格审批人，申请处于待指派状态。",
-  approval_expired: "审批已过期，请重新填写并提交申请。",
-  approval_already_decided: "该申请已处理，请刷新查看审批意见。",
-  approval_busy_retry: "该申请正在处理，请稍后重试。",
-  onboarding_original_receipt_reconciliation_required:
-    "原入职申请仍有待核对的执行结果。请在原申请联系有核对权限的处理人，确认原收据后再补充，勿重新开户。",
-  onboarding_original_procurement_required:
-    "请保留原入职采购关联，加载原需求后重新确认剩余范围。",
-  onboarding_retained_purchase_changed:
-    "已付款商品不能在补正中删除或改变归属。请保留原订单，仅调整尚未支付范围。",
-  onboarding_continuation_resource_changed:
-    "已开通权限或工单的当前归属发生变化。请联系本申请有权限的处理人核对，随后重新预览。",
-  onboarding_continuation_evidence_changed:
-    "原申请收据或补正关系已更新，请返回原申请刷新并重新核对。",
-  onboarding_no_remaining_actions:
-    "原申请的全部动作已有成功收据，没有需要重复办理的动作。请查看原办理结果。",
-  procurement_demand_binding_changed:
-    "补正必须继续关联原聚合采购需求及其使用人。请恢复原需求编号后重新预览。",
-  procurement_quote_changed_before_submit:
-    "本次剩余应付额与可信报价不一致，请重新获取未付款商品的报价并确认计划。",
-  procurement_quote_expired_requote_required:
-    "尚未付款的报价已过期，请重新获取报价并提交新的批准版本。原付款事实保留。",
-  correction_already_submitted:
-    "这份补正已有后继申请，请刷新原申请并打开已提交的新版本。",
-  onboarding_paid_continuation_requires_remaining_demand:
-    "此入职申请关联采购，目前尚不能自动补正其剩余需求。请由HR与有权限的财务核对原需求和收据；已发生效果保留，请勿换键重复采购。",
-  procurement_existing_effects_require_original_reconciliation:
-    "原采购结果尚未核实，请先在原申请核对订单收据，再办理剩余范围；不要重复提交新订单。",
-  procurement_retained_effect_changed:
-    "原订单或席位状态已变化，当前补正依据不再有效。请联系本申请有权限的处理人核对原事实。",
-  procurement_reuse_license_unqualified:
-    "原许可与本次商品、数量或使用人不一致，请核对原订单归属及每个待分配使用人。",
-  approval_policy_denied: "当前身份没有此操作权限，或权限服务暂不可用。",
-  approval_plan_changed: "申请内容版本已变化，请刷新后核对。",
-  approval_storage_unavailable: "申请服务暂不可用，请稍后重试。",
-  approval_not_found: "未找到这份申请，请返回列表刷新。",
-  request_department_required: "缺少可信部门资料，请先完善组织信息。",
-  request_department_unknown: "所选部门不存在或已停用，请核对组织资料。",
-  request_department_forbidden: "你不能为所选部门提交申请。",
-  request_resource_forbidden_or_unknown: "所选资源不存在或不在可申请范围内。",
-  execution_authority_changed:
-    "批准人或办理授权已变化，已停止后续办理，请核对已完成结果。",
-  execution_grant_expired:
-    "本次办理授权已过期，已停止后续操作，请联系授权人员处理。",
-  execution_grant_invalid_or_expired:
-    "本次办理授权已失效，已停止后续操作，请先核对实际结果。",
-  execution_grant_revoked:
-    "本次办理授权已撤销，不能继续执行，请先核对实际结果。",
-  execution_authorizer_mismatch:
-    "当前身份不能接管这次办理，请联系原授权人或核对实际结果。",
-  legacy_background_reauthorization_required:
-    "这项历史任务缺少有效办理授权，请核对实际结果后重新申请。",
-  reconciliation_already_closed: "此申请已人工结案，不能再次办理。",
-  execution_policy_unavailable:
-    "权限服务暂不可用，已保存的后台任务会按计划重试。",
-};
-async function api(path: string, init: RequestInit = {}) {
+async function api(path: string, init: RequestInit = {}, entryCurrent?: (requireHash?: boolean) => boolean) {
+  if (entryCurrent && !entryCurrent()) throw new Error("会话已变化，请重新读取当前数据。");
   const requestRoute = route.value;
   const requestToken = token.value;
   const requestSession = sessionGeneration;
+  const eventGeneration = eventReadGeneration;
   let response: Response;
   try {
     response = await fetch(
@@ -391,9 +344,7 @@ async function api(path: string, init: RequestInit = {}) {
     );
   } catch (e) {
     if (isAbortError(e) || init.signal?.aborted) throw e;
-    throw new Error(
-      `网络连接失败，请检查网络后重试。${e instanceof Error && e.message !== "Failed to fetch" ? "（" + e.message + "）" : ""}`,
-    );
+    throw new Error("网络连接失败，请检查网络后核对原操作结果。");
   }
   init.signal?.throwIfAborted();
   let body: any = null;
@@ -405,7 +356,9 @@ async function api(path: string, init: RequestInit = {}) {
     validJson = false;
   }
   init.signal?.throwIfAborted();
-  if (requestSession !== sessionGeneration || requestToken !== token.value) {
+  // A successful receipt may arrive before hashchange is delivered; the next
+  // write and the select handler still require the original live hash.
+  if ((entryCurrent ? !entryCurrent(!response.ok) : requestSession !== sessionGeneration) || requestToken !== token.value) {
     throw new Error("会话已变化，请重新读取当前数据。");
   }
   if (!response.ok) {
@@ -435,8 +388,7 @@ async function api(path: string, init: RequestInit = {}) {
       (response.status === 403 && detail === "subject_inactive")
     ) {
       sessionGeneration++;
-      if (capabilitiesController?.signal !== init.signal)
-        cancelCapabilitiesRequest();
+      cancelAllCapabilitiesRequests();
       capabilitiesState.value = "error";
       selected.value = null;
       items.value = [];
@@ -452,6 +404,9 @@ async function api(path: string, init: RequestInit = {}) {
       reason.value = "";
       backgroundState.value = "";
       creationAttempt = null;
+      unresolvedFormCreation.value = undefined;
+      resetEventAccess();
+      capabilitiesError.value = "";
       decisionAttempt = null;
       cancellationAttempt = null;
       fieldIssues.value = [];
@@ -466,88 +421,46 @@ async function api(path: string, init: RequestInit = {}) {
     if (response.status === 403 && selected.value) {
       const id = selected.value.id;
       const detailPath = `/v1/approval-requests/${id}`;
-      if (path.startsWith(detailPath + "/events")) {
-        // Event visibility and request visibility can differ. Hide stale
-        // content immediately and revalidate the request itself before ever
-        // rendering it again. A denied detail remains cleared.
-        selected.value = null;
-        eventAccessDenied.value = true;
-        try {
-          const detail = await api(detailPath);
-          if (
-            requestSession === sessionGeneration &&
-            route.value === `request/${id}`
-          )
-            selected.value = detail;
-        } catch {
-          // api(detailPath) has applied the appropriate session/scope cleanup.
+      if (/^\/v1\/approval-requests\/[^/]+\/events(?:\?|$)/.test(path)) {
+        const actor = identity.value;
+        if (
+          path.split("?")[0] === detailPath + "/events" &&
+          actor && eventGeneration === eventReadGeneration &&
+          requestRoute === `request/${id}` && route.value === requestRoute &&
+          parseAppRoute(location.hash) === requestRoute && !eventAccessDenied.value
+        ) {
+          // Event visibility and detail visibility are independently authorized.
+          const deniedGeneration = ++eventReadGeneration;
+          deniedEvents.value = { id, actor: actor.id, tenant: actor.tenant, credential: requestToken };
+          selected.value = null;
+          try {
+            const detail = await api(detailPath);
+            if (
+              requestSession === sessionGeneration && deniedGeneration === eventReadGeneration &&
+              route.value === requestRoute && parseAppRoute(location.hash) === requestRoute &&
+              detail.id === id
+            ) selected.value = detail;
+          } catch {
+            // The detail remains cleared if this read is also denied.
+          }
         }
       } else if (
-        path === detailPath ||
-        path === `/${id}` ||
-        [
-          "out_of_department_scope",
-          "approval_not_found",
-          "request_not_found",
-        ].includes(detail)
+        requestRoute === route.value && (
+          path === detailPath ||
+          path === `/${id}` ||
+          ["out_of_department_scope", "approval_not_found", "request_not_found"].includes(detail)
+        )
       ) {
         selected.value = null;
       }
     }
-    if (response.status === 401)
-      throw new ApiError(
-        "访问码无效或已失效，请退出后重新登录。",
-        response.status,
-        typeof detail === "string" ? detail : undefined,
-        recovery,
-        currentVersion,
-        currentRevision,
-      );
-    if (!validJson) {
-      throw new ApiError(
-        response.status === 503
-          ? "服务暂不可用，请稍后重试。"
-          : "服务暂时没有返回有效结果，请稍后重试。",
-        response.status,
-      );
-    }
-    if (
-      Array.isArray(detail) &&
-      detail.some(
-        (issue: any) =>
-          issue.type === "extra_forbidden" && issue.loc?.includes("followups"),
-      )
-    )
-      throw new Error(
-        "当前办事服务尚未支持多轮补充，请联系管理员更新服务。你的需求已保留。",
-      );
-    if (Array.isArray(detail)) {
-      if (requestRoute === route.value) fieldIssues.value = detail;
-      const fields = detail
-        .map((issue: any) => {
-          const loc = Array.isArray(issue.loc)
-            ? issue.loc.slice(1).join(".")
-            : "";
-          return loc ? `${loc}：${issue.msg || "填写不正确"}` : issue.msg;
-        })
-        .filter(Boolean)
-        .join("；");
-      throw new ApiError(
-        fields || "填写信息未通过校验，请检查人员、日期和资源内容。",
-        response.status,
-        undefined,
-        recovery,
-        currentVersion,
-        currentRevision,
-      );
-    }
+    const issues = response.status === 422 && Array.isArray(detail) ? safeValidationIssues(detail) : [];
+    if (issues.length && requestRoute === route.value) fieldIssues.value = issues;
+    const code = typeof detail === "string" ? detail : undefined;
     throw new ApiError(
-      (typeof detail === "string" ? messages[detail] : undefined) ??
-        (typeof detail === "string"
-          ? detail
-          : "服务暂不可用，请稍后重试。"),
+      issues.length ? issues.map(issue => issue.msg).join(" ") : assistantErrorMessage(code, response.status),
       response.status,
-      typeof detail === "string" ? detail : undefined,
+      code,
       recovery,
       currentVersion,
       currentRevision,
@@ -558,8 +471,20 @@ async function api(path: string, init: RequestInit = {}) {
   }
   return body;
 }
+type RunState = { id: number; silent: boolean };
+let activeRunId = 0;
+let activeRun: RunState | undefined;
+let pendingSeatRefundRefresh: number | undefined;
+function releaseSilentRun() {
+  if (!activeRun?.silent) return;
+  activeRun = undefined;
+  busy.value = false;
+}
 async function run(action: () => Promise<void>, silent = false) {
   if (busy.value) return;
+  const revalidation = revalidationGeneration;
+  const run: RunState = { id: ++activeRunId, silent };
+  activeRun = run;
   busy.value = true;
   if (!silent) {
     error.value = "";
@@ -568,17 +493,32 @@ async function run(action: () => Promise<void>, silent = false) {
   try {
     await action();
   } catch (e) {
-    error.value = e instanceof Error ? e.message : "请求失败，请稍后重试。";
+    // A detached background read must not surface an error after a handoff.
+    if (activeRun?.id === run.id && (!silent || revalidation === revalidationGeneration))
+      error.value = e instanceof Error ? e.message : "请求失败，请稍后重试。";
   } finally {
-    busy.value = false;
+    // A handoff may already have installed a new foreground run.
+    if (activeRun?.id === run.id) {
+      activeRun = undefined;
+      busy.value = false;
+      flushSeatRefundRefresh();
+    }
   }
 }
-async function refresh() {
+async function refresh(options: { silent?: boolean; retryEvents?: boolean } = {}) {
+  const { silent = false } = options;
   const revalidation = revalidationGeneration;
   let current = sessionGeneration;
   const latestIdentity = await api("/identity");
   if (current !== sessionGeneration || !identity.value) return;
   if (JSON.stringify(identity.value) !== JSON.stringify(latestIdentity)) {
+    if (identity.value.id !== latestIdentity.id || identity.value.tenant !== latestIdentity.tenant) {
+      assistantEntryEpoch.value++;
+      cancelAllCapabilitiesRequests();
+      unresolvedFormCreation.value = undefined;
+      resetEventAccess();
+      capabilitiesError.value = "";
+    }
     current = ++sessionGeneration;
     selected.value = null;
     items.value = [];
@@ -587,7 +527,7 @@ async function refresh() {
     formKey.value++;
   }
   identity.value = latestIdentity;
-  if ((await loadCapabilities()) === null) return;
+  if ((await loadCapabilities({ silent })) === null) return;
   // Capability changes may legitimately advance sessionGeneration; an old
   // page check must still stop before reading the list with another login.
   if (!identity.value || revalidation !== revalidationGeneration) return;
@@ -603,14 +543,17 @@ async function refresh() {
   });
   if (route.value.startsWith("request/")) {
     const id = route.value.slice(8);
+    const eventGeneration = eventReadGeneration;
     try {
       const detail = await api("/" + id);
       if (
-        current === sessionGeneration &&
+        current === sessionGeneration && eventGeneration === eventReadGeneration &&
         route.value === "request/" + id &&
         (!selected.value || selected.value.id === id)
-      )
+      ) {
+        if (options.retryEvents) resetEventAccess();
         selected.value = detail;
+      }
     } catch (e) {
       // api() clears a scope-revoked detail.  Keep the list usable and do not
       // reattach the stale object after a failed refresh.
@@ -625,8 +568,8 @@ async function refresh() {
     }
   }
 }
-function navigate(page: string) {
-  if (busy.value) return;
+function navigate(page: string, assistantHandoff = false) {
+  if (busy.value && !assistantHandoff) return;
   route.value = page;
   fieldIssues.value = [];
   query.value = "";
@@ -636,6 +579,39 @@ function navigate(page: string) {
   location.hash = routeHash(page);
   void focusPage();
 }
+const assistantSource = computed(() => {
+  const source = route.value;
+  const sourceForm = formKeyForAssistant.value;
+  const credential = token.value;
+  const actorId = identity.value?.id;
+  const tenant = identity.value?.tenant;
+  const sameActor = () =>
+    !!actorId && token.value === credential &&
+    actorId === identity.value?.id && tenant === identity.value?.tenant;
+  const isCurrent = (requireHash = true) =>
+    !revalidating.value && sameActor() && source === route.value &&
+    sourceForm === formKeyForAssistant.value && (!requireHash || location.hash === routeHash(source));
+  return { source, sameActor, isCurrent };
+});
+const formKeyForAssistant = computed(() => route.value === "assistant" ? assistantEntryEpoch.value : formKey.value);
+const assistantEntryApi = computed(() => {
+  const { isCurrent } = assistantSource.value;
+  return (path: string, init?: RequestInit) => api(path, init, isCurrent);
+});
+const selectAssistantConversation = computed(() => {
+  const { source, sameActor, isCurrent } = assistantSource.value;
+  return (id: string) => {
+    if (!isCurrent()) return;
+    const page = id ? `assistant/${id}` : "assistant";
+    // Commit the entry handoff before revalidation; confirm the same actor before reading the thread.
+    const handoff = !!id && source === "assistant";
+    if (handoff) {
+      silentAssistantHandoff = { page, sameActor };
+      releaseSilentRun();
+    }
+    navigate(page, handoff);
+  };
+});
 async function focusPage() {
   await nextTick();
   const content = document.getElementById("main-content");
@@ -648,11 +624,13 @@ async function syncRoute() {
     history.replaceState(null, "", routeHash(next));
   route.value = next;
 }
-async function revalidatePage() {
+async function revalidatePage(handoff?: NonNullable<typeof silentAssistantHandoff>) {
   if (!identity.value || connecting) return;
   const revalidation = ++revalidationGeneration;
   ++sessionGeneration;
-  cancelCapabilitiesRequest();
+  assistantEntryEpoch.value++;
+  detachSilentCapabilitiesForHandoff(handoff);
+  resetEventAccess();
   capabilitiesState.value = "loading";
   revalidating.value = true;
   selected.value = null;
@@ -663,17 +641,29 @@ async function revalidatePage() {
   submissionResult.value = undefined;
   formKey.value++;
   try {
-    await refresh();
+    await refresh({ silent: false });
     if (revalidation === revalidationGeneration && identity.value)
       saveView(identity.value.tenant, identity.value.id, interfaceView.value);
   } catch (e: any) {
     if (revalidation === revalidationGeneration) {
-      if (capabilitiesState.value === "loading" && !capabilitiesController)
+      if (capabilitiesState.value === "loading" && !activeCapabilitiesRequest)
         capabilitiesState.value = "error";
       error.value = e.message;
     }
   } finally {
-    if (revalidation === revalidationGeneration) revalidating.value = false;
+    if (revalidation === revalidationGeneration) {
+      // The target was chosen before the silent refresh's identity check.
+      // Never mount that thread under a different actor discovered here.
+      if (handoff && identity.value && !handoff.sameActor() && route.value === handoff.page) {
+        if (parseAppRoute(location.hash) === handoff.page) {
+          route.value = "assistant";
+          location.replace(routeHash("assistant"));
+        } else {
+          void syncRoute();
+        }
+      }
+      revalidating.value = false;
+    }
   }
 }
 function switchInterface(view: InterfaceView) {
@@ -686,8 +676,7 @@ function connect() {
     revalidationGeneration++;
     revalidating.value = true;
     const current = ++sessionGeneration;
-    cancelCapabilitiesRequest();
-    capabilitiesState.value = "loading";
+    cancelAllCapabilitiesRequests();
     try {
       token.value = tokenInput.value.trim();
       identity.value = null;
@@ -761,22 +750,23 @@ function connect() {
   });
 }
 async function loadCapabilities(
-  options: { throwOnError?: boolean; commit?: boolean } = {},
+  options: { throwOnError?: boolean; commit?: boolean; silent?: boolean } = {},
 ): Promise<WorkspaceCapabilities | null | undefined> {
   // 入口可见性以服务端策略判定为准；失败时保持空对象，按"没有职责入口"处理，
   // 不根据角色名本地推断财务/人事/安全职责。
-  const { throwOnError = false, commit = true } = options;
-  cancelCapabilitiesRequest();
-  const controller = new AbortController();
-  const { signal } = controller;
-  capabilitiesController = controller;
+  const { throwOnError = false, commit = true, silent = false } = options;
+  cancelActiveCapabilitiesRequest();
+  const request: CapabilityRequest = { controller: new AbortController(), silent };
+  const { signal } = request.controller;
+  activeCapabilitiesRequest = request;
+  const previousState = capabilitiesState.value;
   capabilitiesState.value = "loading";
   const current = sessionGeneration;
   try {
     const result: WorkspaceCapabilities = await api("/v1/workspace/capabilities", {
       signal,
     });
-    if (signal.aborted || current !== sessionGeneration) return null;
+    if (activeCapabilitiesRequest !== request || current !== sessionGeneration) return null;
     if (commit) {
       if (JSON.stringify(capabilities.value) !== JSON.stringify(result)) {
         if (capabilities.value.schema_version) sessionGeneration++;
@@ -788,27 +778,33 @@ async function loadCapabilities(
         formKey.value++;
       }
       capabilities.value = result;
+      capabilitiesError.value = "";
       capabilitiesState.value = "ready";
     }
     return result;
   } catch (e) {
-    if (signal.aborted || isAbortError(e)) {
-      if (capabilitiesController === controller && current === sessionGeneration)
-        capabilitiesState.value = "idle";
+    // api() revokes the session and aborts all handles, including its own.
+    if (throwOnError && e instanceof ApiError &&
+        (e.status === 401 || (e.status === 403 && e.code === "subject_inactive"))) throw e;
+    if (activeCapabilitiesRequest !== request || current !== sessionGeneration) return null;
+    if (isAbortError(e)) {
+      capabilitiesState.value = commit ? previousState : "idle";
       return null;
     }
     if (throwOnError) throw e;
-    if (commit && current === sessionGeneration) {
+    if (commit) {
       if (capabilities.value.schema_version) sessionGeneration++;
       capabilities.value = {};
       selected.value = null;
       items.value = [];
       formKey.value++;
       capabilitiesState.value = "error";
+      capabilitiesError.value = `无法核对当前账号的工作台权限：${e instanceof Error ? e.message : "服务暂不可用"}`;
     }
     return undefined;
   } finally {
-    if (capabilitiesController === controller) capabilitiesController = undefined;
+    if (activeCapabilitiesRequest === request) activeCapabilitiesRequest = undefined;
+    detachedSilentCapabilities.delete(request);
   }
 }
 const businessTypes: { id: BusinessType; label: string; hint: string }[] = [
@@ -856,7 +852,9 @@ const personnelHandoff = ref<{
   text?: string;
 }>({});
 watch(route, (page, prior) => {
-  void revalidatePage();
+  const handoff = silentAssistantHandoff?.page === page ? silentAssistantHandoff : undefined;
+  silentAssistantHandoff = undefined;
+  void revalidatePage(handoff);
   fieldIssues.value = [];
   if (["home", "new"].includes(prior) && !["home", "new"].includes(page)) {
     formKey.value++;
@@ -924,7 +922,7 @@ function disconnect(force = false) {
   if (busy.value && !force) return;
   revalidationGeneration++;
   sessionGeneration++;
-  cancelCapabilitiesRequest();
+  cancelAllCapabilitiesRequests();
   capabilitiesState.value = "idle";
   token.value = "";
   tokenInput.value = "";
@@ -945,12 +943,14 @@ function disconnect(force = false) {
   entryMode.value = "conversation";
   submissionResult.value = undefined;
   creationAttempt = null;
+  unresolvedFormCreation.value = undefined;
+  capabilitiesError.value = "";
   decisionAttempt = null;
   cancellationAttempt = null;
   fieldIssues.value = [];
   personnelHandoff.value = {};
   procurementHandoff.value = {};
-  eventAccessDenied.value = false;
+  resetEventAccess();
   dutyFilter.value = "";
   listOrigin.value = "requests";
   query.value = "";
@@ -969,7 +969,7 @@ function select(item: Approval) {
     if (current !== sessionGeneration || route.value !== origin) return;
     listOrigin.value = route.value === "home" ? "home" : route.value;
     selected.value = result;
-    eventAccessDenied.value = false;
+    resetEventAccess();
     backgroundState.value = "";
     reason.value = "";
     decisionAttempt = null;
@@ -1005,7 +1005,7 @@ async function previewPlan(input: PlanningInput) {
   });
   return origin === route.value && form === formKey.value ? result : undefined;
 }
-function submit(input: PlanningInput) {
+function submit(input?: PlanningInput, rejectConfirmation?: (code: string) => void, retryForm = false) {
   if (!canCreate.value) {
     error.value = "当前账号没有发起业务申请的权限，请联系管理员确认。";
     return;
@@ -1013,19 +1013,61 @@ function submit(input: PlanningInput) {
   void run(async () => {
     questions.value = [];
     submissionResult.value = undefined;
-    const body = JSON.stringify(planningBody(input));
-    if (creationAttempt?.body !== body)
-      creationAttempt = { body, key: crypto.randomUUID() };
-    const result = await api("", {
-      method: "POST",
-      body,
-      headers: {
-        "Idempotency-Key": creationAttempt!.key,
-        ...(correctionIntent.value
-          ? { "Correction-Id": correctionIntent.value.id }
-          : {}),
-      },
-    });
+    if (!input && !retryForm) return;
+    const body = input ? JSON.stringify(planningBody(input)) : "";
+    const correctionId = correctionIntent.value?.id;
+    let result;
+    if (rejectConfirmation || retryForm) {
+      if (retryForm !== Boolean(unresolvedFormCreation.value)) return;
+      const attempt = unresolvedFormCreation.value ?? { body, key: crypto.randomUUID(), correctionId };
+      unresolvedFormCreation.value = attempt;
+      const form = formKey.value;
+      const session = sessionGeneration;
+      const isCurrentForm = () => session === sessionGeneration && form === formKey.value &&
+        route.value === "new" && parseAppRoute(location.hash) === "new" && entryMode.value === "form";
+      try {
+        result = await api("", {
+          method: "POST",
+          body: attempt.body,
+          headers: {
+            "Idempotency-Key": attempt.key,
+            ...(attempt.correctionId ? { "Correction-Id": attempt.correctionId } : {}),
+          },
+        });
+      } catch (e) {
+        if (unresolvedFormCreation.value !== attempt) return;
+        if (!retryForm && e instanceof ApiError) {
+          const code = e.code ?? "";
+          if (e.status === 409 && [
+            "confirmed_plan_changed_or_expired",
+            "confirmed_plan_changed",
+            "procurement_lead_exception_explanation_required",
+          ].includes(code)) {
+            unresolvedFormCreation.value = undefined;
+            if (isCurrentForm()) rejectConfirmation?.(code);
+            return;
+          }
+          // Request validation and authorization failures reject this first POST.
+          if ([400, 401, 403, 422].includes(e.status)) unresolvedFormCreation.value = undefined;
+        }
+        if (!isCurrentForm()) return;
+        throw e;
+      }
+      if (unresolvedFormCreation.value !== attempt) return;
+      unresolvedFormCreation.value = undefined;
+      if (!isCurrentForm()) return;
+    } else {
+      if (creationAttempt?.body !== body)
+        creationAttempt = { body, key: crypto.randomUUID() };
+      result = await api("", {
+        method: "POST",
+        body,
+        headers: {
+          "Idempotency-Key": creationAttempt!.key,
+          ...(correctionId ? { "Correction-Id": correctionId } : {}),
+        },
+      });
+    }
     if (!result.id) {
       submissionResult.value = { ...result.snapshot, status: result.status };
       questions.value = result.snapshot?.questions?.length
@@ -1055,7 +1097,7 @@ function submit(input: PlanningInput) {
     route.value = "request/" + result.id;
     location.hash = routeHash(route.value);
     notice.value = "申请已提交，等待主管审批。你可以在“我的事项”查看进度。";
-    await refresh();
+    await refresh({ silent: false });
   });
 }
 function decide(decision: "approve" | "reject") {
@@ -1087,7 +1129,7 @@ function decide(decision: "approve" | "reject") {
       body: JSON.stringify({ ...base, operation_id: decisionAttempt!.key }),
     });
     decisionAttempt = null;
-    await refresh();
+    await refresh({ silent: false });
     notice.value =
       decision === "approve"
         ? selected.value?.workflow_version === 2
@@ -1102,7 +1144,7 @@ function recover() {
       selected.value = await api("/" + selected.value.id + "/recover", {
         method: "POST",
       });
-      await refresh();
+      await refresh({ silent: false });
     }
   });
 }
@@ -1110,7 +1152,7 @@ function execute() {
   void run(async () => {
     if (selected.value) {
       await api("/" + selected.value.id + "/execute", { method: "POST" });
-      await refresh();
+      await refresh({ silent: false });
       notice.value = "办理进度已更新，请查看下方结果。";
     }
   });
@@ -1133,7 +1175,7 @@ function cancelRequest(reason: string) {
           operation_id: cancellationAttempt.key,
         }),
       });
-      await refresh();
+      await refresh({ silent: false });
       notice.value = "已停止后续办理，请核对已发生效果。";
     }
   });
@@ -1147,27 +1189,32 @@ function onManualClosed(detail: Approval) {
   refreshProgress();
 }
 function refreshProgress() {
-  if (identity.value && !busy.value) void run(refresh, true);
+  if (identity.value && !revalidating.value) void run(() => refresh({ silent: true }), true);
+}
+function onSeatRefundTodoChanged() {
+  // A background refresh may already have read the list before the finance write.
+  pendingSeatRefundRefresh = sessionGeneration;
+  flushSeatRefundRefresh();
+}
+function flushSeatRefundRefresh() {
+  if (pendingSeatRefundRefresh === undefined || busy.value) return;
+  const current = pendingSeatRefundRefresh;
+  pendingSeatRefundRefresh = undefined;
+  if (current === sessionGeneration) refreshProgress();
 }
 onMounted(() => {
   window.addEventListener("hashchange", syncRoute);
   document.addEventListener("visibilitychange", recheckVisible);
   window.addEventListener("pageshow", recheckVisible);
   timer = setInterval(() => {
-    if (
-      identity.value &&
-      !busy.value &&
-      !document.hidden &&
-      route.value !== "new" &&
-      route.value !== "settings"
-    )
-      void run(refresh, true);
+    if (!document.hidden && route.value !== "new" && route.value !== "settings")
+      refreshProgress();
   }, 15000);
 });
 onUnmounted(() => {
   revalidationGeneration++;
   sessionGeneration++;
-  cancelCapabilitiesRequest();
+  cancelAllCapabilitiesRequests();
   clearInterval(timer);
   window.removeEventListener("hashchange", syncRoute);
   document.removeEventListener("visibilitychange", recheckVisible);
@@ -1176,7 +1223,7 @@ onUnmounted(() => {
 function recheckVisible() {
   // Recheck identity, organization version and object authority before accepting new data.
   // A tab becoming visible does not itself change the actor or discard an authorized form.
-  if (!document.hidden && identity.value) void run(refresh, true);
+  if (!document.hidden) refreshProgress();
 }
 </script>
 
@@ -1400,9 +1447,21 @@ function recheckVisible() {
         tabindex="-1"
         :aria-busy="busy"
       >
+        <p v-if="capabilitiesError" class="message error" role="alert">
+          {{ capabilitiesError }}
+          <button type="button" class="text-button" :disabled="busy || revalidating" @click="run(() => refresh({ retryEvents: true }))">
+            重新读取权限
+          </button>
+        </p>
+        <p v-if="deniedEvents && route === 'request/' + deniedEvents.id && deniedEvents.credential === token && deniedEvents.actor === identity.id && deniedEvents.tenant === identity.tenant" class="message caution" role="status">
+          当前无法读取业务时间线。
+          <button type="button" class="text-button" :disabled="busy || revalidating" @click="run(() => refresh({ retryEvents: true }))">
+            重新读取业务时间线
+          </button>
+        </p>
         <p v-if="error" class="message error" role="alert">
           {{ error
-          }}<button class="text-button" :disabled="busy" @click="run(refresh)">
+          }}<button class="text-button" :disabled="busy" @click="run(() => refresh({ retryEvents: true }))">
             重新读取进度
           </button>
         </p>
@@ -1414,14 +1473,15 @@ function recheckVisible() {
         <template v-if="!revalidating">
           <AssistantConversation
             v-if="interfaceView === 'assistant' && assistantSide"
-            :key="route + ':' + formKey"
+            :key="route + ':' + formKeyForAssistant"
             :api="api"
+            :entry-api="route === 'assistant' ? assistantEntryApi : undefined"
             :capabilities="capabilities"
             :side-target="assistantSide"
             :conversation-id="
               route.startsWith('assistant/') ? route.slice(10) : undefined
             "
-            @select="navigate($event ? 'assistant/' + $event : 'assistant')"
+            @select="selectAssistantConversation"
             @open="selectBusiness"
             @procurement-workspace="navigate('procurement/' + $event)"
           />
@@ -1652,7 +1712,7 @@ function recheckVisible() {
                   </h2>
                   <p>当前账号可见的最近 100 条内筛选</p>
                 </div>
-                <button class="quiet" :disabled="busy" @click="run(refresh)">
+                <button class="quiet" :disabled="busy" @click="run(() => refresh({ silent: false }))">
                   <UiIcon name="refresh" :size="16" />
                   {{ busy ? "更新中…" : "刷新" }}
                 </button>
@@ -1709,7 +1769,7 @@ function recheckVisible() {
                         nextAction(item, identity)
                       }}</span
                       ><span class="request-date">{{
-                        item.decision ? "已审批" : fmt(item.expires_at)
+                        hasSeatRefundTodo(item) ? "待处理" : item.decision ? "已审批" : fmt(item.expires_at)
                       }}</span
                       ><UiIcon class="row-arrow" name="arrow" :size="16" />
                     </button>
@@ -1806,7 +1866,9 @@ function recheckVisible() {
             :busy="busy"
             :questions="questions"
             :api="api"
+            :recovery-pending="Boolean(unresolvedFormCreation)"
             @submit="submit"
+            @retry="submit(undefined, undefined, true)"
             @cancel="navigate('home')"
           />
           <section
@@ -1839,6 +1901,7 @@ function recheckVisible() {
             @cancel="cancelRequest"
             @recover="recover"
             @refresh="refreshProgress"
+            @seat-refund-todo-changed="onSeatRefundTodoChanged"
             @manual-closed="onManualClosed"
             @back="navigate(listOrigin)"
             @new="openConversation"

@@ -11,7 +11,7 @@ from psycopg.types.json import Jsonb
 from pydantic import model_validator
 
 from core.assistant.contracts import Business
-from core.assistant.model import ConfiguredModel
+from core.assistant.model import ConfiguredModel, model_output_cap, thinking_body
 from core.assistant.model_diagnostics import ModelResponseError
 from core.assistant.personnel_goal import goal_kind
 from core.assistant.protocol import MAX_INPUT_BYTES, MAX_OUTPUT_TOKENS
@@ -28,12 +28,69 @@ MAP = {
     "grant_access": "role_change",
 }
 SEAT = re.compile(r"席位|许可|订阅")
+_SPOKEN_REBIND = (
+    r"(?:^|[，,；;。]\s*)(?:(?:请|帮我)\s*)?(?:(?:把|将)\s*)?"
+    r"(?:这|那)(?:个|一)?\s*席(?:位)?\s*换给\s*[^，,；;。！？!?\s]"
+)
+AFTERCARE_REBIND = re.compile(
+    rf"改绑|换绑|重新绑定|绑错|绑定错|\brebind\b|{_SPOKEN_REBIND}", re.I
+)
+AFTERCARE_REFUND = re.compile(
+    r"(?:席位?|许可|订阅).{0,12}(?:退款|退订|退掉)|(?:退款|退订|退掉).{0,12}(?:席位?|许可|订阅)|\brefund\s+(?:a\s+)?seat\b",
+    re.I,
+)
 CLAUSE_BREAK = re.compile(r"[，,；;。！？!?\r\n]+")
 DEPENDENT = re.compile(
     r"同一|同日|上述|前者|后者|两[人项件]|二者|他们|她们|分别|都在|都要|均|"
     r"一起|统一|一并|共用|[他她它]的|(?:给|为|替|让|由|是)\s*[他她其这那]|"
     r"(?:^|\s)[他她]|没|无需|无须|不|避免|[“”‘’「」『』（）()]"
 )
+
+
+# Broader than the positive fast routes, for clarification only.
+_REBIND_MENTION = r"改绑|换绑|重新绑定|绑错|绑定错|转给|转到|换给|换人|\brebind\b"
+_REFUND_MENTION = r"退(?:款|订|掉|钱|席|费|回)|取消订阅|\brefund\b"
+_AFTERCARE_MENTION = rf"(?:{_REBIND_MENTION}|{_REFUND_MENTION})"
+_AFTERCARE_NEGATION = re.compile(
+    rf"(?:不要|无需|无须|不必|不用|不想|不需要|别|禁止|并不|没有打算|不再)"
+    rf"[^，,；;。！？!?\r\n]{{0,16}}?{_AFTERCARE_MENTION}|"
+    rf"不\s*{_AFTERCARE_MENTION}|(?:不是|不|别)\s*(?:(?:把|将)[^，,；;。！？!?]{{1,10}}?)?"
+    rf"(?:换给|换绑)|\b(?:do not|don['’]t|no)\s+(?:rebind|refund)\b",
+    re.I,
+)
+_AFTERCARE_QUOTED = re.compile(
+    rf"[“‘「『\"'].[^”’」』\"']{{0,80}}?{_AFTERCARE_MENTION}|"
+    rf"[“‘「『\"']{_AFTERCARE_MENTION}[^”’」』\"']{{0,80}}[”’」』\"']|"
+    rf"(?:问的是|举例|引用|原话是).{{0,16}}{_AFTERCARE_MENTION}",
+    re.I,
+)
+_CROSS_ORDER = re.compile(
+    r"跨(?:单|订单)|(?:两|多|[二三四2-9])\s*(?:张|个|笔)\s*(?:原?单|订单|申请)|分别.{0,10}(?:原单|订单)"
+)
+
+
+def ambiguous_seat_aftercare(text):
+    # Preserve the existing explicit rebind command with its redundant no-refund qualifier.
+    if re.fullmatch(r"席位绑错了[，,]改绑[，,]不退款[。.!！]?", text):
+        return False
+    return bool(
+        _AFTERCARE_NEGATION.search(text)
+        or _AFTERCARE_QUOTED.search(text)
+        or (_CROSS_ORDER.search(text) and re.search(_AFTERCARE_MENTION, text, re.I))
+        or (re.search(_REBIND_MENTION, text, re.I) and re.search(_REFUND_MENTION, text, re.I))
+    )
+
+
+def seat_aftercare_intent(text):
+    if AFTERCARE_REBIND.search(text) and not re.search(
+        r"(?:不|无需|不要)\s*(?:改绑|换绑|重新绑定)", text
+    ):
+        return "seat_rebind"
+    if AFTERCARE_REFUND.search(text) and not re.search(
+        r"(?:不|无需|不要)\s*(?:退款|退订|退掉)", text
+    ):
+        return "seat_refund"
+    return None
 
 
 def rule_route(text):
@@ -179,8 +236,7 @@ class RoutingModel(ConfiguredModel):
                 dict(role="user", content=json.dumps(context, ensure_ascii=False)),
             ],
         )
-        if self.provider.name.casefold() == "deepseek" and self.provider.model == "deepseek-flash":
-            body["thinking"] = {"type": "disabled"}
+        body = thinking_body(self.provider, self.thinking_mode, MAX_OUTPUT_TOKENS, body)
         size = len(json.dumps(body, ensure_ascii=False).encode())
         if size > MAX_INPUT_BYTES:
             raise ApprovalError(409, "assistant_context_budget_exhausted")
@@ -318,7 +374,7 @@ class Router:
                 not known
                 or cost is None
                 or cost > amount
-                or reply.output_tokens > MAX_OUTPUT_TOKENS
+                or reply.output_tokens > model_output_cap(self.model, MAX_OUTPUT_TOKENS)
             ):
                 raise ApprovalError(409, "assistant_usage_unverifiable_stop")
             if reply.finish_reason != "stop":

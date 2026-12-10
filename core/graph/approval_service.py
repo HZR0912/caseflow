@@ -820,6 +820,88 @@ class ApprovalService:
                 return {"id": row["id"], "status": row["status"]}
             return await self.drive(conn, graph, row)
 
+    async def persist_seat_rebind(self, subject, *, case_id, prepared):
+        """Persist an internal, already confirmed case on its caller's transaction."""
+        from core.assets.workflow import _seat_resource, checked_seat_case
+
+        if getattr(self, "_caller_connection", None) is None or not isinstance(
+            prepared, PreparedApproval
+        ):
+            raise ApprovalError(409, "seat_aftercare_transaction_required")
+        case = prepared.snapshot.get("seat_aftercare") or {}
+        if case.get("kind") or case.get("case_id") != case_id or len(prepared.plan.steps) != 1:
+            raise ApprovalError(409, "seat_aftercare_contract_invalid")
+        conn = self._caller_connection
+        saved = await checked_seat_case(self, conn, subject, case, lock=True)
+        step = prepared.plan.steps[0]
+        args, resource = await _seat_resource(
+            self, conn, subject, case, step.arguments["snapshot_id"]
+        )
+        if (
+            args != step.arguments
+            or prepared.snapshot.get("asset_bindings") != {step.id: resource}
+            or prepared.snapshot.get("plan") != prepared.plan.model_dump(mode="json")
+        ):
+            raise ApprovalError(409, "seat_aftercare_contract_changed")
+        request_id = str(uuid5(NAMESPACE_URL, f"caseflow:seat-rebind:{subject.tenant}:{case_id}"))
+        return await self.persist_prepared(
+            conn,
+            None,
+            subject,
+            case_id,
+            prepared,
+            request_id,
+            saved["input_hash"],
+            _seat_case_id=case_id,
+        )
+
+    async def persist_seat_stop(self, subject, *, case_id, claim_id, prepared):
+        from core.assets.operations import SEAT_UNBIND
+        from core.assets.workflow import _seat_resource, checked_seat_stop
+
+        conn = getattr(self, "_caller_connection", None)
+        if conn is None or not isinstance(prepared, PreparedApproval):
+            raise ApprovalError(409, "seat_aftercare_transaction_required")
+        case = prepared.snapshot.get("seat_aftercare") or {}
+        if case.get("case_id") != case_id or case.get("claim_id") != claim_id:
+            raise ApprovalError(409, "seat_aftercare_contract_invalid")
+        if len(prepared.plan.steps) != 1 or prepared.plan.steps[0].operation != SEAT_UNBIND:
+            raise ApprovalError(409, "seat_aftercare_contract_invalid")
+        # Take the stock lock before the claim or approval rows; the provider uses this order.
+        await conn.execute(
+            "SELECT tenant FROM mockcorp_state WHERE tenant=%s FOR UPDATE", (subject.tenant,)
+        )
+        saved = await checked_seat_stop(conn, subject, case, lock=True)
+        step = prepared.plan.steps[0]
+        args, resource = await _seat_resource(
+            self, conn, subject, case, step.arguments["snapshot_id"]
+        )
+        if (
+            args != step.arguments
+            or prepared.snapshot.get("asset_bindings") != {step.id: resource}
+            or prepared.snapshot.get("plan") != prepared.plan.model_dump(mode="json")
+        ):
+            raise ApprovalError(409, "seat_aftercare_contract_changed")
+        request_id = str(
+            uuid5(NAMESPACE_URL, f"caseflow:seat-stop:{subject.tenant}:{case_id}:{claim_id}")
+        )
+        row = await self.persist_prepared(
+            conn,
+            None,
+            subject,
+            request_id,
+            prepared,
+            request_id,
+            saved["input_hash"],
+            _seat_case_id=case_id,
+        )
+        await conn.execute(
+            "UPDATE procurement_seat_refund_claims SET asset_request_id=%s "
+            "WHERE tenant=%s AND case_id=%s AND id=%s",
+            (request_id, subject.tenant, case_id, claim_id),
+        )
+        return row
+
     async def persist_prepared(
         self,
         conn,
@@ -832,6 +914,7 @@ class ApprovalService:
         *,
         replay_version=None,
         replay_hash=None,
+        _seat_case_id=None,
     ):
         """Persist on the caller's connection; caller owns locking and outer transaction.
 
@@ -839,7 +922,13 @@ class ApprovalService:
         Existing create and procurement revisions use exactly the same gate/audit writer.
         """
         snapshot = prepared.snapshot if isinstance(prepared, PreparedApproval) else prepared
-        auto_execute = getattr(request, "auto_execute", False)
+        seat_case = snapshot.get("seat_aftercare")
+        if bool(seat_case) != bool(_seat_case_id) or (
+            _seat_case_id
+            and (self._caller_connection is not conn or seat_case.get("case_id") != _seat_case_id)
+        ):
+            raise ApprovalError(403, "asset_aftercare_requires_verified_case")
+        auto_execute = bool(seat_case) or getattr(request, "auto_execute", False)
         procurement = bool(snapshot.get("procurement")) and not snapshot.get("onboarding_p5")
         if procurement:
             # P7: the plan is built from a server-fetched quote during `prepare()`,
@@ -850,13 +939,14 @@ class ApprovalService:
         if (
             auto_execute
             and not procurement
+            and not seat_case
             and (
                 not isinstance(prepared, PreparedApproval)
                 or getattr(request, "confirmed_plan_digest", None) != digest(snapshot["plan"])
             )
         ):
             raise ApprovalError(409, "confirmed_plan_changed")
-        if auto_execute and not procurement:
+        if auto_execute and not procurement and not seat_case:
             from core.graph.stages import verify_confirmation
 
             verify_confirmation(self, request, subject, prepared.plan, snapshot)
@@ -1007,6 +1097,7 @@ class ApprovalService:
                 )
             ).fetchall()
             result = []
+            todo_sources = {}
             for row in rows:
                 if row["requester"] != subject.id and not can_read_others:
                     continue
@@ -1035,8 +1126,17 @@ class ApprovalService:
                             }
                         )
                     result.append(item)
+                    if not item.get("manually_closed"):
+                        todo_sources[row["id"]] = row
                     if len(result) >= limit:
                         break
+            if todo_sources and subject.has_role("finance", "admin"):
+                from core.procurement.seat_refund_workflow import actionable_todos
+
+                todos = await actionable_todos(conn, self, subject, todo_sources)
+                for item in result:
+                    if item["id"] in todos:
+                        item["seat_refund_todo"] = todos[item["id"]]
             return result
 
     @staticmethod

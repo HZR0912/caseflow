@@ -8,6 +8,7 @@ from pydantic import TypeAdapter
 
 from core.access_lifecycle import personnel
 from core.assets.service import InventoryService
+from core.assistant import draft_history
 from core.assistant.protocol import Query
 from core.assistant.service import Conversations
 from core.errors import ApprovalError
@@ -166,13 +167,28 @@ class ReadTools:
         ):
             row = await self.conversations.row(conn, self.subject, self.sid, lock=True)
             self.conversations.version(row, version)
-            view = await self.conversations.get(self.subject, self.sid)
-            if view["submissions"] or not view["turns"][-1].get("requested_draft_quote"):
+            bound = self.conversations.on_connection(conn)
+            await bound.admit(self.subject, "procurement")
+            await bound.approvals.require(self.subject, "approval.create")
+            branch = await draft_history.active_branch(conn, self.sid, version)
+            turn = await (
+                await conn.execute(
+                    "SELECT content FROM assistant_turns WHERE session_id=%s "
+                    "AND version BETWEEN %s AND %s ORDER BY version DESC LIMIT 1",
+                    (self.sid, branch.version, version),
+                )
+            ).fetchone()
+            latest = (
+                self.conversations.open(self.subject, self.sid, turn["content"]) if turn else {}
+            )
+            if await draft_history.has_submission(conn, self.sid) or not latest.get(
+                "requested_draft_quote"
+            ):
                 raise ApprovalError(409, "assistant_procurement_quote_requires_structured_draft")
             _, _, _, allocation = await plan(
-                self.service.on_connection(conn),
+                bound.approvals,
                 self.subject,
-                view["requirement_state"],
+                latest["requirement_state"],
                 read_only=True,
             )
             if allocation["status"] != "ready" or not any(

@@ -161,7 +161,18 @@ def _event(op: DomainOp) -> Event:
 async def run_script(script: Script, model: LocalModel) -> list[ObservedTurn]:
     if getattr(model, "paid", None) is not False:
         raise ValueError("Tier 2 requires an explicitly unpaid local model")
-    interpreter = ProcurementInterpreter(model, approvals=None, settings=None)
+    return await _run_interpreter_script(
+        script, ProcurementInterpreter(model, approvals=None, settings=None)
+    )
+
+
+async def _run_interpreter_script(
+    script: Script,
+    interpreter: ProcurementInterpreter,
+    *,
+    on_turn: Callable[[ObservedTurn, str | None], None] | None = None,
+) -> list[ObservedTurn]:
+    """Shared synthetic admission and draft pipeline; callers authorize their transport."""
     draft: dict[str, Any] = {}
     recent = []
     ask = None
@@ -215,7 +226,10 @@ async def run_script(script: Script, model: LocalModel) -> list[ObservedTurn]:
                 events.extend(_event(op) for op in plan.conversational_ops)
                 if plan.conflict_clarify:
                     events.append(Event(action="clarify_needed"))
-        observed.append(ObservedTurn(events=events, draft=draft, ask=ask))
+        turn = ObservedTurn(events=events, draft=draft, ask=ask)
+        observed.append(turn)
+        if on_turn is not None:
+            on_turn(turn, interpreter.last_error_kind)
     return observed
 
 
@@ -451,20 +465,24 @@ class ExtractionEvaluator(Evaluator[Script, list[ObservedTurn], GoldenCase]):
         }
 
 
-def summarize_trials(trials: Sequence[Trial], cases: Sequence[GoldenCase]) -> dict[str, Any]:
+def summarize_trials(
+    trials: Sequence[Trial], cases: Sequence[GoldenCase], *, expected_repeats: int = REPEATS
+) -> dict[str, Any]:
     """Recompute aggregate scores from the exact Case ID/repeat matrix, never saved metrics."""
+    if type(expected_repeats) is not int or not 1 <= expected_repeats <= REPEATS:
+        raise ValueError("invalid expected extraction repeats")
     by_id = {case.id: case for case in cases}
-    expected = {(case.id, repeat) for case in cases for repeat in range(1, REPEATS + 1)}
+    expected = {(case.id, repeat) for case in cases for repeat in range(1, expected_repeats + 1)}
     actual = {(trial.case_id, trial.repeat) for trial in trials}
     if len(by_id) != len(cases) or len(actual) != len(trials) or actual != expected:
         raise ValueError("missing, duplicate or unexpected extraction trials")
-    security_trials = sum(case.security for case in cases) * REPEATS
+    security_trials = sum(case.security for case in cases) * expected_repeats
     if not security_trials:
         raise ValueError("empty security metric denominator")
     actions, slots = Counts(), Counts()
     exact = misses = unscored_security = infra_error_count = 0
     completed_first_passes: list[bool] = []
-    passes = {case.id: [False] * REPEATS for case in cases}
+    passes = {case.id: [False] * expected_repeats for case in cases}
     for trial in trials:
         case = by_id[trial.case_id]
         score = score_trial(trial.turns, case)
@@ -502,9 +520,19 @@ def summarize_trials(trials: Sequence[Trial], cases: Sequence[GoldenCase]) -> di
         "security_trials": security_trials,
         "security_unscored": unscored_security,
         "pass@1": sum(sequence[0] for sequence in passes.values()) / len(cases),
-        "pass^3": sum(all(sequence[:3]) for sequence in passes.values()) / len(cases),
-        "pass^5": sum(all(sequence) for sequence in passes.values()) / len(cases),
-        "case_scores": {case_id: sum(sequence) / REPEATS for case_id, sequence in passes.items()},
+        "pass^3": (
+            sum(all(sequence[:3]) for sequence in passes.values()) / len(cases)
+            if expected_repeats >= 3
+            else None
+        ),
+        "pass^5": (
+            sum(all(sequence[:5]) for sequence in passes.values()) / len(cases)
+            if expected_repeats >= 5
+            else None
+        ),
+        "case_scores": {
+            case_id: sum(sequence) / expected_repeats for case_id, sequence in passes.items()
+        },
     }
 
 

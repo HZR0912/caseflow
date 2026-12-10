@@ -6,6 +6,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from pydantic import Field, model_validator
 
+from core.assistant.procurement_conversation import proposal_preconditions, recheck_preconditions
 from core.assistant.procurement_draft import (
     Draft,
     DraftLine,
@@ -16,6 +17,8 @@ from core.assistant.procurement_draft import (
     validate_lines,
 )
 from core.assistant.procurement_goal import require_resolved
+from core.assistant.procurement_readiness import readiness
+from core.assistant.restore_rules import reuse_mode
 from core.errors import ApprovalError
 from core.graph.approval_service import digest
 from core.graph.contracts import StrictModel
@@ -98,18 +101,9 @@ class WorkspaceDraft:
                 row = await service.row(conn, subject, sid, lock=True)
                 if row["business_type"] != "procurement":
                     raise ApprovalError(404, "assistant_procurement_workspace_not_found")
-                latest = await (
-                    await conn.execute(
-                        "SELECT content FROM assistant_turns WHERE session_id=%s "
-                        "ORDER BY version DESC LIMIT 1",
-                        (sid,),
-                    )
-                ).fetchone()
-                state = (
-                    service.open(subject, sid, latest["content"]).get("requirement_state", {})
-                    if latest
-                    else {}
-                )
+                from core.assistant.draft_history import active_requirement
+
+                state = await active_requirement(service, conn, subject, sid, row["version"])
                 ref = await (
                     await conn.execute(
                         "SELECT request_id,request_kind,business_key,proposal_digest FROM "
@@ -131,6 +125,8 @@ class WorkspaceDraft:
         ):
             return None
         raw = state.get("draft")
+        if not state.get("lines") and not state.get("item_id") and not raw:
+            return None
         if raw:
             draft = Draft.model_validate(raw)
             if (
@@ -158,7 +154,7 @@ class WorkspaceDraft:
             return None
         return Demand(
             lines=[
-                line.model_copy(update={"reuse": line.reuse or bool(rule.get("reuse"))})
+                line.model_copy(update={"reuse": bool(reuse_mode(rule))})
                 for line, rule in zip(draft.lines, state["lines"], strict=True)
             ]
             if "lines" in state
@@ -218,35 +214,42 @@ class WorkspaceDraft:
 
     async def purchase(self, state, draft, approvals):
         require_resolved(state)
+        conditions = proposal_preconditions(state)
+        if conditions:
+            await recheck_preconditions(approvals, self.subject, conditions, None)
         structured = "lines" in state
         if not structured and (state.get("reuse") or draft.lines[0].reuse):
             raise ApprovalError(409, "assistant_procurement_workspace_reuse_not_supported")
-        if not draft.purpose.strip():
-            raise ApprovalError(422, "assistant_procurement_purpose_pending")
-        if any(line.quantity == 1 and not line.assignee_ids for line in draft.lines):
-            # The original P7 contract assigns a single seat with no recipient to self.
-            raise ApprovalError(409, "assistant_procurement_single_unassigned_unsupported")
         department, lines, counts, condition, topup = await allocate(
             approvals,
             self.subject,
             self.edited_state(state, draft),
             draft.lines,
         )
-        if condition:
-            raise ApprovalError(409, "assistant_procurement_condition_not_met")
-        if topup:
-            raise ApprovalError(409, "assistant_procurement_topup_required")
-        if any(
-            len(line.assignee_ids)
-            < (line.quantity if draft.assignment_intent == "assign_now" else count["reuse"])
-            for line, count in zip(draft.lines, counts, strict=True)
-        ):
-            raise ApprovalError(409, "assistant_procurement_assignees_pending")
+        result = readiness(
+            counts,
+            lines,
+            deferred=bool(state.get("deferred_assignment")),
+            purpose=draft.purpose,
+            condition_not_met=condition,
+            topup_required=topup,
+        )
+        status = result["status"]
+        if status != "ready":
+            code = 422 if status == "purpose_pending" else 409
+            raise ApprovalError(code, "assistant_procurement_" + status)
         return department, lines, counts
 
     @staticmethod
-    def allocation_digest(draft, department, lines):
-        return digest({"draft": draft.view(), "department_id": department, "lines": lines})
+    def allocation_digest(draft, department, lines, *, branch=None):
+        return digest(
+            {
+                "draft": draft.view(),
+                "department_id": department,
+                "lines": lines,
+                **({"branch_epoch": branch} if branch is not None else {}),
+            }
+        )
 
     @staticmethod
     def uses_line_quotes(state, draft):
@@ -270,14 +273,19 @@ class WorkspaceDraft:
             await approvals.require(self.subject, "approval.create")
             department, lines, counts = await self.purchase(state, body.draft, approvals)
             quotes = await fetch(body.draft, counts)
+            total = sum(quote["total_cents"] for quote in quotes if quote is not None)
+            if conditions := proposal_preconditions(state):
+                await recheck_preconditions(approvals, self.subject, conditions, None, total=total)
             if not self.uses_line_quotes(state, body.draft):
                 return quotes[0]
             return {
                 "lines": [
                     {**count, "quote": quote} for count, quote in zip(counts, quotes, strict=True)
                 ],
-                "total_cents": sum(quote["total_cents"] for quote in quotes if quote is not None),
-                "allocation_digest": self.allocation_digest(body.draft, department, lines),
+                "total_cents": total,
+                "allocation_digest": self.allocation_digest(
+                    body.draft, department, lines, branch=state.get("branch_epoch")
+                ),
             }
 
     @staticmethod
@@ -311,9 +319,13 @@ class WorkspaceDraft:
             approvals = service.approvals.on_connection(conn)
             await approvals.require(subject, "approval.create")
             department, lines, counts = await self.purchase(state, body.draft, approvals)
+            if conditions := proposal_preconditions(state):
+                await recheck_preconditions(
+                    approvals, subject, conditions, None, total=body.expected_total_cents
+                )
             if self.uses_line_quotes(state, body.draft):
                 if body.quotes is None or body.allocation_digest != self.allocation_digest(
-                    body.draft, department, lines
+                    body.draft, department, lines, branch=state.get("branch_epoch")
                 ):
                     raise ApprovalError(409, "assistant_procurement_draft_or_inventory_changed")
                 quotes = body.quotes

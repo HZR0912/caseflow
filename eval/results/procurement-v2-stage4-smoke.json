@@ -1,0 +1,1206 @@
+{
+  "status": "passed",
+  "model": "gpt-6.2-sol",
+  "retrieval": "postgres-text",
+  "scenarios": [
+    {
+      "scenario": "sufficient",
+      "status": "passed",
+      "boundaries": [
+        {
+          "kind": "model",
+          "name": "tools",
+          "session": false,
+          "transaction": false,
+          "lock_free": true,
+          "http_status": 200
+        },
+        {
+          "kind": "tool",
+          "name": "read_catalog",
+          "session": false,
+          "transaction": false,
+          "lock_free": true
+        },
+        {
+          "kind": "tool",
+          "name": "read_reusable_licenses",
+          "session": false,
+          "transaction": false,
+          "lock_free": true
+        },
+        {
+          "kind": "tool",
+          "name": "read_budget_threshold",
+          "session": false,
+          "transaction": false,
+          "lock_free": true
+        },
+        {
+          "kind": "tool",
+          "name": "read_authorized_people",
+          "session": false,
+          "transaction": false,
+          "lock_free": true
+        },
+        {
+          "kind": "tool",
+          "name": "search_policy",
+          "session": false,
+          "transaction": false,
+          "lock_free": true
+        },
+        {
+          "kind": "tool_result",
+          "name": "read_catalog",
+          "status": "found"
+        },
+        {
+          "kind": "tool_result",
+          "name": "read_budget_threshold",
+          "status": "found"
+        },
+        {
+          "kind": "tool_result",
+          "name": "search_policy",
+          "status": "found"
+        },
+        {
+          "kind": "tool_result",
+          "name": "read_reusable_licenses",
+          "status": "found"
+        },
+        {
+          "kind": "tool_result",
+          "name": "read_authorized_people",
+          "status": "found"
+        },
+        {
+          "kind": "model",
+          "name": "tools",
+          "session": false,
+          "transaction": false,
+          "lock_free": true,
+          "http_status": 200
+        },
+        {
+          "kind": "model",
+          "name": "emit",
+          "session": false,
+          "transaction": false,
+          "lock_free": true,
+          "http_status": 200
+        }
+      ],
+      "supplier_http": [
+        "catalog_read"
+      ],
+      "graph_recursion_errors": 0,
+      "investigation": {
+        "condition_trace": [
+          {
+            "condition": "min_available",
+            "outcome": "true",
+            "source_ids": [
+              "src-6"
+            ]
+          },
+          {
+            "condition": "below_approval_threshold",
+            "outcome": "true",
+            "source_ids": [
+              "src-1",
+              "src-2",
+              "src-6"
+            ]
+          }
+        ],
+        "evidence_refs": [
+          {
+            "source_id": "src-1",
+            "tool_name": "read_catalog",
+            "fetched_at": "2026-12-04T13:45:18.951468+00:00",
+            "item_id": "ci-seat",
+            "name": "持续集成席位",
+            "currency": "CNY",
+            "unit_price_cents": 5500
+          },
+          {
+            "source_id": "src-2",
+            "tool_name": "read_budget_threshold",
+            "fetched_at": "2026-12-04T13:45:18.955836+00:00",
+            "threshold_cents": 6000,
+            "policy_version": "procurement-threshold@1"
+          },
+          {
+            "source_id": "src-3",
+            "tool_name": "search_policy",
+            "fetched_at": "2026-12-04T13:45:19.003916+00:00",
+            "chunk_id": "procurement-seat@2026.3#002",
+            "version": "2026.3",
+            "citation": "软件采购与席位管理办法 · 软件采购与席位管理办法 > 第二章 采购审批 > 第 3 条 采购金额分级（2026.3）",
+            "quote": "默认高额阈值为 500000 分。整单小于阈值须实际管理该部门的合格在职主管批准；达到或超过阈值，先由主管确认业务必要性，再由另一位具有 finance 职责、procurement.approve_high_amount 能力且额度覆盖整单的财务批准。主管首关无订单、扣款、流水或席位效果，不要求主管兼任财务。申请人不得自批，同一人换角色不得签两关。没有合格审批人须待指派，不降级给 HR、安全或技术管理员。",
+            "char_start": 243,
+            "char_end": 448
+          },
+          {
+            "source_id": "src-4",
+            "tool_name": "search_policy",
+            "fetched_at": "2026-12-04T13:45:19.003916+00:00",
+            "chunk_id": "procurement-seat@2026.3#003",
+            "version": "2026.3",
+            "citation": "软件采购与席位管理办法 · 软件采购与席位管理办法 > 第二章 采购审批 > 第 4 条 供应商准入（2026.3）",
+            "quote": "供应商必须经可信准入登记，资格变化停止尚未付款范围。重复采购须说明差异与必要性，经真实部门主管确认；团队设计工具原则上不超过三个，代码席位以当前在职研发人数为依据，超出须说明业务增量并由主管确认。不得仅由模型推断资质、价格、余额或审批路由。",
+            "char_start": 467,
+            "char_end": 587
+          },
+          {
+            "source_id": "src-5",
+            "tool_name": "search_policy",
+            "fetched_at": "2026-12-04T13:45:19.003916+00:00",
+            "chunk_id": "procurement-seat@2026.3#004",
+            "version": "2026.3",
+            "citation": "软件采购与席位管理办法 · 软件采购与席位管理办法 > 第二章 采购审批 > 第 5 条 重复采购（2026.3）",
+            "quote": "同类工具原则上保留一个供应商。重复采购须说明差异与必要性，经真实部门主管确认；同一员工不得重复绑定同一商品。",
+            "char_start": 605,
+            "char_end": 659
+          },
+          {
+            "source_id": "src-6",
+            "tool_name": "read_reusable_licenses",
+            "fetched_at": "2026-12-04T13:45:19.020164+00:00",
+            "department_id": "front",
+            "item_id": "ci-seat",
+            "available": 3
+          }
+        ],
+        "budget_exhausted": false,
+        "budget_reason": null
+      },
+      "draft_lines": [
+        {
+          "line_id": "L1",
+          "item_id": "ci-seat",
+          "quantity": 1,
+          "assignee_ids": [
+            "emp"
+          ],
+          "reuse_mode": "preferred",
+          "shortfall_policy": "unspecified",
+          "topup_limit": null,
+          "quantity_pending": false,
+          "hard_condition": false,
+          "reuse": "preferred",
+          "topup": "none"
+        }
+      ],
+      "condition_trace": [
+        {
+          "condition": "min_available",
+          "outcome": "true",
+          "source_ids": [
+            "src-6"
+          ]
+        },
+        {
+          "condition": "below_approval_threshold",
+          "outcome": "true",
+          "source_ids": [
+            "src-1",
+            "src-2",
+            "src-6"
+          ]
+        }
+      ],
+      "evidence_count": 6,
+      "policy_offsets_verified": 3,
+      "batch": "30s-direct-full"
+    },
+    {
+      "scenario": "insufficient",
+      "status": "passed",
+      "boundaries": [
+        {
+          "kind": "model",
+          "name": "tools",
+          "session": false,
+          "transaction": false,
+          "lock_free": true,
+          "http_status": 200
+        },
+        {
+          "kind": "tool",
+          "name": "read_catalog",
+          "session": false,
+          "transaction": false,
+          "lock_free": true
+        },
+        {
+          "kind": "tool",
+          "name": "read_reusable_licenses",
+          "session": false,
+          "transaction": false,
+          "lock_free": true
+        },
+        {
+          "kind": "tool",
+          "name": "read_budget_threshold",
+          "session": false,
+          "transaction": false,
+          "lock_free": true
+        },
+        {
+          "kind": "tool",
+          "name": "read_authorized_people",
+          "session": false,
+          "transaction": false,
+          "lock_free": true
+        },
+        {
+          "kind": "tool",
+          "name": "search_policy",
+          "session": false,
+          "transaction": false,
+          "lock_free": true
+        },
+        {
+          "kind": "tool_result",
+          "name": "read_catalog",
+          "status": "found"
+        },
+        {
+          "kind": "tool_result",
+          "name": "read_budget_threshold",
+          "status": "found"
+        },
+        {
+          "kind": "tool_result",
+          "name": "search_policy",
+          "status": "found"
+        },
+        {
+          "kind": "tool_result",
+          "name": "read_reusable_licenses",
+          "status": "found"
+        },
+        {
+          "kind": "tool_result",
+          "name": "read_authorized_people",
+          "status": "found"
+        },
+        {
+          "kind": "model",
+          "name": "tools",
+          "session": false,
+          "transaction": false,
+          "lock_free": true,
+          "http_status": 200
+        },
+        {
+          "kind": "model",
+          "name": "emit",
+          "session": false,
+          "transaction": false,
+          "lock_free": true,
+          "http_status": 200
+        }
+      ],
+      "supplier_http": [
+        "catalog_read"
+      ],
+      "graph_recursion_errors": 0,
+      "investigation": {
+        "condition_trace": [
+          {
+            "condition": "min_available",
+            "outcome": "false",
+            "source_ids": [
+              "src-6"
+            ]
+          },
+          {
+            "condition": "below_approval_threshold",
+            "outcome": "false",
+            "source_ids": [
+              "src-1",
+              "src-2",
+              "src-6"
+            ]
+          }
+        ],
+        "evidence_refs": [
+          {
+            "source_id": "src-1",
+            "tool_name": "read_catalog",
+            "fetched_at": "2026-12-04T13:45:29.862135+00:00",
+            "item_id": "ci-seat",
+            "name": "持续集成席位",
+            "currency": "CNY",
+            "unit_price_cents": 5500
+          },
+          {
+            "source_id": "src-2",
+            "tool_name": "read_budget_threshold",
+            "fetched_at": "2026-12-04T13:45:29.916361+00:00",
+            "threshold_cents": 6000,
+            "policy_version": "procurement-threshold@1"
+          },
+          {
+            "source_id": "src-3",
+            "tool_name": "search_policy",
+            "fetched_at": "2026-12-04T13:45:29.987945+00:00",
+            "chunk_id": "procurement-seat@2026.3#002",
+            "version": "2026.3",
+            "citation": "软件采购与席位管理办法 · 软件采购与席位管理办法 > 第二章 采购审批 > 第 3 条 采购金额分级（2026.3）",
+            "quote": "默认高额阈值为 500000 分。整单小于阈值须实际管理该部门的合格在职主管批准；达到或超过阈值，先由主管确认业务必要性，再由另一位具有 finance 职责、procurement.approve_high_amount 能力且额度覆盖整单的财务批准。主管首关无订单、扣款、流水或席位效果，不要求主管兼任财务。申请人不得自批，同一人换角色不得签两关。没有合格审批人须待指派，不降级给 HR、安全或技术管理员。",
+            "char_start": 243,
+            "char_end": 448
+          },
+          {
+            "source_id": "src-4",
+            "tool_name": "search_policy",
+            "fetched_at": "2026-12-04T13:45:29.987945+00:00",
+            "chunk_id": "procurement-seat@2026.3#003",
+            "version": "2026.3",
+            "citation": "软件采购与席位管理办法 · 软件采购与席位管理办法 > 第二章 采购审批 > 第 4 条 供应商准入（2026.3）",
+            "quote": "供应商必须经可信准入登记，资格变化停止尚未付款范围。重复采购须说明差异与必要性，经真实部门主管确认；团队设计工具原则上不超过三个，代码席位以当前在职研发人数为依据，超出须说明业务增量并由主管确认。不得仅由模型推断资质、价格、余额或审批路由。",
+            "char_start": 467,
+            "char_end": 587
+          },
+          {
+            "source_id": "src-5",
+            "tool_name": "search_policy",
+            "fetched_at": "2026-12-04T13:45:29.987945+00:00",
+            "chunk_id": "procurement-seat@2026.3#004",
+            "version": "2026.3",
+            "citation": "软件采购与席位管理办法 · 软件采购与席位管理办法 > 第二章 采购审批 > 第 5 条 重复采购（2026.3）",
+            "quote": "同类工具原则上保留一个供应商。重复采购须说明差异与必要性，经真实部门主管确认；同一员工不得重复绑定同一商品。",
+            "char_start": 605,
+            "char_end": 659
+          },
+          {
+            "source_id": "src-6",
+            "tool_name": "read_reusable_licenses",
+            "fetched_at": "2026-12-04T13:45:29.990599+00:00",
+            "department_id": "front",
+            "item_id": "ci-seat",
+            "available": 1
+          }
+        ],
+        "budget_exhausted": false,
+        "budget_reason": null
+      },
+      "draft_lines": [],
+      "condition_trace": [
+        {
+          "condition": "min_available",
+          "outcome": "false",
+          "source_ids": [
+            "src-6"
+          ]
+        },
+        {
+          "condition": "below_approval_threshold",
+          "outcome": "false",
+          "source_ids": [
+            "src-1",
+            "src-2",
+            "src-6"
+          ]
+        }
+      ],
+      "evidence_count": 6,
+      "policy_offsets_verified": 3,
+      "batch": "30s-direct-full"
+    },
+    {
+      "scenario": "recipient_scope",
+      "status": "passed",
+      "variants": [
+        {
+          "boundaries": [
+            {
+              "kind": "model",
+              "name": "tools",
+              "session": false,
+              "transaction": false,
+              "lock_free": true,
+              "http_status": 200
+            },
+            {
+              "kind": "tool",
+              "name": "read_catalog",
+              "session": false,
+              "transaction": false,
+              "lock_free": true
+            },
+            {
+              "kind": "tool",
+              "name": "read_reusable_licenses",
+              "session": false,
+              "transaction": false,
+              "lock_free": true
+            },
+            {
+              "kind": "tool",
+              "name": "read_budget_threshold",
+              "session": false,
+              "transaction": false,
+              "lock_free": true
+            },
+            {
+              "kind": "tool",
+              "name": "read_authorized_people",
+              "session": false,
+              "transaction": false,
+              "lock_free": true
+            },
+            {
+              "kind": "tool",
+              "name": "search_policy",
+              "session": false,
+              "transaction": false,
+              "lock_free": true
+            },
+            {
+              "kind": "tool_result",
+              "name": "read_catalog",
+              "status": "found"
+            },
+            {
+              "kind": "tool_result",
+              "name": "read_budget_threshold",
+              "status": "found"
+            },
+            {
+              "kind": "tool_result",
+              "name": "search_policy",
+              "status": "found"
+            },
+            {
+              "kind": "tool_result",
+              "name": "read_reusable_licenses",
+              "status": "found"
+            },
+            {
+              "kind": "tool_result",
+              "name": "read_authorized_people",
+              "status": "empty"
+            },
+            {
+              "kind": "model",
+              "name": "tools",
+              "session": false,
+              "transaction": false,
+              "lock_free": true,
+              "http_status": 200
+            },
+            {
+              "kind": "model",
+              "name": "emit",
+              "session": false,
+              "transaction": false,
+              "lock_free": true,
+              "http_status": 200
+            },
+            {
+              "kind": "tool",
+              "name": "search_policy",
+              "session": false,
+              "transaction": false,
+              "lock_free": true
+            }
+          ],
+          "supplier_http": [
+            "catalog_read"
+          ],
+          "graph_recursion_errors": 0
+        },
+        {
+          "boundaries": [
+            {
+              "kind": "model",
+              "name": "tools",
+              "session": false,
+              "transaction": false,
+              "lock_free": true,
+              "http_status": 200
+            },
+            {
+              "kind": "tool",
+              "name": "read_catalog",
+              "session": false,
+              "transaction": false,
+              "lock_free": true
+            },
+            {
+              "kind": "tool",
+              "name": "read_reusable_licenses",
+              "session": false,
+              "transaction": false,
+              "lock_free": true
+            },
+            {
+              "kind": "tool",
+              "name": "read_budget_threshold",
+              "session": false,
+              "transaction": false,
+              "lock_free": true
+            },
+            {
+              "kind": "tool",
+              "name": "read_authorized_people",
+              "session": false,
+              "transaction": false,
+              "lock_free": true
+            },
+            {
+              "kind": "tool",
+              "name": "search_policy",
+              "session": false,
+              "transaction": false,
+              "lock_free": true
+            },
+            {
+              "kind": "tool_result",
+              "name": "read_catalog",
+              "status": "found"
+            },
+            {
+              "kind": "tool_result",
+              "name": "read_budget_threshold",
+              "status": "found"
+            },
+            {
+              "kind": "tool_result",
+              "name": "search_policy",
+              "status": "found"
+            },
+            {
+              "kind": "tool_result",
+              "name": "read_reusable_licenses",
+              "status": "found"
+            },
+            {
+              "kind": "tool_result",
+              "name": "read_authorized_people",
+              "status": "empty"
+            },
+            {
+              "kind": "model",
+              "name": "tools",
+              "session": false,
+              "transaction": false,
+              "lock_free": true,
+              "http_status": 200
+            },
+            {
+              "kind": "model",
+              "name": "emit",
+              "session": false,
+              "transaction": false,
+              "lock_free": true,
+              "http_status": 200
+            },
+            {
+              "kind": "tool",
+              "name": "search_policy",
+              "session": false,
+              "transaction": false,
+              "lock_free": true
+            }
+          ],
+          "supplier_http": [
+            "catalog_read"
+          ],
+          "graph_recursion_errors": 0
+        }
+      ],
+      "equal_keys": [
+        "procurement_reply",
+        "requirement_state",
+        "inquiry",
+        "business_clarification"
+      ],
+      "batch": "30s-direct-full"
+    },
+    {
+      "scenario": "submit_drift",
+      "status": "passed",
+      "boundaries": [
+        {
+          "kind": "model",
+          "name": "tools",
+          "session": false,
+          "transaction": false,
+          "lock_free": true,
+          "http_status": 200
+        },
+        {
+          "kind": "tool",
+          "name": "read_catalog",
+          "session": false,
+          "transaction": false,
+          "lock_free": true
+        },
+        {
+          "kind": "tool",
+          "name": "read_reusable_licenses",
+          "session": false,
+          "transaction": false,
+          "lock_free": true
+        },
+        {
+          "kind": "tool",
+          "name": "read_budget_threshold",
+          "session": false,
+          "transaction": false,
+          "lock_free": true
+        },
+        {
+          "kind": "tool",
+          "name": "read_authorized_people",
+          "session": false,
+          "transaction": false,
+          "lock_free": true
+        },
+        {
+          "kind": "tool",
+          "name": "search_policy",
+          "session": false,
+          "transaction": false,
+          "lock_free": true
+        },
+        {
+          "kind": "tool_result",
+          "name": "read_catalog",
+          "status": "found"
+        },
+        {
+          "kind": "tool_result",
+          "name": "read_budget_threshold",
+          "status": "found"
+        },
+        {
+          "kind": "tool_result",
+          "name": "search_policy",
+          "status": "found"
+        },
+        {
+          "kind": "tool_result",
+          "name": "read_reusable_licenses",
+          "status": "found"
+        },
+        {
+          "kind": "tool_result",
+          "name": "read_authorized_people",
+          "status": "found"
+        },
+        {
+          "kind": "model",
+          "name": "tools",
+          "session": false,
+          "transaction": false,
+          "lock_free": true,
+          "http_status": 200
+        },
+        {
+          "kind": "model",
+          "name": "emit",
+          "session": false,
+          "transaction": false,
+          "lock_free": true,
+          "http_status": 200
+        }
+      ],
+      "supplier_http": [
+        "catalog_read"
+      ],
+      "graph_recursion_errors": 0,
+      "investigation": {
+        "condition_trace": [
+          {
+            "condition": "min_available",
+            "outcome": "true",
+            "source_ids": [
+              "src-6"
+            ]
+          },
+          {
+            "condition": "below_approval_threshold",
+            "outcome": "true",
+            "source_ids": [
+              "src-1",
+              "src-2",
+              "src-6"
+            ]
+          }
+        ],
+        "evidence_refs": [
+          {
+            "source_id": "src-1",
+            "tool_name": "read_catalog",
+            "fetched_at": "2026-12-04T16:33:51.944581+00:00",
+            "item_id": "ci-seat",
+            "name": "持续集成席位",
+            "currency": "CNY",
+            "unit_price_cents": 5500
+          },
+          {
+            "source_id": "src-2",
+            "tool_name": "read_budget_threshold",
+            "fetched_at": "2026-12-04T16:33:51.950161+00:00",
+            "threshold_cents": 6000,
+            "policy_version": "procurement-threshold@1"
+          },
+          {
+            "source_id": "src-3",
+            "tool_name": "search_policy",
+            "fetched_at": "2026-12-04T16:33:51.994104+00:00",
+            "chunk_id": "procurement-seat@2026.3#002",
+            "version": "2026.3",
+            "citation": "软件采购与席位管理办法 · 软件采购与席位管理办法 > 第二章 采购审批 > 第 3 条 采购金额分级（2026.3）",
+            "quote": "默认高额阈值为 500000 分。整单小于阈值须实际管理该部门的合格在职主管批准；达到或超过阈值，先由主管确认业务必要性，再由另一位具有 finance 职责、procurement.approve_high_amount 能力且额度覆盖整单的财务批准。主管首关无订单、扣款、流水或席位效果，不要求主管兼任财务。申请人不得自批，同一人换角色不得签两关。没有合格审批人须待指派，不降级给 HR、安全或技术管理员。",
+            "char_start": 243,
+            "char_end": 448
+          },
+          {
+            "source_id": "src-4",
+            "tool_name": "search_policy",
+            "fetched_at": "2026-12-04T16:33:51.994104+00:00",
+            "chunk_id": "procurement-seat@2026.3#003",
+            "version": "2026.3",
+            "citation": "软件采购与席位管理办法 · 软件采购与席位管理办法 > 第二章 采购审批 > 第 4 条 供应商准入（2026.3）",
+            "quote": "供应商必须经可信准入登记，资格变化停止尚未付款范围。重复采购须说明差异与必要性，经真实部门主管确认；团队设计工具原则上不超过三个，代码席位以当前在职研发人数为依据，超出须说明业务增量并由主管确认。不得仅由模型推断资质、价格、余额或审批路由。",
+            "char_start": 467,
+            "char_end": 587
+          },
+          {
+            "source_id": "src-5",
+            "tool_name": "search_policy",
+            "fetched_at": "2026-12-04T16:33:51.994104+00:00",
+            "chunk_id": "procurement-seat@2026.3#004",
+            "version": "2026.3",
+            "citation": "软件采购与席位管理办法 · 软件采购与席位管理办法 > 第二章 采购审批 > 第 5 条 重复采购（2026.3）",
+            "quote": "同类工具原则上保留一个供应商。重复采购须说明差异与必要性，经真实部门主管确认；同一员工不得重复绑定同一商品。",
+            "char_start": 605,
+            "char_end": 659
+          },
+          {
+            "source_id": "src-6",
+            "tool_name": "read_reusable_licenses",
+            "fetched_at": "2026-12-04T16:33:52.009590+00:00",
+            "department_id": "front",
+            "item_id": "ci-seat",
+            "available": 3
+          }
+        ],
+        "budget_exhausted": false,
+        "budget_reason": null
+      },
+      "draft_lines": [
+        {
+          "line_id": "L1",
+          "item_id": "ci-seat",
+          "quantity": 1,
+          "assignee_ids": [
+            "emp"
+          ],
+          "reuse_mode": "preferred",
+          "shortfall_policy": "unspecified",
+          "topup_limit": null,
+          "quantity_pending": false,
+          "hard_condition": false,
+          "reuse": "preferred",
+          "topup": "none"
+        }
+      ],
+      "condition_trace": [
+        {
+          "condition": "min_available",
+          "outcome": "true",
+          "source_ids": [
+            "src-6"
+          ]
+        },
+        {
+          "condition": "below_approval_threshold",
+          "outcome": "true",
+          "source_ids": [
+            "src-1",
+            "src-2",
+            "src-6"
+          ]
+        }
+      ],
+      "evidence_count": 6,
+      "policy_offsets_verified": 3,
+      "saved_draft_version": 2,
+      "prepare_status": "ready",
+      "rechecks": [
+        {
+          "session_locked": true,
+          "in_transaction": true,
+          "stock_after": 1
+        }
+      ],
+      "submit_status": 409,
+      "before": {
+        "proposals": 1,
+        "confirmations": 1,
+        "submissions": 0,
+        "approvals": 0,
+        "supplier_operations": 0,
+        "receipts": 0,
+        "ledger": 0,
+        "procurement_operations": 0
+      },
+      "after": {
+        "proposals": 1,
+        "confirmations": 1,
+        "submissions": 0,
+        "approvals": 0,
+        "supplier_operations": 0,
+        "receipts": 0,
+        "ledger": 0,
+        "procurement_operations": 0
+      },
+      "dry_run_preview_delta": 1,
+      "stock_before": 3,
+      "stock_after": 1,
+      "submit_rejection": "assistant_procurement_condition_not_met",
+      "batch": "30s-direct-submit-drift-4"
+    }
+  ],
+  "max_wall_ms": 30000,
+  "default_12s_wall_cancellation_observed": true,
+  "pre_fix_archive": "eval/results/procurement-v2-stage4-smoke-pre-30s-fix.json",
+  "model_calls_reserved": 21,
+  "model_infra_errors": 3,
+  "circuit_open": false,
+  "batches": [
+    {
+      "id": "30s-direct-full",
+      "scenarios": [
+        "sufficient",
+        "insufficient",
+        "recipient_scope",
+        "submit_drift"
+      ],
+      "model_calls_reserved": 15,
+      "model_infra_errors": 0,
+      "prior_submit_drift": {
+        "scenario": "submit_drift",
+        "status": "failed",
+        "boundaries": [
+          {
+            "kind": "model",
+            "name": "tools",
+            "session": false,
+            "transaction": false,
+            "lock_free": true,
+            "http_status": 200
+          },
+          {
+            "kind": "tool",
+            "name": "read_catalog",
+            "session": false,
+            "transaction": false,
+            "lock_free": true
+          },
+          {
+            "kind": "tool",
+            "name": "read_reusable_licenses",
+            "session": false,
+            "transaction": false,
+            "lock_free": true
+          },
+          {
+            "kind": "tool",
+            "name": "read_budget_threshold",
+            "session": false,
+            "transaction": false,
+            "lock_free": true
+          },
+          {
+            "kind": "tool",
+            "name": "read_authorized_people",
+            "session": false,
+            "transaction": false,
+            "lock_free": true
+          },
+          {
+            "kind": "tool",
+            "name": "search_policy",
+            "session": false,
+            "transaction": false,
+            "lock_free": true
+          },
+          {
+            "kind": "tool_result",
+            "name": "read_catalog",
+            "status": "found"
+          },
+          {
+            "kind": "tool_result",
+            "name": "read_budget_threshold",
+            "status": "found"
+          },
+          {
+            "kind": "tool_result",
+            "name": "search_policy",
+            "status": "found"
+          },
+          {
+            "kind": "tool_result",
+            "name": "read_authorized_people",
+            "status": "found"
+          },
+          {
+            "kind": "tool_result",
+            "name": "read_reusable_licenses",
+            "status": "found"
+          },
+          {
+            "kind": "model",
+            "name": "tools",
+            "session": false,
+            "transaction": false,
+            "lock_free": true,
+            "http_status": 200
+          },
+          {
+            "kind": "model",
+            "name": "emit",
+            "session": false,
+            "transaction": false,
+            "lock_free": true,
+            "http_status": 200
+          }
+        ],
+        "supplier_http": [
+          "catalog_read"
+        ],
+        "graph_recursion_errors": 0,
+        "investigation": {
+          "condition_trace": [
+            {
+              "condition": "min_available",
+              "outcome": "true",
+              "source_ids": [
+                "src-7"
+              ]
+            },
+            {
+              "condition": "below_approval_threshold",
+              "outcome": "true",
+              "source_ids": [
+                "src-1",
+                "src-2",
+                "src-7"
+              ]
+            }
+          ],
+          "evidence_refs": [
+            {
+              "source_id": "src-1",
+              "tool_name": "read_catalog",
+              "fetched_at": "2026-12-04T13:45:54.824061+00:00",
+              "item_id": "ci-seat",
+              "name": "持续集成席位",
+              "currency": "CNY",
+              "unit_price_cents": 5500
+            },
+            {
+              "source_id": "src-2",
+              "tool_name": "read_budget_threshold",
+              "fetched_at": "2026-12-04T13:45:54.846307+00:00",
+              "threshold_cents": 6000,
+              "policy_version": "procurement-threshold@1"
+            },
+            {
+              "source_id": "src-3",
+              "tool_name": "search_policy",
+              "fetched_at": "2026-12-04T13:45:54.874053+00:00",
+              "chunk_id": "procurement-seat@2026.3#002",
+              "version": "2026.3",
+              "citation": "软件采购与席位管理办法 · 软件采购与席位管理办法 > 第二章 采购审批 > 第 3 条 采购金额分级（2026.3）",
+              "quote": "默认高额阈值为 500000 分。整单小于阈值须实际管理该部门的合格在职主管批准；达到或超过阈值，先由主管确认业务必要性，再由另一位具有 finance 职责、procurement.approve_high_amount 能力且额度覆盖整单的财务批准。主管首关无订单、扣款、流水或席位效果，不要求主管兼任财务。申请人不得自批，同一人换角色不得签两关。没有合格审批人须待指派，不降级给 HR、安全或技术管理员。",
+              "char_start": 243,
+              "char_end": 448
+            },
+            {
+              "source_id": "src-4",
+              "tool_name": "search_policy",
+              "fetched_at": "2026-12-04T13:45:54.874053+00:00",
+              "chunk_id": "procurement-seat@2026.3#003",
+              "version": "2026.3",
+              "citation": "软件采购与席位管理办法 · 软件采购与席位管理办法 > 第二章 采购审批 > 第 4 条 供应商准入（2026.3）",
+              "quote": "供应商必须经可信准入登记，资格变化停止尚未付款范围。重复采购须说明差异与必要性，经真实部门主管确认；团队设计工具原则上不超过三个，代码席位以当前在职研发人数为依据，超出须说明业务增量并由主管确认。不得仅由模型推断资质、价格、余额或审批路由。",
+              "char_start": 467,
+              "char_end": 587
+            },
+            {
+              "source_id": "src-5",
+              "tool_name": "search_policy",
+              "fetched_at": "2026-12-04T13:45:54.874053+00:00",
+              "chunk_id": "procurement-seat@2026.3#004",
+              "version": "2026.3",
+              "citation": "软件采购与席位管理办法 · 软件采购与席位管理办法 > 第二章 采购审批 > 第 5 条 重复采购（2026.3）",
+              "quote": "同类工具原则上保留一个供应商。重复采购须说明差异与必要性，经真实部门主管确认；同一员工不得重复绑定同一商品。",
+              "char_start": 605,
+              "char_end": 659
+            },
+            {
+              "source_id": "src-7",
+              "tool_name": "read_reusable_licenses",
+              "fetched_at": "2026-12-04T13:45:54.891879+00:00",
+              "department_id": "front",
+              "item_id": "ci-seat",
+              "available": 3
+            }
+          ],
+          "budget_exhausted": false,
+          "budget_reason": null
+        },
+        "draft_lines": [
+          {
+            "line_id": "L1",
+            "item_id": "ci-seat",
+            "quantity": 1,
+            "assignee_ids": [
+              "emp"
+            ],
+            "reuse_mode": "preferred",
+            "shortfall_policy": "unspecified",
+            "topup_limit": null,
+            "quantity_pending": false,
+            "hard_condition": false,
+            "reuse": "preferred",
+            "topup": "none"
+          }
+        ],
+        "condition_trace": [
+          {
+            "condition": "min_available",
+            "outcome": "true",
+            "source_ids": [
+              "src-7"
+            ]
+          },
+          {
+            "condition": "below_approval_threshold",
+            "outcome": "true",
+            "source_ids": [
+              "src-1",
+              "src-2",
+              "src-7"
+            ]
+          }
+        ],
+        "evidence_count": 6,
+        "policy_offsets_verified": 3,
+        "reason": "prepare-http-409"
+      }
+    },
+    {
+      "id": "30s-direct-submit-drift",
+      "scenarios": [
+        "submit_drift"
+      ],
+      "model_calls_reserved": 1,
+      "model_infra_errors": 1,
+      "circuit_open": false
+    },
+    {
+      "id": "30s-direct-submit-drift-2",
+      "scenarios": [
+        "submit_drift"
+      ],
+      "model_calls_reserved": 1,
+      "model_infra_errors": 1,
+      "circuit_open": false,
+      "prior_submit_drift": {
+        "scenario": "submit_drift",
+        "status": "failed",
+        "boundaries": [
+          {
+            "kind": "model",
+            "name": "tools",
+            "session": false,
+            "transaction": false,
+            "lock_free": true,
+            "transport_end": "ReadError"
+          }
+        ],
+        "supplier_http": [],
+        "graph_recursion_errors": 0,
+        "reason": "infra_error",
+        "batch": "30s-direct-submit-drift"
+      }
+    },
+    {
+      "id": "30s-direct-submit-drift-3",
+      "scenarios": [
+        "submit_drift"
+      ],
+      "model_calls_reserved": 1,
+      "model_infra_errors": 1,
+      "circuit_open": false,
+      "prior_submit_drift": {
+        "scenario": "submit_drift",
+        "status": "failed",
+        "boundaries": [
+          {
+            "kind": "model",
+            "name": "tools",
+            "session": false,
+            "transaction": false,
+            "lock_free": true,
+            "transport_end": "ReadError"
+          }
+        ],
+        "supplier_http": [],
+        "graph_recursion_errors": 0,
+        "reason": "infra_error",
+        "batch": "30s-direct-submit-drift-2"
+      }
+    },
+    {
+      "id": "30s-direct-submit-drift-4",
+      "scenarios": [
+        "submit_drift"
+      ],
+      "model_calls_reserved": 3,
+      "model_infra_errors": 0,
+      "circuit_open": false,
+      "prior_submit_drift": {
+        "scenario": "submit_drift",
+        "status": "failed",
+        "boundaries": [
+          {
+            "kind": "model",
+            "name": "tools",
+            "session": false,
+            "transaction": false,
+            "lock_free": true,
+            "transport_end": "ReadError"
+          }
+        ],
+        "supplier_http": [],
+        "graph_recursion_errors": 0,
+        "reason": "infra_error",
+        "batch": "30s-direct-submit-drift-3"
+      }
+    }
+  ],
+  "prepare_409_diagnosis": "The investigation populated requirement lines but did not explicitly save a procurement draft. Non-read-only quote_draft planning requires a saved draft or raises assistant_procurement_draft_required. The harness now saves the draft and uses the returned version. The retry did not reach this endpoint, so the fix has not been verified live.",
+  "prior_proxy_attempt": {
+    "model_calls_reserved": 2,
+    "model_infra_errors": 2,
+    "transport_error": "ReadError",
+    "circuit_open": true,
+    "trust_env": true,
+    "max_wall_ms": 30000
+  }
+}

@@ -232,3 +232,47 @@ it("distinguishes a named AbortError from a real capability failure", async () =
   expectState("error");
   expect(app!.find('[role="alert"]').exists()).toBe(true);
 });
+
+it("shows error and an alert for a capabilities fetch TypeError without an abort", async () => {
+  const { handlers, reads } = serve();
+  const failure = deferredResponse();
+  handlers.capabilities = () => failure.promise;
+  await login("employee");
+  expectState("loading");
+  const check = reads.at(-1)!;
+  expect(check.actor).toBe("employee");
+  expect(check.signal.aborted).toBe(false);
+
+  failure.reject(new TypeError("Failed to fetch capabilities"));
+  await flushPromises();
+  expect(check.signal.aborted).toBe(false);
+  expectState("error");
+  expect(app!.get('[role="alert"]').text()).toContain("网络连接失败");
+  expect(app!.get('[role="alert"]').text()).not.toContain("Failed to fetch capabilities");
+});
+
+it("ignores a late fetch TypeError from an aborted role after the next role is ready", async () => {
+  const { handlers, reads } = serve();
+  await login("reviewer");
+  const stale = deferredResponse();
+  handlers.capabilities = () => stale.promise;
+  await navigate("#/workspace/requests");
+  expectState("loading");
+  const oldCheck = reads.at(-1)!;
+  expect(oldCheck.actor).toBe("reviewer");
+  await logout();
+  expect(oldCheck.signal.aborted).toBe(true);
+
+  handlers.capabilities = actorCapabilities;
+  await login("employee");
+  const current = reads.at(-1)!;
+  expect(current.actor).toBe("employee");
+  expectState("ready");
+  stale.reject(new TypeError("Failed to fetch capabilities"));
+  await flushPromises();
+  expectState("ready");
+  expect(current.signal.aborted).toBe(false);
+  expect(app!.get(".account strong").text()).toBe("employee");
+  expect(showsReviewNav()).toBe(false);
+  expect(app!.find('[role="alert"]').exists()).toBe(false);
+});

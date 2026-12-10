@@ -77,7 +77,11 @@ async def test_demo_directory_resolves_chinese_names_with_original_authority(pro
                 assert set(body["managed_departments"]) == {"front", "back"}
             if actor == "finance_01":
                 assert body["approval_limit_cents"] == 2_000_000
-                assert "procurement.approve_high_amount" in body["capabilities"]
+                assert set(body["capabilities"]) == {
+                    "procurement.approve_high_amount",
+                    "inventory.finance",
+                    "finance.preview_balance",
+                }
         allowed = {
             person: (name, dept)
             for person, (name, _, dept) in expected.items()

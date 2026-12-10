@@ -11,12 +11,13 @@ from contextlib import nullcontext
 from datetime import datetime
 from time import perf_counter
 from typing import Annotated
+from uuid import UUID
 
 import httpx
 from core.errors import ApprovalError
 from core.graph.contracts import StrictModel
 from core.policy.opa_client import PolicySubject
-from core.procurement import intake, refunds, supplier
+from core.procurement import intake, refunds, seat_aftercare, seat_refund_reviews, supplier
 from core.procurement import policy as threshold_policy
 from core.tools.payload import PreparedApproval
 from fastapi import APIRouter, Depends, Header, Query, Request
@@ -24,6 +25,7 @@ from psycopg.pq import TransactionStatus
 from pydantic import Field
 
 from apps.api.approvals import ApprovalDep
+from apps.api.assets import InventoryDep
 from apps.api.auth import SubjectDep
 from apps.api.settings import Settings, get_settings
 
@@ -208,8 +210,14 @@ async def procurement_chat_directory(subject: SubjectDep, service: ApprovalDep):
             ):
                 employee_ids = await _department_employee_ids(conn, current, rows, identities)
 
-    if employee_ids is not None and not await service.permitted(current, "approval.create"):
-        employee_ids = None
+    if employee_ids is not None:
+        from apps.api.workspace import PROCUREMENT_POLICY_UNAVAILABLE, procurement_create_decision
+
+        decision = await procurement_create_decision(current, service)
+        if decision.degraded:
+            raise ApprovalError(503, PROCUREMENT_POLICY_UNAVAILABLE)
+        if not decision.allow:
+            employee_ids = None
     return {**_people_view(member, rows), "department_employee_ids": employee_ids}
 
 
@@ -495,7 +503,9 @@ async def read_available_licenses(subject, service, *, item_id: str | None = Non
             continue
         if item_id is not None and order.get("item") not in (None, item_id):
             continue
-        if order.get("refunded_cents"):
+        from core.procurement.seat_capacity import refund_state
+
+        if refund_state(order).blocked:
             continue
         if not order.get("purchased_at") or not r["has_seats"]:
             complete = False
@@ -537,6 +547,37 @@ async def allocation_preview(
         )
         _, context, binding = await eligible_batch(conn, service, parent, subject, body)
         return {**intake.manifest(context), "allocation_review": binding}
+
+
+@router.get("/requests/{request_id}/seat-rebinds")
+async def seat_rebinds(request_id: str, subject: SubjectDep, service: ApprovalDep):
+    return await seat_aftercare.list_cases(service, subject, request_id)
+
+
+@router.get("/seat-rebinds/{case_id}")
+async def seat_rebind_case(case_id: UUID, subject: SubjectDep, service: ApprovalDep):
+    return await seat_aftercare.get_case(service, subject, str(case_id))
+
+
+@router.post("/seat-rebinds/{case_id}")
+async def review_seat_rebind_case(
+    case_id: UUID,
+    body: seat_aftercare.AssetReview,
+    subject: SubjectDep,
+    service: ApprovalDep,
+    inventory: InventoryDep,
+    request: Request,
+    key: Annotated[UUID | None, Header(alias="Idempotency-Key")] = None,
+):
+    if body.preview:
+        return await seat_aftercare.preview_case(
+            service, inventory, subject, str(case_id), request.headers.get("authorization", "")
+        )
+    if key is None:
+        raise ApprovalError(422, "seat_rebind_idempotency_key_required")
+    return await seat_aftercare.submit_case(
+        service, inventory, subject, str(case_id), str(key), body.confirmation
+    )
 
 
 @router.post("/requests/{request_id}/allocation-check")
@@ -627,6 +668,17 @@ async def request_refund(
     )
 
 
+@router.post("/manual-reviews/{review_id}/resolve")
+async def resolve_manual_review(
+    review_id: str,
+    body: seat_refund_reviews.ResolveReview,
+    subject: SubjectDep,
+    service: ApprovalDep,
+    key: Annotated[UUID, Header(alias="Idempotency-Key")],
+):
+    return await seat_refund_reviews.resolve(service, subject, review_id, key, body)
+
+
 @router.get("/requests/{request_id}/manual-reviews")
 async def manual_reviews(request_id: str, subject: SubjectDep, service: ApprovalDep):
     async with service.connection() as conn:
@@ -636,7 +688,8 @@ async def manual_reviews(request_id: str, subject: SubjectDep, service: Approval
             "items": await (
                 await conn.execute(
                     "SELECT "
-                    "id,order_id,amount_cents,owner_id,reason,business_reason,status,created_at"
+                    "id,order_id,amount_cents,owner_id,reason,business_reason,status,created_at,"
+                    "version,decision_actor,decision_at,decision_reason,approved_cents,execution_request_id"
                     " "
                     "FROM procurement_manual_reviews WHERE tenant=%s AND request_id=%s ORDER BY"
                     " created_at,id",
@@ -644,6 +697,13 @@ async def manual_reviews(request_id: str, subject: SubjectDep, service: Approval
                 )
             ).fetchall()
         }
+
+
+@router.get("/requests/{request_id}/seat-refunds")
+async def seat_refunds_for_request(request_id: str, subject: SubjectDep, service: ApprovalDep):
+    from core.procurement.seat_refund_workflow import request_projection
+
+    return await request_projection(service, subject, request_id)
 
 
 async def _read_ledger(access: SupplierAccess, *, after_id: int = 0, limit: int = 100):

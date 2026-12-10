@@ -1,7 +1,13 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { fmt, manualClosureCounts, manualClosureLabel, type ManualClosure } from './workflow';
 
-defineProps<{ result?: any; manualClosure?: ManualClosure; closed?: boolean }>();
+const props = defineProps<{ result?: any; manualClosure?: ManualClosure; closed?: boolean }>();
+const authority = computed(() => {
+  const result = props.result;
+  return result && ['historical_deliveries', 'current_holders', 'allocatable_remaining'].some((key) => Object.hasOwn(result, key)) ? result : null;
+});
+const holderStatus: Record<string, string> = { inactive: '席位已停用', not_visible: '当前持有人不可见', unverified: '当前持有人未核实' };
 const labels: Record<string, string> = {
   delivered: "已按回执完成交付",
   partially_delivered: "部分交付，需合法补正",
@@ -82,4 +88,39 @@ const labels: Record<string, string> = {
       未报告办理成功。请到原申请查看等待原因和补正入口。
     </p>
   </section>
+  <section v-if="authority" class="delivery-columns" aria-label="采购席位权威投影">
+    <section aria-label="历史交付记录">
+      <h3>历史交付记录</h3>
+      <ul v-if="authority.historical_deliveries?.length">
+        <li v-for="row in authority.historical_deliveries" :key="`${row.order_id}:${row.seat_id}:${row.source_request_id}`">
+          席位 {{ row.seat_id }} · {{ row.item_id }} · 订单 {{ row.order_id }}<br />
+          交付时接收人：{{ row.person_id || '不可见' }}
+        </li>
+      </ul>
+      <p v-else>无可见且已核实的历史交付。</p>
+    </section>
+    <section aria-label="当前实际持有人">
+      <h3>当前实际持有人</h3>
+      <ul v-if="authority.current_holders?.length">
+        <li v-for="row in authority.current_holders" :key="`${row.order_id}:${row.seat_id}`">
+          席位 {{ row.seat_id }} · {{ row.item_id }} · 订单 {{ row.order_id }}<br />
+          {{ row.status === 'verified' && row.person_id ? row.person_id : holderStatus[row.status] || '当前持有人未核实' }}
+        </li>
+      </ul>
+      <p v-else>无可见且已核实的当前持有记录。</p>
+    </section>
+    <section aria-label="经授权可办剩余额度">
+      <h3>经授权可办剩余额度</h3>
+      <p v-if="authority.allocatable_remaining?.quantity != null">{{ authority.allocatable_remaining.quantity }} 席</p>
+      <p v-else>暂不可确定</p>
+      <p v-if="authority.allocatable_remaining?.reason">{{ authority.allocatable_remaining.reason }}</p>
+    </section>
+  </section>
 </template>
+
+<style scoped>
+.delivery-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 1rem; overflow-wrap: anywhere; }
+.delivery-columns h3 { margin-block: .5rem; }
+.delivery-columns ul { padding-inline-start: 1.2rem; }
+.delivery-columns li + li { margin-block-start: .45rem; }
+</style>

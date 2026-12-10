@@ -82,7 +82,9 @@ def _target_label(business_type: str, record: dict) -> str:
     return record.get("target_person_id") or "员工"
 
 
-async def _approval_items(conversations, subject, business_type: str) -> list[dict]:
+async def _approval_items(
+    conversations, subject, business_type: str, *, details_only=()
+) -> list[dict]:
     service = conversations.approvals
     from core.procurement.manual_closure import load_manual_closures
 
@@ -178,7 +180,7 @@ async def _approval_items(conversations, subject, business_type: str) -> list[di
                     entry["remaining"] = remaining
                 except ApprovalError:
                     resumable_cid = None
-            elif pending and business_type == "procurement":
+            elif pending and business_type == "procurement" and rid not in details_only:
                 rev_scope = record.get("revision_scope") or {}
                 if rev_scope.get("available") is True:
                     resumable_cid = pending[-1]["id"]
@@ -353,11 +355,32 @@ async def _personnel_items(conversations, subject, business_type: str) -> list[d
     return items
 
 
+async def _discarded_sources(conversations, sid, view):
+    if not view.get("successor_discarded_since_version"):
+        return set()
+    from core.assistant.successor_discard import DISCARDED
+
+    async with conversations.approvals.connection() as conn:
+        rows = await (
+            await conn.execute(
+                "SELECT data->>'source_request_id' AS source_id FROM assistant_events "
+                "WHERE session_id=%s AND kind=%s AND (data->>'version')::bigint<=%s",
+                (sid, DISCARDED, view["version"]),
+            )
+        ).fetchall()
+    return {row["source_id"] for row in rows}
+
+
 async def unfinished(conversations, subject, sid) -> list[dict]:
     view = await conversations.get(subject, str(sid))
     business_type = view["business_type"]
     if business_type in ("onboarding", "procurement"):
-        return await _approval_items(conversations, subject, business_type)
+        return await _approval_items(
+            conversations,
+            subject,
+            business_type,
+            details_only=await _discarded_sources(conversations, str(sid), view),
+        )
     if business_type in ("offboarding", "role_change"):
         return await _personnel_items(conversations, subject, business_type)
     return []

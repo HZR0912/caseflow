@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import BusinessSummary from './BusinessSummary.vue';
 import { onMounted, onUnmounted, ref, watch } from "vue";
+import { ApiError } from "./session";
 import UiIcon from "./UiIcon.vue";
 import CorrectionPanel from "./CorrectionPanel.vue";
 import StageTimeline from "./StageTimeline.vue";
@@ -39,6 +40,7 @@ const preview = ref<any>(null);
 let previewBody = "";
 let inputVersion = 0;
 function resumeCorrection(entry: any) {
+  if (busy.value || submitUncertain.value) return;
   correction.value = entry;
   mode.value = entry.business_type;
   text.value = "";
@@ -167,7 +169,9 @@ let generation = 0;
 let detailGeneration = 0;
 let detailTarget: string | null = null;
 let listGeneration = 0;
-let attempt: { body: string; key: string } | null = null;
+type PersonnelAttempt = { body: string; key: string; confirmation: string; correctionId?: string };
+let attempt: PersonnelAttempt | null = null;
+const submitUncertain = ref(false);
 async function load() {
   const current = generation;
   const list = ++listGeneration;
@@ -235,9 +239,9 @@ async function action(path: string, body: any, method = "POST") {
     if (path.endsWith("/replan") && result.id) selected.value = result;
     await load();
   } catch (e: any) {
-    error.value = e.message;
+    if (current === generation) error.value = e.message;
   } finally {
-    busy.value = false;
+    if (current === generation) busy.value = false;
   }
 }
 async function submit() {
@@ -247,7 +251,7 @@ async function submit() {
   busy.value = true;
   error.value = "";
   try {
-    const body = JSON.stringify({
+    const body = submitUncertain.value && attempt ? attempt.body : JSON.stringify({
       business_type: mode.value,
       target_person_id: person.value,
       text: text.value,
@@ -261,7 +265,7 @@ async function submit() {
         : {}),
       auto_execute: true,
     });
-    if (!preview.value || previewBody !== body) {
+    if (!submitUncertain.value && (!preview.value || previewBody !== body)) {
       const result = await props.api("/v1/personnel/preview", {
         method: "POST",
         body,
@@ -271,27 +275,50 @@ async function submit() {
       previewBody = body;
       return;
     }
-    if (!attempt || attempt.body !== body)
-      attempt = { body, key: crypto.randomUUID() };
-    const result = await props.api("/v1/personnel/requests", {
-      method: "POST",
+    const correctionId = correction.value?.id;
+    const pending = submitUncertain.value && attempt ? attempt : {
       body,
-      headers: {
-        "Idempotency-Key": attempt.key,
-        "Personnel-Confirmation": preview.value.confirmation,
-        ...(correction.value ? { "Correction-Id": correction.value.id } : {}),
-      },
-    });
+      key: attempt?.body === body && attempt.correctionId === correctionId ? attempt.key : crypto.randomUUID(),
+      confirmation: preview.value.confirmation,
+      correctionId,
+    };
+    attempt = pending;
+    let result;
+    try {
+      result = await props.api("/v1/personnel/requests", {
+        method: "POST",
+        body: pending.body,
+        headers: {
+          "Idempotency-Key": pending.key,
+          "Personnel-Confirmation": pending.confirmation,
+          ...(pending.correctionId ? { "Correction-Id": pending.correctionId } : {}),
+        },
+      });
+    } catch (e) {
+      if (current === generation) {
+        if (!submitUncertain.value && e instanceof ApiError && e.status === 409 &&
+          e.code === "personnel_confirmation_expired_or_changed") {
+          if (version === inputVersion && correctionId === correction.value?.id) {
+            preview.value = null;
+            previewBody = "";
+          }
+        } else if (submitUncertain.value || !(e instanceof ApiError) || e.status < 400 || e.status === 408 || e.status >= 500 || e.status === 409) {
+          submitUncertain.value = true;
+        }
+      }
+      throw e;
+    }
     if (current !== generation) return;
+    submitUncertain.value = false;
     selected.value = result;
     correction.value = null;
     attempt = null;
     preview.value = null;
     await load();
   } catch (e: any) {
-    error.value = e.message;
+    if (current === generation) error.value = e.message;
   } finally {
-    busy.value = false;
+    if (current === generation) busy.value = false;
   }
 }
 async function confirm() {
@@ -365,6 +392,9 @@ watch(
     text.value = "";
     effective.value = "";
     attempt = null;
+    submitUncertain.value = false;
+    busy.value = false;
+    preview.value = null;
     person.value = props.identity.id;
     void load();
   },
@@ -425,8 +455,9 @@ onUnmounted(() => {
       <p>请核对业务类型、人员和生效时间；部门与权限仍按服务端校验。</p>
     </section>
     <form class="personnel-form" @submit.prevent="submit">
+      <fieldset :disabled="busy || submitUncertain" style="display: contents">
       <label
-        >业务<select v-model="mode" name="business_type">
+        >业务<select v-model="mode" name="business_type" :disabled="busy || submitUncertain">
           <option value="offboarding">离职交接</option>
           <option value="role_change">转岗调权</option>
         </select></label
@@ -467,9 +498,10 @@ onUnmounted(() => {
       <label class="personnel-wide"
         >事由<textarea v-model="text" name="text" rows="2" />
       </label>
+      </fieldset>
       <button class="primary" type="submit" :disabled="busy">
         <UiIcon name="plus" />{{
-          preview ? "确认预览并授权受限自动办理" : "核对申请与办理范围"
+          submitUncertain ? "按原键重试提交" : preview ? "确认预览并授权受限自动办理" : "核对申请与办理范围"
         }}
       </button>
       <section v-if="preview" class="personnel-wide" aria-label="人员申请确认">

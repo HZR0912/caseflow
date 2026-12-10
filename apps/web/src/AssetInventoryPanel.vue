@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from "vue";
 import AssetOperationPanel from "./AssetOperationPanel.vue";
+import { ApiError } from "./session";
 
 const props = defineProps<{
   api: (path: string, init?: RequestInit) => Promise<any>;
@@ -10,8 +11,11 @@ const targets = ref<{ id: string; department_id: string }[]>([]);
 const person = ref(props.identity.id);
 const snapshot = ref<any>(null);
 const busy = ref(false);
+const loadingDirectory = ref(false);
 const error = ref("");
 let generation = 0;
+let latestSequence = 0;
+let readingGeneration: number | undefined;
 let timer: ReturnType<typeof setInterval> | undefined;
 const systems = {
   identity: "Identity 身份",
@@ -49,24 +53,54 @@ const reasons: Record<string, string> = {
   protected_account: "受保护账号，需要独立核实",
 };
 
-async function load() {
-  const current = ++generation;
+function clearScope(message: string) {
+  generation++;
+  busy.value = false;
+  loadingDirectory.value = false;
   snapshot.value = null;
-  error.value = "";
+  targets.value = [];
+  error.value = message;
+}
+function handleSnapshotError(e: any, freshDirectory = false) {
+  snapshot.value = null;
+  error.value = e.message;
+  if (
+    e.message === "subject_inactive" ||
+    (e instanceof ApiError &&
+      (e.status === 401 ||
+        (e.status === 403 && (!freshDirectory || e.code !== "inventory_scope_changed"))))
+  ) targets.value = [];
+}
+async function loadLatest(freshDirectory = false) {
+  const current = generation;
+  if (busy.value || readingGeneration === current || !person.value) return;
+  const sequence = ++latestSequence;
+  readingGeneration = current;
+  const isCurrent = () => current === generation && sequence === latestSequence;
   try {
     const result = await props.api(
       `/v1/assets/subjects/${encodeURIComponent(person.value)}/latest`,
     );
-    if (current === generation) snapshot.value = result;
-  } catch (e: any) {
-    if (current === generation) {
-      snapshot.value = null;
-      error.value = e.message;
-    }
+    if (!isCurrent()) return;
+    snapshot.value = result;
+    error.value = "";
+  } catch (e) {
+    if (isCurrent()) handleSnapshotError(e, freshDirectory);
+  } finally {
+    if (readingGeneration === current) readingGeneration = undefined;
   }
 }
+async function selectPerson() {
+  generation++;
+  snapshot.value = null;
+  error.value = "";
+  await loadLatest();
+}
 async function collect() {
-  const current = ++generation;
+  if (busy.value || loadingDirectory.value || !targets.value.some((row) => row.id === person.value)) return;
+  const current = generation;
+  // The POST supersedes a pending latest read without changing the selected scope.
+  latestSequence++;
   busy.value = true;
   snapshot.value = null;
   error.value = "";
@@ -76,50 +110,43 @@ async function collect() {
       body: JSON.stringify({ person_id: person.value, page_size: 50 }),
     });
     if (current === generation) snapshot.value = result;
-  } catch (e: any) {
-    if (current === generation) {
-      snapshot.value = null;
-      error.value = e.message;
-    }
+  } catch (e) {
+    if (current === generation) handleSnapshotError(e);
   } finally {
-    busy.value = false;
+    if (current === generation) busy.value = false;
   }
 }
-async function refresh() {
+async function reload() {
+  if (busy.value || loadingDirectory.value || readingGeneration === generation) return;
   const current = generation;
-  if (!snapshot.value && !busy.value) return;
-  try {
-    const result = await props.api(
-      `/v1/assets/subjects/${encodeURIComponent(person.value)}/latest`,
-    );
-    if (current === generation) snapshot.value = result;
-  } catch (e: any) {
-    if (current === generation) {
-      generation++;
-      snapshot.value = null;
-      targets.value = [];
-      error.value = e.message;
-    }
-  }
-}
-async function initialize() {
-  const current = ++generation;
+  loadingDirectory.value = true;
   snapshot.value = null;
   targets.value = [];
-  person.value = props.identity.id;
+  error.value = "";
   try {
     const result = await props.api("/v1/assets/subjects");
     if (current !== generation) return;
     targets.value = result.items;
-    await load();
+    if (!targets.value.some((row) => row.id === person.value))
+      person.value = targets.value.find((row) => row.id === props.identity.id)?.id ?? targets.value[0]?.id ?? "";
+    await loadLatest(true);
   } catch (e: any) {
     if (current === generation) error.value = e.message;
+  } finally {
+    if (current === generation) loadingDirectory.value = false;
   }
+}
+function initialize() {
+  clearScope("");
+  person.value = props.identity.id;
+  void reload();
 }
 watch(() => [props.identity.id, props.identity.tenant], initialize);
 onMounted(() => {
-  void initialize();
-  timer = setInterval(refresh, 3000);
+  initialize();
+  timer = setInterval(() => {
+    if (snapshot.value && !loadingDirectory.value) void loadLatest();
+  }, 3000);
 });
 onUnmounted(() => {
   generation++;
@@ -135,19 +162,19 @@ onUnmounted(() => {
     </p>
     <label
       >目标人员
-      <select v-model="person" :disabled="busy" @change="load">
+      <select v-model="person" :disabled="busy || loadingDirectory || !targets.length" @change="selectPerson">
         <option v-for="target in targets" :key="target.id" :value="target.id">
           {{ target.id }} · {{ target.department_id }}
         </option>
       </select></label
     >
-    <button :disabled="busy || !targets.length" @click="collect">
+    <button :disabled="busy || loadingDirectory || !targets.length" @click="collect">
       {{ busy ? "正在盘点…" : "开始只读盘点" }}
     </button>
-    <button :disabled="busy" @click="load">刷新已保存快照</button>
+    <button :disabled="busy || loadingDirectory" @click="reload">刷新已保存快照</button>
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-if="!snapshot && !busy && !error">尚无已保存快照。</p>
-    <AssetOperationPanel :snapshot="snapshot" :api="api" :identity="identity" />
+    <p v-if="!snapshot && !busy && !loadingDirectory && !error">尚无已保存快照。</p>
+    <AssetOperationPanel :snapshot="snapshot" :api="api" :identity="identity" @subject-inactive="clearScope" />
     <template v-if="snapshot">
       <p>
         快照 {{ snapshot.id }} ·

@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from core.assistant.procurement_workspace import Save, Submit, WorkspaceDraft
+from core.assistant.restore_rules import selectable_assignee_ids
 from core.errors import ApprovalError
 from core.procurement import intake, supplier
 from fastapi import APIRouter
@@ -26,9 +27,7 @@ async def workspace(sid: UUID, subject: SubjectDep, service: ConversationDep):
 
 async def verify_demand(draft, access, subject, approvals):
     directory = await people(subject, approvals)
-    allowed = {
-        p["id"] for p in directory["items"] if p["department_id"] == directory["department_id"]
-    }
+    allowed = selectable_assignee_ids(directory)
     if any(not set(line.assignee_ids) <= allowed for line in draft.lines):
         raise ApprovalError(403, "procurement_assignee_forbidden")
     await verify_catalog(draft, access)

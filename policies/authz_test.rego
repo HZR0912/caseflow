@@ -3,6 +3,19 @@ package caseflow.authz_test
 import data.caseflow.authz
 import rego.v1
 
+test_manual_review_requires_independent_assigned_finance if {
+	user := {"id": "fin", "role": "finance", "capabilities": ["procurement.approve_high_amount"], "approval_limit_cents": 5500}
+	ctx := {"requester_id": "emp", "target_id": "fin", "prior_approvers": ["buyer"], "amount_cents": 5500}
+	query := {"user": user, "action": "procurement.manual_review.resolve", "context": ctx}
+	authz.allow with input as query
+	every update in [{"role": "team_lead"}, {"capabilities": []}, {"approval_limit_cents": 5499}, {"active": false}] {
+		not authz.allow with input as object.union(query, {"user": object.union(user, update)})
+	}
+	every update in [{"target_id": "other"}, {"requester_id": "fin"}, {"prior_approvers": ["fin"]}] {
+		not authz.allow with input as object.union(query, {"context": object.union(ctx, update)})
+	}
+}
+
 _stage_context(gate, capability) := {
 	"requester_id": "employee", "gate_id": gate,
 	"required_capabilities": [capability], "candidate_eligible": true,
@@ -23,6 +36,30 @@ test_stage_gates_require_distinct_business_roles if {
 			"user": {"id": "other", "role": role},
 			"action": "approval.decide", "context": _stage_context("access", "security_admin.approve"),
 		}
+	}
+}
+
+test_small_procurement_finance_stage_only if {
+	user := {"id": "fin", "role": "finance"}
+	context := object.union(_stage_context("finance", "finance.approve"), {"business_type": "procurement", "amount_cents": 4800})
+	query := {"user": user, "action": "approval.decide", "context": context}
+	authz.allow with input as query
+	every update in [{"business_type": "onboarding_with_procurement"}, {"gate_id": "access"}, {"required_capabilities": ["team_lead.approve"]}, {"candidate_eligible": false}, {"has_qualified_approver": false}, {"requester_id": "fin"}, {"prior_approvers": ["fin"]}, {"requires_security": true}] {
+		not authz.allow with input as object.union(query, {"context": object.union(context, update)})
+	}
+	not authz.allow with input as {"user": user, "action": "approval.decide", "context": {"business_type": "procurement", "amount_cents": 4800}}
+	not authz.allow with input as object.union(query, {"user": {"id": "employee", "role": "employee"}})
+}
+
+test_b2_refund_binding_allows_determining_finance_and_requires_distinct_authorizer if {
+	digest := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	binding := {"case_id": "case", "review_id": "review", "policy": "seat_refund_b2", "proof_digest": digest, "arguments_digest": digest, "decision_actor": "fin"}
+	step := {"operation": "money.refund", "arguments_digest": digest, "seat_refund": binding}
+	grant := {"tenant": "tenant", "request_id": "refund", "plan_hash": "hash", "plan_version": 2, "gate_id": "finance", "approved_by": "fin", "authorized_by": "lead", "allowed_operations": ["money.refund"], "issued_at": "2020-01-01T00:00:00Z", "expires_at": "2099-01-01T00:00:00Z", "steps": [step]}
+	query := {"user": {"id": "service", "role": "system_executor", "tenant": "tenant"}, "action": "money.refund", "context": {"plan_hash": "hash", "service_grant": grant}}
+	authz.allow with input as query
+	every update in [{"authorized_by": "fin"}, {"gate_id": "procurement"}] {
+		not authz.allow with input as object.union(query, {"context": {"plan_hash": "hash", "service_grant": object.union(grant, update)}})
 	}
 }
 
@@ -346,6 +383,46 @@ _valid_grant := {
 	"allowed_operations": ["identity.create_user", "identity.create_mailbox"],
 	"issued_at": "2026-10-26T00:00:00Z",
 	"expires_at": "2099-01-01T00:00:00Z",
+}
+
+_asset_test_grant(operation, gate) := object.union(_valid_grant, {
+	"allowed_operations": [operation],
+	"plan_version": 2,
+	"gate_id": gate,
+	"stage_id": gate,
+	"contract_digest": "independent-asset-contract",
+	"steps": {"asset_0": {"operation": operation, "arguments_digest": "frozen-argument-digest"}},
+	"resource_bindings": {"asset_0": {
+		"resource_id": "user_binding:seat-1",
+		"expected_version": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		"snapshot_id": "550e8400-e29b-41d4-a716-446655440000",
+	}},
+})
+
+_asset_test_input(operation, grant) := {
+	"user": {"id": "svc:executor", "role": "system_executor", "tenant": "acme"},
+	"action": operation,
+	"context": {"service_grant": grant, "plan_hash": "hash-1"},
+}
+
+test_seat_rebind_requires_the_bound_asset_stage_not_legacy_or_p7 if {
+	operation := "money.rebind_seat"
+	asset := _asset_test_grant(operation, "access")
+	authz.allow with input as _asset_test_input(operation, asset)
+	every invalid in [
+		object.union(object.remove(asset, {"resource_bindings"}), {"resource_bindings": {}}),
+		object.union(object.remove(_asset_test_grant(operation, "finance"), {"resource_bindings"}), {"resource_bindings": {}, "quote_bindings": {}}),
+		object.union(_valid_grant, {"allowed_operations": [operation]}),
+	] {
+		not authz.allow with input as _asset_test_input(operation, invalid)
+	}
+}
+
+test_general_asset_stage_keeps_two_gate_action_boundaries if {
+	every entry in [["code.transfer_owner", "foundation", "access"], ["code.adjust_permission", "access", "foundation"]] {
+		authz.allow with input as _asset_test_input(entry[0], _asset_test_grant(entry[0], entry[1]))
+		not authz.allow with input as _asset_test_input(entry[0], _asset_test_grant(entry[0], entry[2]))
+	}
 }
 
 _expired_grant := {

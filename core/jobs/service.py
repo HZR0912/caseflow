@@ -401,6 +401,10 @@ class BackgroundJobs:
                 if (
                     job["status"] not in ACTIVE or job["due_at"] > datetime.now(UTC)
                 ) and not uncertain:
+                    if row and row["status"] == "succeeded":
+                        from core.procurement.seat_refund_workflow import project_stop_execution
+
+                        await project_stop_execution(self.approvals, conn, row)
                     return
                 if row and row.get("workflow_version") == 2:
                     from core.graph import stages
@@ -409,6 +413,9 @@ class BackgroundJobs:
                     from core.access_lifecycle.personnel import project_execution
 
                     await project_execution(conn, row)
+                    from core.procurement.seat_refund_workflow import project_stop_execution
+
+                    await project_stop_execution(self.approvals, conn, row)
                     return
                 try:
                     authorization, subject = self.unseal(job)

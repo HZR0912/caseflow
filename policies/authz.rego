@@ -289,11 +289,21 @@ _whole_plan_role_missing if {
 	not "team_lead" in _user_roles
 }
 
+# A trusted staged procurement finance gate signs separately from the lead.
+_procurement_finance_confirmation if {
+	input.context.business_type == "procurement"
+	input.context.gate_id == "finance"
+	input.context.required_capabilities == ["finance.approve"]
+	input.context.candidate_eligible == true
+	"finance" in _user_roles
+}
+
 _whole_plan_role_missing if {
 	input.action == "approval.decide"
 	not "admin" in _user_roles
 	_financial_plan
 	not _high_amount
+	not _procurement_finance_confirmation
 	not "team_lead" in _user_roles
 }
 
@@ -476,6 +486,65 @@ _role_permits if {
 	"inventory.finance" in _user_capabilities
 }
 
+_seat_refund_step_valid(step, grant) if {
+	binding := step.seat_refund
+	grant.plan_version == 2
+	grant.gate_id == "finance"
+	is_string(binding.case_id)
+	binding.case_id != ""
+	regex.match(`^[0-9a-f]{64}$`, binding.proof_digest)
+	binding.arguments_digest == step.arguments_digest
+	binding.policy == "seat_refund_b1"
+	not binding.review_id
+}
+
+_seat_refund_step_valid(step, grant) if {
+	binding := step.seat_refund
+	grant.plan_version == 2
+	grant.gate_id == "finance"
+	is_string(binding.case_id)
+	binding.case_id != ""
+	regex.match(`^[0-9a-f]{64}$`, binding.proof_digest)
+	binding.arguments_digest == step.arguments_digest
+	binding.policy == "seat_refund_b2"
+	is_string(binding.review_id)
+	binding.review_id != ""
+	is_string(binding.decision_actor)
+	binding.decision_actor != ""
+	binding.decision_actor != grant.authorized_by
+}
+
+_hard_deny if {
+	input.action == "money.refund"
+	grant := input.context.service_grant
+	some _, step in grant.steps
+	step.operation == "money.refund"
+	step.seat_refund
+	not _seat_refund_step_valid(step, grant)
+}
+
+# Manual financial determination is not execution permission.
+_manual_review_eligible if {
+	"finance" in _user_roles
+	"procurement.approve_high_amount" in _user_capabilities
+	input.user.id == input.context.target_id
+	input.user.id != input.context.requester_id
+	not input.user.id in input.context.prior_approvers
+	is_number(input.context.amount_cents)
+	input.context.amount_cents >= 0
+	input.user.approval_limit_cents >= input.context.amount_cents
+}
+
+_role_permits if {
+	input.action == "procurement.manual_review.resolve"
+	_manual_review_eligible
+}
+
+_hard_deny if {
+	input.action == "procurement.manual_review.resolve"
+	not _manual_review_eligible
+}
+
 # A system_executor may spend only through _money_grant_valid, never by role alone.
 _hard_deny if {
 	"system_executor" in _user_roles
@@ -648,6 +717,13 @@ _stage_role_valid if {
 	input.context.gate_id in {"access", "finance"}
 	input.context.required_capabilities == ["finance.approve"]
 	"finance" in _user_roles
+	input.context.candidate_eligible == true
+}
+
+_stage_role_valid if {
+	input.context.gate_id == "access"
+	input.context.required_capabilities == ["team_lead.approve"]
+	"team_lead" in _user_roles
 	input.context.candidate_eligible == true
 }
 

@@ -594,7 +594,8 @@ it('releases the first submit key after a real App array-detail 422, including a
     let view = await openApp();
     await (await reviewPeer(view)).trigger('submit');
     await flushPromises();
-    expect(view.get('[role="alert"]').text()).toContain('lines：人员填写不正确');
+    expect(view.get('[role="alert"]').text()).toContain('商品行未通过校验');
+    expect(view.get('[role="alert"]').text()).not.toMatch(/lines|人员填写不正确/);
     expect(view.find(recovery).exists()).toBe(false);
     unmounts.pop()!();
     view = await openApp();

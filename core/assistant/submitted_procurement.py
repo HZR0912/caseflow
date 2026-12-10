@@ -33,7 +33,9 @@ STATUS_QUESTION = re.compile(
     r"进[度展]|状态|原因|为什么|为何|怎么(?:还|没|样|卡住)|到哪(?:里|一步|个环节)|"
     r"卡在|卡哪|多久|何时|什么时候|(?:还没|有没有|是否|是不是).{0,6}"
     r"(?:提交|审批|批准|通过|完成|到账|交付|分配)|"
-    r"(?:提交|审批|批准|通过|付款|完成|交付|分配)(?:了[吗没么]|好了吗|没有|了没有)"
+    r"(?:提交|审批|批准|通过|付款|完成|交付|分配)(?:了[吗没么]|好了吗|没有|了没有)|"
+    r"轮到谁|(?:要|需要|用不用|要不要|该不该)(?:我)?(?:让|请|由)?[^，,。；;！？!?]{1,20}?"
+    r"登录(?:来?审批|代审|处理)?\s*(?:吗|么|呢|[？?])"
 )
 REQUEST_ID = re.compile(
     r"(?<![A-Za-z0-9_-])[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?![A-Za-z0-9_-])",
@@ -91,6 +93,32 @@ async def delivery_progress(conn, tenant, delivery, state, label):
     return label, "没有核实到逐项交付回执，不能确认已交付"
 
 
+_APPROVAL_GATES = {"procurement": "主管业务确认", "finance": "财务付款批准"}
+_END_USER_GUIDANCE = "使用人只需等待交付，无须登录代审"
+
+
+def approval_waiting_detail(record, business):
+    facts = business.get("progress") or {}
+    status = business.get("status") or record.get("status")
+    if status not in {"awaiting_approval", "pending_assignment"}:
+        return None
+    gate = _APPROVAL_GATES.get(facts.get("current_gate"))
+    parts = [f"当前等待关口：{gate}" if gate else "当前等待关口未取得"]
+    if status == "pending_assignment" or facts.get("waiting_reason") == "no_qualified_approver":
+        parts.append("待指派，等待配置合格审批人")
+    elif facts.get("assignment_status") == "candidates_only" and facts.get("candidate_ids"):
+        accounts = "、".join(facts["candidate_ids"])
+        parts.append(f"有资格审批的候选账号：{accounts}（候选不等于已指派）")
+        parts.append("候选审批人可在工作台待办处理")
+    else:
+        parts.append("当前未取得可见的审批候选账号")
+    next_action = facts.get("next_action")
+    if next_action in {"等待合格审批人", *_APPROVAL_GATES.values()} and next_action != gate:
+        parts.append(next_action)
+    parts.append(_END_USER_GUIDANCE)
+    return "；".join(parts)
+
+
 async def status_reply(conn, service, subject, refs, text):
     current = service.current_subject(subject.id, subject.tenant)
     if not current or not current.active or current != subject:
@@ -134,11 +162,9 @@ async def status_reply(conn, service, subject, refs, text):
         "superseded": "原申请已由后继流程替代",
     }.get(state)
     if state == "waiting_others":
-        reason = (business.get("progress") or {}).get("next_action")
-        if record.get("status") == "awaiting_approval":
-            gate = (business.get("approval") or {}).get("semantics")
-            if gate:
-                reason = f"{reason or '当前待审批'}（{gate}）"
+        reason = approval_waiting_detail(record, business)
+    elif state in {"running", "waiting_effective"}:
+        reason = _END_USER_GUIDANCE
     return f"申请 {rid}：" + "；".join(part for part in (label, reason, delivery) if part) + "。"
 
 
@@ -150,16 +176,76 @@ def request_items(context):
     }
 
 
-async def followup(conn, service, subject, submissions, text):
-    refs = {
+def approval_refs(submissions):
+    return {
         str(s["request_ref"]["id"]).lower()
         for s in submissions
         if s["request_ref"].get("kind") == "approval"
     }
-    if revision := REVISION.fullmatch(text.strip()):
-        return await revision_draft(conn, service, subject, refs, number(revision[1]))
-    if separate := SEPARATE.fullmatch(text.strip()):
-        quantity = number(separate[1])
+
+
+async def can_classify(conn, service, subject, submissions, text):
+    current = service.current_subject(subject.id, subject.tenant)
+    if current != subject or not current.active:
+        return False
+    refs = approval_refs(submissions)
+    mentioned = {m[0].lower() for m in REQUEST_ID.finditer(text)}
+    if not refs or not mentioned <= refs:
+        return False
+    for rid in sorted(mentioned or refs):
+        if await readable_owned_request(conn, service, current, rid):
+            return True
+    return False
+
+
+def followup_route(text):
+    from core.assistant.routing import ambiguous_seat_aftercare, seat_aftercare_intent
+
+    normalized = normalize(text)
+    if ambiguous_seat_aftercare(normalized) or len(set(REQUEST_ID.findall(normalized))) > 1:
+        return "clarify"
+    if intent := seat_aftercare_intent(normalized):
+        return intent
+    if REVISION.fullmatch(text.strip()):
+        return "revision"
+    if SEPARATE.fullmatch(text.strip()):
+        return "separate"
+    if STATUS_QUESTION.search(normalized):
+        return "status"
+    return None
+
+
+async def followup(
+    conn,
+    service,
+    subject,
+    submissions,
+    text,
+    *,
+    classification=None,
+    classification_reason=None,
+):
+    route = followup_route(text)
+    if route == "clarify":
+        return {
+            "procurement_reply": "原申请未变更。请一次明确一项需求：改绑、不办理售后，"
+            "或按席退款；如涉及多笔申请，请分别说明。"
+        }
+    intent = route or classification
+    if intent in {"seat_rebind", "seat_refund"}:
+        reply = (
+            "请选择可查看的原采购单和待纠正席位；改绑不会退款。"
+            if intent == "seat_rebind"
+            else "请选择原采购单、待退席位或未分配数量。参考上限不是最终核定额。"
+        )
+        return {"seat_aftercare": {"intent": intent}, "procurement_reply": reply}
+    refs = approval_refs(submissions)
+    if route == "revision":
+        return await revision_draft(
+            conn, service, subject, refs, number(REVISION.fullmatch(text.strip())[1])
+        )
+    if route == "separate":
+        quantity = number(SEPARATE.fullmatch(text.strip())[1])
         if not 1 <= quantity <= 10:
             return {"separate_blocked": "请明确另外申请的数量（1 至 10 席）。"}
         items = set()
@@ -173,9 +259,15 @@ async def followup(conn, service, subject, submissions, text):
         if len(items) == 1:
             return {"separate_demand": {"item_id": items.pop(), "quantity": quantity}}
         return {"separate_blocked": "请明确另外申请的商品。"}
-    normalized = normalize(text)
-    if STATUS_QUESTION.search(normalized):
-        return {"procurement_reply": await status_reply(conn, service, subject, refs, normalized)}
+    if route == "status":
+        return {
+            "procurement_reply": await status_reply(conn, service, subject, refs, normalize(text))
+        }
+    if classification_reason == "provider_failure":
+        return {
+            "procurement_reply": "原申请未变更。当前售后意图识别超时或模型服务暂不可用，"
+            "请重试刚才的说明，或直接发送“退席”/“改绑”。"
+        }
     return {
         "procurement_reply": "原申请未变更。可查询进度，或通过原申请的修订入口调整；"
         "如需另买，请明确另外申请或新开采购会话。"

@@ -2,6 +2,8 @@
 import { computed, onUnmounted, ref, toRefs, watch } from "vue";
 import BusinessSummary from './BusinessSummary.vue';
 import ProcurementOutcome from './ProcurementOutcome.vue';
+import SeatRebindForm from './SeatRebindForm.vue';
+import SeatRefundForm from './SeatRefundForm.vue';
 import ActionPanel from './ActionPanel.vue';
 import Card from './Card.vue';
 import BackgroundPanel from "./BackgroundPanel.vue";
@@ -11,7 +13,7 @@ import UiIcon from "./UiIcon.vue";
 import StageTimeline from "./StageTimeline.vue";
 import PlanDag from "./PlanDag.vue";
 import CorrectionPanel from "./CorrectionPanel.vue";
-import { capabilities } from "./session";
+import { ApiError, capabilities, token } from "./session";
 import {
   labels,
   risks,
@@ -48,6 +50,7 @@ const emit = defineEmits<{
   cancel: [reason: string];
   recover: [];
   refresh: [];
+  seatRefundTodoChanged: [];
   back: [];
   new: [];
   correction: [record: any];
@@ -90,6 +93,71 @@ watch(
   { immediate: true },
 );
 onUnmounted(() => auditGeneration++);
+const delivery = computed(() => selected.value.business?.delivery ?? selected.value.procurement_result);
+const hasSeatProjection = computed(() => delivery.value && Object.hasOwn(delivery.value, 'historical_deliveries'));
+const allocationScope = computed(() => JSON.stringify([selected.value.id, identity.value, token.value]));
+const checkingAllocation = ref(false), allocationNotice = ref(''), allocationError = ref(''), allocationDenied = ref(false);
+let allocationGeneration = 0;
+watch(allocationScope, () => {
+  allocationGeneration++;
+  checkingAllocation.value = allocationDenied.value = false;
+  allocationNotice.value = allocationError.value = '';
+}, { flush: 'sync' });
+onUnmounted(() => allocationGeneration++);
+const canCheckAllocation = computed(() => !procurementClosed.value && !allocationDenied.value &&
+  (selected.value as Approval & { can_check_allocation?: boolean }).can_check_allocation === true);
+async function checkAllocation() {
+  if (!canCheckAllocation.value || checkingAllocation.value || busy.value) return;
+  const ticket = ++allocationGeneration;
+  checkingAllocation.value = true;
+  allocationNotice.value = allocationError.value = '';
+  try {
+    const result = await props.api(`/v1/procurement/requests/${encodeURIComponent(selected.value.id)}/allocation-check`, { method: 'POST' });
+    if (ticket !== allocationGeneration) return;
+    allocationNotice.value = result?.verification?.outcome === 'verified_delivered' ? '已核实原席位交付。' :
+      result?.verification?.outcome === 'verified_not_committed' ? '已核实原分配未成功。' : '已核对原分配状态，请查看最新原申请。';
+    emit('refresh');
+  } catch (e) {
+    if (ticket !== allocationGeneration) return;
+    if (e instanceof ApiError && [401, 403, 404].includes(e.status)) allocationDenied.value = true;
+    allocationError.value = '暂无法核对原分配结果。未提交退席或重发分配。';
+  } finally { if (ticket === allocationGeneration) checkingAllocation.value = false; }
+}
+type RebindCase = { case_id: string; status: string; request_ref?: { kind: string; id: string } };
+const rebindCases = ref<RebindCase[]>([]), activeRebindCase = ref(''), rebindReadError = ref(false), readingRebind = ref(false);
+let rebindGeneration = 0;
+async function readRebindCases() {
+  if (!hasSeatProjection.value) return;
+  const generation = ++rebindGeneration;
+  readingRebind.value = true;
+  rebindReadError.value = false;
+  try {
+    const result = await props.api(`/v1/procurement/requests/${encodeURIComponent(selected.value.id)}/seat-rebinds`);
+    if (generation === rebindGeneration) {
+      rebindCases.value = Array.isArray(result?.items) ? result.items : [];
+      if (!rebindCases.value.some((row) => row.case_id === activeRebindCase.value)) activeRebindCase.value = '';
+    }
+  } catch {
+    if (generation === rebindGeneration) {
+      rebindCases.value = [];
+      activeRebindCase.value = '';
+      rebindReadError.value = true;
+    }
+  } finally {
+    if (generation === rebindGeneration) readingRebind.value = false;
+  }
+}
+watch([() => selected.value.id, () => JSON.stringify(identity.value), () => props.api, hasSeatProjection, token], () => {
+  rebindGeneration++;
+  rebindCases.value = [];
+  activeRebindCase.value = '';
+  readingRebind.value = rebindReadError.value = false;
+  void readRebindCases();
+}, { immediate: true, flush: 'sync' });
+onUnmounted(() => rebindGeneration++);
+function rebindSettled(receipt: RebindCase) {
+  rebindCases.value = rebindCases.value.map((row) => row.case_id === receipt.case_id ? receipt : row);
+}
 const auditLabels: Record<string, string> = {
   "approval.submit": "提交审批",
   "approval.decide": "作出审批决定",
@@ -470,11 +538,39 @@ const policyBasis = computed(() => {
       :api="api"
       :can-return="!procurementClosed && (selected.can_return_correction ?? stageCanDecide)"
       :requester="!procurementClosed && selected.requester === identity.id"
+      :disabled="busy || closingManually"
       @refresh="emit('refresh')"
       @resume="emit('correction', $event)"
     />
 
     <a v-if="assistantLink" :href="`#/assistant/${assistantLink}`" class="back-link">回助手</a>
+    <section v-if="canCheckAllocation || allocationNotice || allocationError" aria-label="原分配结果核对">
+      <button v-if="canCheckAllocation" type="button" class="quiet-btn" :disabled="busy || checkingAllocation" @click="checkAllocation">核对原分配结果</button>
+      <p v-if="allocationNotice" role="status">{{ allocationNotice }}</p>
+      <p v-if="allocationError" role="alert">{{ allocationError }}</p>
+    </section>
+    <SeatRefundForm v-if="hasSeatProjection" :key="`seat-refunds:${selected.id}`" :api="api" :request-id="selected.id"
+      :identity-key="JSON.stringify(identity)" :disabled="busy"
+      @finance-action-completed="emit('seatRefundTodoChanged')" />
+    <section v-if="hasSeatProjection" aria-label="席位改绑进度">
+      <h2>席位改绑进度</h2>
+      <p v-if="rebindReadError" role="status">暂无法读取改绑受理记录。</p>
+      <p v-else-if="!readingRebind && !rebindCases.length">没有可见的改绑受理记录。</p>
+      <ul v-if="rebindCases.length && !readingRebind">
+        <li v-for="row in rebindCases" :key="row.case_id">
+          <template v-if="row.status === 'submitted' && row.request_ref?.kind === 'approval'">
+            已生成改绑审批 · <a :href="`#/workspace/requests/${encodeURIComponent(row.request_ref.id)}`">查看审批 {{ row.request_ref.id }}</a>
+          </template>
+          <template v-else>
+            {{ row.status === 'submitted' ? '受理已转审批' : row.status === 'pending_asset_review' ? '等待资产办理人核实' : row.status === 'rejected' ? '受理已拒绝' : '状态待核对' }} ·
+            <button type="button" class="quiet-btn" :disabled="busy" @click="activeRebindCase = row.case_id">查看受理单 {{ row.case_id }}</button>
+          </template>
+        </li>
+      </ul>
+      <button type="button" class="quiet-btn" :disabled="busy || readingRebind" @click="readRebindCases">刷新改绑进度</button>
+      <SeatRebindForm v-if="activeRebindCase" :key="activeRebindCase" :api="api" :source-request-id="selected.id"
+        :case-id="activeRebindCase" :disabled="busy || readingRebind" @settled="rebindSettled" />
+    </section>
     <dl class="review-values detail-progress" aria-label="当前办理摘要">
       <div><dt>当前审批阶段</dt><dd>{{ currentGateTitle }}</dd></div>
       <div><dt>等待原因</dt><dd>{{ waitingReason(selected.waiting_reason) }}</dd></div>
@@ -483,7 +579,7 @@ const policyBasis = computed(() => {
       <section class="panel detail">
         <h2>申请内容</h2>
         <BusinessSummary v-if="selected.business" :business="selected.business" :manual-closure="selected.manual_closure" />
-        <ProcurementOutcome v-else-if="selected.manual_closure" :result="selected.procurement_result" :manual-closure="selected.manual_closure" />
+        <ProcurementOutcome v-else-if="selected.manual_closure || hasSeatProjection" :result="delivery" :manual-closure="selected.manual_closure" />
         <dl
           v-else-if="lifecycle"
           class="review-values"

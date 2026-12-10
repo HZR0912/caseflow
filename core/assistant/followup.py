@@ -10,6 +10,7 @@ from typing import Literal
 
 from pydantic import Field
 
+from core.assistant.contracts import ThinkingMode
 from core.errors import ApprovalError
 from core.graph.approval_service import digest
 from core.graph.contracts import StrictModel
@@ -21,6 +22,7 @@ class ActionInput(StrictModel):
 
 class ExplainInput(StrictModel):
     fact_version: str = Field(min_length=64, max_length=64)
+    thinking_mode: ThinkingMode | None = Field(default=None, exclude_if=lambda v: v != "deep")
 
 
 Kind = Literal["approval", "personnel"]
@@ -66,6 +68,57 @@ def progress(record, business, closed=False):
     if record["status"] in {"blocked", "failed"}:
         return "blocked", "办理受阻，需核对"
     return "waiting_others", "等待他人确认或审批"
+
+
+async def aftercare_summary(conn, tenant, rid):
+    """Aggregate only aftercare linked to this authorized original request."""
+    return await (
+        await conn.execute(
+            """
+            WITH cases AS (
+                SELECT * FROM procurement_seat_refund_cases
+                WHERE tenant=%(tenant)s AND source_request_id=%(rid)s
+            ), settled AS (
+                SELECT DISTINCT c.id, c.seat_units, l.amount_cents
+                FROM cases c
+                JOIN approval_requests a ON a.tenant=c.tenant AND a.id=c.refund_request_id
+                JOIN execution_runs e ON e.request_id=a.id
+                CROSS JOIN LATERAL jsonb_array_elements(e.journal->'steps') j
+                JOIN mockcorp_receipts r ON r.tenant=c.tenant AND r.key=j->>'key'
+                JOIN mockcorp_ledger l ON l.tenant=r.tenant AND l.idempotency_key=r.key
+                WHERE c.status='refunded' AND j->>'status'='succeeded'
+                  AND j->>'operation'='money.refund' AND r.status_code=201
+                  AND r.response->>'operation'='money.refund' AND r.response->>'dry_run'='false'
+                  AND r.response->'result'->>'id'=j->'result'->>'id'
+                  AND r.response->'result'->>'case_id'=c.id::text
+                  AND r.response->'result'->>'order_id'=c.order_id
+                  AND r.response->'result'->'seat_units'=to_jsonb(c.seat_units)
+                  AND l.entry_type='refund' AND l.order_id=c.order_id AND l.amount_cents>0
+                  AND r.response->'result'->'amount_cents'=to_jsonb(l.amount_cents)
+                  AND c.seat_units=(SELECT sum(q.units) FROM procurement_seat_refund_claims q
+                                    WHERE q.case_id=c.id AND q.state='refunded')
+            )
+            SELECT
+                COALESCE((SELECT sum(seat_units) FROM settled),0)::bigint AS settled_refund_seats,
+                COALESCE((SELECT sum(amount_cents) FROM settled),0)::bigint AS settled_refund_cents,
+                (SELECT count(*) FROM cases c
+                 JOIN procurement_manual_reviews m ON m.id=c.review_id AND m.tenant=c.tenant
+                     AND m.request_id=c.source_request_id AND m.order_id=c.order_id
+                 WHERE c.status='manual_review_required' AND m.status='manual_review_required')
+                    AS pending_refund_reviews,
+                (SELECT count(DISTINCT c.id) FROM procurement_seat_rebind_cases c
+                 JOIN mockcorp_asset_effects e ON e.tenant=c.tenant
+                     AND e.request_id=c.asset_request_id AND e.operation='money.rebind_seat'
+                     AND e.resource_id='user_binding:'||c.seat_id
+                 JOIN mockcorp_receipts r ON r.tenant=e.tenant AND r.key=e.receipt_key
+                 WHERE c.tenant=%(tenant)s AND c.source_request_id=%(rid)s AND c.status='submitted'
+                   AND r.status_code=200 AND r.response->>'operation'='money.rebind_seat'
+                   AND r.response->>'dry_run'='false' AND r.response->'result'->>'id'=c.seat_id
+                   AND r.response->'result'->>'version'=e.after_version) AS settled_rebinds
+            """,
+            {"tenant": tenant, "rid": rid},
+        )
+    ).fetchone()
 
 
 class Followup:
@@ -120,6 +173,11 @@ class Followup:
                 if kind == "approval"
                 else None
             )
+            aftercare = (
+                await aftercare_summary(conn, subject.tenant, rid)
+                if kind == "approval" and business.get("business_type") == "procurement"
+                else None
+            )
         if kind == "approval":
             from core.procurement.manual_closure import load_manual_closure
 
@@ -148,6 +206,8 @@ class Followup:
             ],
             remaining=None if closure else record.get("revision_scope"),
         )
+        if aftercare is not None:
+            facts["aftercare_summary"] = aftercare
         actions = [dict(id="open_request", label="进入原办理流程核对", requires_confirmation=False)]
         if state == "unknown":
             actions = [dict(id="reconcile", label="进入原键核对", requires_confirmation=False)]

@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 AREA = ROOT / "tmp" / "procurement-chat-demo"
 DATABASE = "postgresql://caseflow_verify:isolated_verify_only@127.0.0.1:15432/postgres"
 REDIS = "redis://127.0.0.1:16379/12"
-MODEL = "gpt-6.2-sol"
+MODEL = "qwen3.8-flash"
 OS_KEYS = {
     "SYSTEMROOT",
     "WINDIR",
@@ -46,7 +46,7 @@ MODEL_FIELDS = (
     "assistant_budget_unlimited",
     "assistant_round_usd",
 )
-SECRET_PREFIX = re.compile(rb"\b(?:sk-(?:proj-|svcacct-)?[\w-]{20,}|AKIA[A-Z0-9]{16})\b")
+SECRET_PREFIX = re.compile(rb"\b(?:sk-(?:proj-|svcacct-|ws-)?[\w.-]{20,}|AKIA[A-Z0-9]{16})\b")
 HIDDEN = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
 
@@ -57,7 +57,11 @@ def model_env(dotenv):
 
     try:
         config = DotEnvSettingsSource(Settings, env_file=dotenv)()
-        models = [row for row in config.get("planning_providers", []) if row["model"] == MODEL]
+        models = [
+            {**row, "timeout_s": max(float(row.get("timeout_s", 15)), 60.0)}
+            for row in config.get("planning_providers", [])
+            if row["model"] == MODEL
+        ]
         if len(models) != 1:
             raise ValueError
         url = urlsplit(models[0]["base_url"])
@@ -71,9 +75,9 @@ def model_env(dotenv):
         )
         readiness = ConfiguredModel(settings).readiness()
     except Exception:
-        raise SystemExit("Invalid project configuration for gpt-6.2-sol") from None
+        raise SystemExit(f"Invalid project configuration for {MODEL}") from None
     if readiness:
-        raise SystemExit(f"Required gpt-6.2-sol is not ready: {readiness}")
+        raise SystemExit(f"Required {MODEL} is not ready: {readiness}")
     return {
         "PLANNING_PROVIDERS": json.dumps(models),
         "ASSISTANT_MODEL_ENABLED": "true",

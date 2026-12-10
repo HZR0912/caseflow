@@ -1,138 +1,221 @@
+<script lang="ts">
+type Attempt = Readonly<{ scope: string; key: string; body: string }>;
+// Keep uncertain submissions through panel remounts without persisting confirmations to storage.
+const pendingSubmissions = new Map<string, Attempt>();
+</script>
+
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
+import { ApiError } from "./session";
 const props = defineProps<{
   snapshot: any;
   api: (path: string, init?: RequestInit) => Promise<any>;
   identity: { id: string; tenant: string };
 }>();
+const emit = defineEmits<{ subjectInactive: [message: string] }>();
 const repo = ref("");
 const member = ref("");
 const source = ref("");
 const receiver = ref("");
-const prepared = ref<any>(null);
+const prepared = ref<{ fingerprint: string; result: any } | null>(null);
 const request = ref<any>(null);
 const effects = ref<any[]>([]);
 const error = ref("");
+const readError = ref("");
 const busy = ref(false);
+const inactive = ref(false);
 let generation = 0;
+let readLease: symbol | undefined;
+let previewSequence = 0;
 let timer: ReturnType<typeof setInterval>;
-const key = () =>
+const scope = () => JSON.stringify([props.identity.tenant, props.identity.id]);
+const storageKey = () =>
   `caseflow-asset-request:${props.identity.tenant}:${props.identity.id}`;
-function actions() {
-  const items = props.snapshot.systems.code.items;
-  return [
-    ["code.transfer_owner", repo.value],
-    ["code.revoke_member", member.value],
-  ].map(([operation, id]) => {
-    const item = items.find((r: any) => r.id === id);
-    if (!item) throw new Error("请从当前快照选择仓库与成员");
-    return {
-      operation,
-      arguments: {
-        snapshot_id: props.snapshot.id,
-        person_id: props.snapshot.person_id,
-        resource_id: id,
-        expected_version: item.version,
-        source_account_id: source.value,
-        ...(operation === "code.transfer_owner"
-          ? { receiver_account_id: receiver.value }
-          : {}),
-      },
-    };
-  });
+const trackedId = ref<string | null>(sessionStorage.getItem(storageKey()));
+const pending = shallowRef(pendingSubmissions.get(scope()));
+
+function inputs() {
+  const snapshot = props.snapshot;
+  if (!snapshot?.complete || inactive.value) return null;
+  const items = snapshot.systems.code.items;
+  const account = items.find((r: any) => r.resource_type === "account" && !r.protected && r.facts.external_id === source.value);
+  const repository = items.find((r: any) => r.resource_type === "repository" && r.id === repo.value);
+  const membership = items.find((r: any) => r.resource_type === "membership" && r.id === member.value);
+  if (!account || !repository || !membership) return null;
+  const actions = [["code.transfer_owner", repository], ["code.revoke_member", membership]].map(([operation, item]) => ({
+    operation,
+    arguments: {
+      snapshot_id: snapshot.id,
+      person_id: snapshot.person_id,
+      resource_id: item.id,
+      expected_version: item.version,
+      source_account_id: source.value,
+      ...(operation === "code.transfer_owner" ? { receiver_account_id: receiver.value } : {}),
+    },
+  }));
+  return { actions, fingerprint: JSON.stringify([actions, account.id, account.version]) };
 }
-function clearPrepared() {
+const currentInputs = computed(inputs);
+watch(() => currentInputs.value?.fingerprint, () => {
+  previewSequence++;
   prepared.value = null;
+}, { flush: "sync" });
+watch(() => props.snapshot, (value, previous) => {
+  if (value && !previous) inactive.value = false;
+});
+
+function sessionRevoked(e: any) {
+  if (!(e?.message === "subject_inactive" || (e instanceof ApiError && (e.status === 401 || e.code === "subject_inactive")))) return false;
+  generation++;
+  readLease = undefined;
+  inactive.value = true;
+  busy.value = false;
+  request.value = null;
+  effects.value = [];
+  prepared.value = null;
+  trackedId.value = null;
+  sessionStorage.removeItem(storageKey());
+  repo.value = member.value = source.value = receiver.value = "";
+  readError.value = "";
+  error.value = e.message;
+  emit("subjectInactive", e.message);
+  return true;
 }
-watch(
-  () => [
-    props.snapshot?.id,
-    repo.value,
-    member.value,
-    source.value,
-    receiver.value,
-  ],
-  clearPrepared,
-);
 async function refresh() {
-  const id = request.value?.id || sessionStorage.getItem(key());
-  if (!id) return;
+  const id = trackedId.value;
+  if (!id || readLease || inactive.value) return;
   const current = generation;
+  const lease = (readLease = Symbol());
+  const isCurrent = () => current === generation && trackedId.value === id && readLease === lease;
   try {
-    const row = await props.api(`/v1/approval-requests/${id}`);
-    const facts = await props.api(`/v1/assets/operations/${id}/effects`);
-    if (current !== generation) return;
-    request.value = row;
-    effects.value = facts.items;
-  } catch (e: any) {
-    if (current !== generation) return;
-    request.value = null;
-    effects.value = [];
-    prepared.value = null;
-    sessionStorage.removeItem(key());
-    error.value = e.message;
+    try {
+      const row = await props.api(`/v1/approval-requests/${id}`);
+      if (!isCurrent()) return;
+      request.value = row;
+    } catch (e: any) {
+      if (!isCurrent() || sessionRevoked(e)) return;
+      request.value = null;
+      effects.value = [];
+      if (e instanceof ApiError && (e.status === 403 || e.status === 404)) {
+        trackedId.value = null;
+        sessionStorage.removeItem(storageKey());
+      }
+      readError.value = e.message;
+      return;
+    }
+    try {
+      const facts = await props.api(`/v1/assets/operations/${id}/effects`);
+      if (!isCurrent()) return;
+      effects.value = facts.items;
+      readError.value = "";
+    } catch (e: any) {
+      if (!isCurrent() || sessionRevoked(e)) return;
+      effects.value = [];
+      readError.value = e.message;
+    }
+  } finally {
+    if (readLease === lease) readLease = undefined;
   }
 }
 async function preview() {
+  if (busy.value || inactive.value || pending.value) return;
+  const current = generation;
+  const sequence = ++previewSequence;
+  const input = currentInputs.value;
+  busy.value = true;
+  prepared.value = null;
+  error.value = "";
+  try {
+    if (!input) throw new Error("请从当前快照选择仓库、成员与原账号");
+    const result = await props.api("/v1/assets/operations/preview", {
+      method: "POST",
+      body: JSON.stringify({ actions: input.actions }),
+    });
+    if (current === generation && sequence === previewSequence)
+      prepared.value = { fingerprint: input.fingerprint, result };
+  } catch (e: any) {
+    if (current === generation && !sessionRevoked(e) && sequence === previewSequence) error.value = e.message;
+  } finally {
+    if (current === generation) busy.value = false;
+  }
+}
+function clearAttempt(attempt: Attempt) {
+  if (pendingSubmissions.get(attempt.scope) === attempt) pendingSubmissions.delete(attempt.scope);
+  pending.value = undefined;
+}
+async function submit(recovery = false) {
+  if (busy.value || inactive.value) return;
+  let attempt = pending.value;
+  if (recovery !== Boolean(attempt)) return;
+  if (!attempt) {
+    const input = currentInputs.value;
+    const confirmation = prepared.value;
+    if (!input || !confirmation || input.fingerprint !== confirmation.fingerprint) return;
+    attempt = {
+      scope: scope(),
+      key: crypto.randomUUID(),
+      body: JSON.stringify({
+        actions: input.actions,
+        auto_execute: true,
+        confirmed_plan_digest: confirmation.result.confirmation_digest,
+        auto_confirmation: confirmation.result.auto_confirmation,
+      }),
+    };
+    pendingSubmissions.set(attempt.scope, attempt);
+    pending.value = attempt;
+  }
   const current = generation;
   busy.value = true;
   error.value = "";
+  prepared.value = null;
   try {
-    const result = await props.api("/v1/assets/operations/preview", {
+    const result = await props.api("/v1/assets/operations", {
       method: "POST",
-      body: JSON.stringify({ actions: actions() }),
+      headers: { "Idempotency-Key": attempt.key },
+      body: attempt.body,
     });
-    if (current === generation) prepared.value = result;
+    if (current !== generation) return;
+    if (!result?.id) throw new Error("未收到申请编号，请恢复本次提交。");
+    clearAttempt(attempt);
+    readLease = undefined;
+    trackedId.value = result.id;
+    request.value = null;
+    effects.value = [];
+    readError.value = "";
+    sessionStorage.setItem(storageKey(), result.id);
+    await refresh();
   } catch (e: any) {
-    if (current === generation) {
-      prepared.value = null;
+    if (current !== generation || sessionRevoked(e)) return;
+    if (!recovery && e instanceof ApiError && e.status === 409 &&
+      (e.code === "confirmed_plan_changed_or_expired" || e.code === "confirmed_plan_changed")) {
+      clearAttempt(attempt);
+      error.value = "计划确认已变化或过期，请重新核对后再提交。";
+    } else {
       error.value = e.message;
     }
   } finally {
     if (current === generation) busy.value = false;
   }
 }
-async function submit() {
-  const current = generation;
-  busy.value = true;
-  error.value = "";
-  try {
-    const result = await props.api("/v1/assets/operations", {
-      method: "POST",
-      headers: { "Idempotency-Key": crypto.randomUUID() },
-      body: JSON.stringify({
-        actions: actions(),
-        auto_execute: true,
-        confirmed_plan_digest: prepared.value.confirmation_digest,
-        auto_confirmation: prepared.value.auto_confirmation,
-      }),
-    });
-    if (current !== generation) return;
-    request.value = result;
-    sessionStorage.setItem(key(), request.value.id);
-    prepared.value = null;
-    await refresh();
-  } catch (e: any) {
-    if (current === generation) error.value = e.message;
-  } finally {
-    if (current === generation) busy.value = false;
-  }
-}
-watch(
-  () => [props.identity.id, props.identity.tenant],
-  () => {
-    generation++;
-    request.value = null;
-    effects.value = [];
-    prepared.value = null;
-    busy.value = false;
-    repo.value = member.value = source.value = receiver.value = "";
-    void refresh();
-  },
-);
+watch(scope, () => {
+  generation++;
+  readLease = undefined;
+  request.value = null;
+  effects.value = [];
+  prepared.value = null;
+  busy.value = false;
+  inactive.value = false;
+  error.value = readError.value = "";
+  repo.value = member.value = source.value = receiver.value = "";
+  pending.value = pendingSubmissions.get(scope());
+  trackedId.value = sessionStorage.getItem(storageKey());
+  void refresh();
+});
 onMounted(() => {
   void refresh();
-  timer = setInterval(refresh, 3000);
+  timer = setInterval(() => {
+    if (!busy.value) void refresh();
+  }, 3000);
 });
 onUnmounted(() => {
   generation++;
@@ -146,7 +229,7 @@ onUnmounted(() => {
       第一关主管确认职责交接，完成 Owner
       过户后，第二位安全审批人确认撤权。已完成效果会保留；身份和其他资产不会自动回收。
     </p>
-    <p v-if="!snapshot?.complete">四系统盘点尚未完整，当前无法提交资产操作。</p>
+    <p v-if="inactive || !snapshot?.complete">四系统盘点尚未完整，当前无法提交资产操作。</p>
     <template v-else>
       <div class="asset-fields">
         <label
@@ -195,15 +278,20 @@ onUnmounted(() => {
           >接收账号 ID<input v-model="receiver" aria-label="接收账号 ID"
         /></label>
       </div>
-      <button :disabled="busy" @click="preview">核对限定计划</button>
+      <button :disabled="busy || !!pending" @click="preview">核对限定计划</button>
       <p v-if="prepared">
         范围与版本已核对。资源条件和当前资格将在每次办理时再次核验，尚未批准。
       </p>
-      <button v-if="prepared" :disabled="busy" @click="submit">
+      <button v-if="prepared" :disabled="busy" @click="submit()">
         确认并提交双关口自动办理
       </button>
     </template>
+    <template v-if="pending && !inactive">
+      <p v-if="!busy">上次资产申请提交的结果尚未确认。</p>
+      <button :disabled="busy" @click="submit(true)">恢复上次资产申请提交</button>
+    </template>
     <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="readError" role="alert">{{ readError }}</p>
     <template v-if="request">
       <p>
         申请 {{ request.id }} · {{ request.status }} · 当前关口

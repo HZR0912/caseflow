@@ -1,3 +1,5 @@
+import type { ThinkingMode } from './thinking-mode';
+
 export type ProcurementInquiryTopic = "directory_price" | "reusable_license" | "policy";
 export type ProcurementInquiryInput = {
   topic: ProcurementInquiryTopic;
@@ -52,6 +54,7 @@ export type ProcurementIntakeInput = {
   item_id?: string;
   unified?: boolean;
   intake_key?: string;
+  thinking_mode?: ThinkingMode;
 };
 
 export type ProcurementIntakeRouting = {

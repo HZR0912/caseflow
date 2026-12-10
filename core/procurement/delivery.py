@@ -9,6 +9,7 @@ from core.procurement.intake import (
     free_license_seats,
     license_usage,
 )
+from core.procurement.seat_capacity import refund_state
 from psycopg.types.json import Jsonb
 
 
@@ -57,7 +58,7 @@ async def verify_assignments(conn, row):
             not current
             or current["data"].get("subscription_status") != "active"
             or not order
-            or order.get("refunded_cents")
+            or refund_state(order).blocked
             or order["item"] != license["item_id"]
         ):
             raise ApprovalError(409, "procurement_reuse_license_changed")
@@ -183,6 +184,166 @@ def delivery_person(snapshot, context, entries, step_id):
     ):
         return records[0]["person_id"]
     return None
+
+
+async def source_seat_evidence(conn, service, source, *, subject=None):
+    """Internal, receipt-backed evidence. The caller must authorize the source first."""
+    from core.procurement.paid_allocation import allocation_children, single_purchase
+    from core.procurement.receipt_evidence import inspect_effects
+    from core.procurement.revisions import source_row
+
+    context = source["snapshot"]["procurement"]
+    local, reason = await inspect_effects(conn, service, source, historical=True, allocation=True)
+    orders = [dict(order, paid_cents=order["total_cents"]) for order in local["orders"]]
+    deliveries = {}
+
+    def add(row, seats, retained=None, targets=None):
+        for seat in seats:
+            if targets is not None and (seat["order_id"], seat["item_id"]) not in targets:
+                continue
+            if retained is not None and {
+                k: v for k, v in seat.items() if k != "value"
+            } != retained.get(seat["seat_id"]):
+                continue
+            person = binding_recipient(row["snapshot"], seat["item_id"], seat["identity_user_id"])
+            deliveries.setdefault(seat["seat_id"], dict(seat, person_id=person))
+
+    add(source, local["seats"])
+    if preserved := context.get("source_revision"):
+        retained = {seat["seat_id"]: seat for seat in preserved.get("seats", [])}
+        visited, child = {source["id"]}, source
+        while inherited := child["snapshot"]["procurement"].get("source_revision"):
+            parent = await source_row(conn, child, inherited, visited)
+            if subject is not None:
+                await service.readable(parent, subject, conn=conn)
+            prior, _ = await inspect_effects(
+                conn, service, parent, historical=True, allocation=True
+            )
+            add(parent, prior["seats"], retained=retained)
+            visited.add(parent["id"])
+            child = parent
+    if single_purchase(source) and len(orders) == 1 and subject is not None:
+        order = orders[0]
+        item_id, order_id = order["item_id"], order["order_id"]
+        try:
+            async for child in allocation_children(
+                conn, service, subject, source, item_id, order_id, include_ordinary=True
+            ):
+                proof, issue = await inspect_effects(
+                    conn, service, child, historical=True, allocation=True
+                )
+                add(child, proof["seats"], targets={(order_id, item_id)})
+                if child["status"] not in {
+                    "succeeded",
+                    "blocked",
+                    "rejected",
+                    "expired",
+                    "cancelled",
+                }:
+                    issue = "procurement_allocation_batch_in_progress"
+                reason = reason or issue
+        except ApprovalError as exc:
+            if exc.status not in {403, 404, 409}:
+                raise
+            reason = reason or exc.detail
+    return {"orders": orders, "deliveries": list(deliveries.values()), "reason": reason}
+
+
+async def source_paid_orders(conn, service, source):
+    return (await source_seat_evidence(conn, service, source))["orders"]
+
+
+async def current_seat(conn, source, historical_delivery):
+    """Internal holder proof; only its authorized projection may leave the server."""
+    from core.procurement.receipt_evidence import seat_readback
+    from core.tools.preview_auth import digest
+
+    unknown = dict(status="unverified", person_id=None, value=None, resource_version=None)
+    try:
+        state, revision = await seat_readback(
+            conn,
+            source["tenant"],
+            historical_delivery["value"],
+            historical_delivery["receipt_key"],
+            allow_inactive=True,
+        )
+    except ApprovalError as exc:
+        if exc.status != 409:
+            raise
+        return unknown
+    if state.get("active") is False:
+        return dict(
+            unknown, status="inactive", value=state, resource_version=digest([revision, state])
+        )
+    department = source["snapshot"]["procurement"]["department_id"]
+    mappings = await (
+        await conn.execute(
+            "SELECT l.person_id,l.status,m.active,m.department_id,a.department_id AS account_dept, "
+            "a.data,(s.state->'users'->a.identity_user_id->'active'='true') AS user_active "
+            "FROM mockcorp_accounts a JOIN asset_account_links l USING(tenant,system,external_id) "
+            "JOIN org_members m ON m.tenant=l.tenant AND m.id=l.person_id "
+            "JOIN mockcorp_state s ON s.tenant=a.tenant "
+            "WHERE a.tenant=%s AND a.system='money' AND a.identity_user_id=%s "
+            "AND l.status<>'retired' LIMIT 2",
+            (source["tenant"], state["user_id"]),
+        )
+    ).fetchall()
+    if len(mappings) != 1:
+        return unknown
+    mapping = mappings[0]
+    if not mapping["active"] or not mapping["user_active"]:
+        return dict(unknown, status="inactive")
+    if (
+        mapping["status"] != "confirmed"
+        or mapping["department_id"] != department
+        or mapping["account_dept"] != department
+        or mapping["data"].get("kind") != "personnel"
+        or mapping["data"].get("protected") is not False
+    ):
+        return unknown
+    return dict(
+        status="verified",
+        person_id=mapping["person_id"],
+        value=state,
+        resource_version=digest([revision, state]),
+    )
+
+
+async def seat_aftercare_projection(conn, service, subject, source):
+    """Separate immutable delivery from currently proven and visible holders."""
+    from core.procurement.intake import directory_people
+
+    history, holders = [], []
+    result = dict(historical_deliveries=history, current_holders=holders)
+    try:
+        proof = await source_seat_evidence(conn, service, source, subject=subject)
+    except ApprovalError as exc:
+        if exc.status not in {403, 404, 409}:
+            raise
+        return result
+    current = [(seat, await current_seat(conn, source, seat)) for seat in proof["deliveries"]]
+    people = sorted({p for s, h in current for p in (s["person_id"], h["person_id"]) if p})
+    _, roster = await directory_people(conn, subject, person_ids=people)
+    visible = {row["id"] for row in roster}
+    for seat, holder in current:
+        ref = {key: seat[key] for key in ("seat_id", "order_id", "item_id")}
+        person = seat["person_id"]
+        history.append(
+            dict(
+                ref,
+                source_request_id=seat["source_id"],
+                person_id=person if person in visible else None,
+            )
+        )
+        person = holder["person_id"]
+        holders.append(
+            dict(
+                ref,
+                person_id=person if person in visible else None,
+                status="not_visible" if person and person not in visible else holder["status"],
+            )
+        )
+    return result
 
 
 def summary(row, journal, *, settled=()):

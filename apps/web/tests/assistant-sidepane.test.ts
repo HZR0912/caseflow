@@ -203,3 +203,100 @@ it.each(['procurement', 'onboarding'])('%s 收起再打开保留未保存的用�
   expect(page.get<HTMLInputElement>(input).element.value).toBe('尚未保存的用途');
   expect(api.mock.calls.some(([, init]) => init?.method)).toBe(false);
 });
+
+it('keeps the draft editable and retryable without reload when duplicate-purchase exception explanation is required', async () => {
+  let version = 1;
+  let currentRevision: number | null = null;
+  let savedException = '';
+  const line = { item_id: 'ci-seat', quantity: 1, assignee_ids: ['emp'], reuse: false };
+  const baseRequest = { business_type: 'procurement', purpose: '链路监控联调', lines: [line] };
+  const api = vi.fn(async (path: string, init?: RequestInit): Promise<any> => {
+    if (init?.method === 'POST') {
+      const body = JSON.parse(String(init.body));
+      if (path.endsWith('/turns')) {
+        expect(body.expected_version).toBe(version);
+        const draft = JSON.parse(body.facts.procurement_draft);
+        savedException = draft.exception_reason || '';
+        version += 1;
+        return { version, current_revision: currentRevision };
+      }
+      if (path.endsWith('/procurement-prepare')) {
+        expect(body.expected_version).toBe(version);
+        return {
+          status: 'ready',
+          lines: [],
+          request: { ...baseRequest, ...(savedException ? { exception_reason: savedException } : {}) },
+        };
+      }
+      if (path.endsWith('/proposals')) {
+        expect(body.expected_version).toBe(version);
+        if (!body.request.exception_reason) {
+          throw Object.assign(new Error('procurement_lead_exception_explanation_required'), {
+            status: 409,
+            code: 'procurement_lead_exception_explanation_required',
+          });
+        }
+        currentRevision = 1;
+        return { revision: 1 };
+      }
+      throw new Error(`Unexpected write ${path}`);
+    }
+    if (path === root || path.endsWith('/events') || path.endsWith('/unfinished')) return { items: [] };
+    if (path === `${root}/${sid}`) return {
+      id: sid,
+      version,
+      business_type: 'procurement',
+      expires_at: '2099-01-01T00:00:00Z',
+      requirement_state: { intent: 'start', purpose: '链路监控联调', lines: [line] },
+      turns: [{ version: 1, turn_key: 't1', content: '给 emp 采购一席 ci-seat' }],
+      submissions: [],
+      latest_run: null,
+      current_revision: currentRevision,
+      proposals: currentRevision ? [{ revision: currentRevision }] : [],
+    };
+    if (path.endsWith('/proposals/1')) return {
+      revision: 1, available: true, request: { ...baseRequest, exception_reason: savedException },
+      preview: {}, proposal_digest: 'dup-ok', expires_at: '2099-01-01T00:00:00Z', changed_fields: [],
+    };
+    if (path.endsWith('/procurement-options')) return {
+      self_id: 'hr',
+      department_id: 'front',
+      people: [{ id: 'emp', display_name: '员工', department_id: 'front' }],
+      catalog: [{ item_id: 'ci-seat', name: 'CI', vendor: 'MockCorp' }],
+      licenses: [],
+      requests: [],
+    };
+    if (path.endsWith('/procurement-workspace')) return { version, draft: null };
+    if (path.endsWith('/procurement/catalog')) return { items: [] };
+    throw new Error(`Unexpected read ${path}`);
+  });
+  const page = mount(Assistant, {
+    attachTo: document.body,
+    props: { api, conversationId: sid, capabilities: capabilityFixture({ businesses: employeeBusinesses }) },
+  });
+  mounts.push(() => page.unmount());
+  await flushPromises();
+
+  const findBtn = (label: string) => page.findAll('button').find(b => b.text() === label)!;
+  await findBtn('按此建议生成办理单').trigger('click');
+  await flushPromises();
+
+  expect(page.get('[role="alert"]').text()).toContain('本部门已有同款采购');
+  expect(page.find(pane).exists()).toBe(true);
+  const exceptionInput = page.findAll(`${pane} label`).find(l => l.text().includes('例外业务说明'))!.get<HTMLInputElement>('input');
+  const previewBtn = findBtn('取得报价并预演新方案');
+  expect(exceptionInput.attributes('disabled')).toBeUndefined();
+  expect(previewBtn.attributes('disabled')).toBeUndefined();
+
+  await exceptionInput.setValue('新增链路监控独立扩容');
+  await previewBtn.trigger('click');
+  await flushPromises();
+
+  const proposalCalls = api.mock.calls.filter(([path, init]) => init?.method === 'POST' && path.endsWith('/proposals'));
+  expect(proposalCalls).toHaveLength(2);
+  expect(JSON.parse(String(proposalCalls[1][1]!.body))).toMatchObject({
+    expected_version: 3,
+    request: { exception_reason: '新增链路监控独立扩容' },
+  });
+  expect(page.find('[role="alert"]').exists()).toBe(false);
+});

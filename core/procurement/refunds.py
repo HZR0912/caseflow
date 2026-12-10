@@ -50,6 +50,11 @@ async def verify(conn, row):
     saved = await original(conn, row["tenant"], proof["order_id"])
     if saved["key"] != proof["payment_receipt_key"]:
         raise ApprovalError(409, "procurement_original_payment_changed")
+    if proof.get("policy") in {"seat_refund_b1", "seat_refund_b2"}:
+        from core.procurement.seat_refund_reviews import verify_execution
+
+        await verify_execution(conn, row, saved)
+        return
     execution = await (
         await conn.execute("SELECT journal FROM execution_runs WHERE request_id=%s", (row["id"],))
     ).fetchone()
@@ -75,8 +80,26 @@ async def verify(conn, row):
         raise ApprovalError(409, reason)
 
 
-async def prepare(conn, tenant, requester, department, body, saved):
+async def prepare(
+    conn, tenant, requester, department, body, saved, *, seat_proof=None, policy=None
+):
+    from core.graph.approval_service import digest
     from core.procurement.evidence import explain
+
+    refund = {
+        "order_id": body.order_id,
+        "amount_cents": body.amount_cents,
+        "payment_receipt_key": saved["key"],
+        "policy": policy or "unopened_seven_days",
+    }
+    arguments = {"order_id": body.order_id, "amount_cents": body.amount_cents}
+    if seat_proof is not None:
+        if policy not in {"seat_refund_b1", "seat_refund_b2"}:
+            raise ApprovalError(409, "seat_refund_proof_invalid")
+        refund.update(proof=seat_proof, proof_digest=digest(seat_proof))
+        arguments.update(case_id=seat_proof["case_id"], proof_digest=refund["proof_digest"])
+        if policy == "seat_refund_b2":
+            arguments["review_id"] = seat_proof["review_id"]
 
     threshold, version = await current_threshold(conn, tenant)
     context = ProcurementContext(
@@ -88,19 +111,14 @@ async def prepare(conn, tenant, requester, department, body, saved):
         policy_version=version,
         high_amount=body.amount_cents >= threshold,
         quotes=[],
-        refund={
-            "order_id": body.order_id,
-            "amount_cents": body.amount_cents,
-            "payment_receipt_key": saved["key"],
-            "policy": "unopened_seven_days",
-        },
+        refund=refund,
     )
     plan = Plan(
         steps=[
             PlanStep(
                 id="refund_1",
                 operation="money.refund",
-                arguments={"order_id": body.order_id, "amount_cents": body.amount_cents},
+                arguments=arguments,
                 risk="high",
                 reversibility="irreversible",
                 rollback="退款须由独立财务批准；收据不明先按原键对账，不能再次扣款抵消。",

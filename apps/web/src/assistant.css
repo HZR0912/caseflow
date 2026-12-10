@@ -491,6 +491,18 @@
   padding-left: 1.6em;
   color: var(--ink-2);
 }
+.assistant-conv .followup-collapse {
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--rule-soft);
+  border-radius: 6px;
+  background: var(--band);
+  font-size: 13px;
+}
+.assistant-conv .followup-collapse > summary {
+  cursor: pointer;
+  font-weight: 500;
+}
 .app-shell .assistant-conv .start-intro {
   margin: 0 0 12px;
   color: var(--ink-2);
@@ -544,28 +556,114 @@
 .assistant-conv .conv-foot {
   flex: none;
   padding: 14px 0 16px;
+}
+.assistant-conv div.conv-foot {
   border-top: 1px solid var(--col-line);
   background: var(--band);
 }
-.app-shell .assistant-conv .conv-foot textarea {
-  display: block;
-  width: 100%;
-  min-height: 64px;
-  margin: 0;
-  border-color: var(--rule);
-  background: #fff;
-  font-size: 15px;
-  resize: vertical;
-}
-.assistant-conv .conv-foot .row {
+.assistant-conv div.conv-foot .row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
 }
-.assistant-conv .conv-foot textarea + .row {
-  margin-top: 10px;
+.assistant-conv .composer-card {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(30 42 60 / 8%);
+}
+.assistant-conv .start > .composer-card {
+  margin-bottom: 16px;
+}
+.assistant-conv .composer-card:focus-within {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 2px rgb(38 92 179 / 18%), 0 3px 10px rgb(30 42 60 / 10%);
+}
+.app-shell .assistant-conv .composer-card .start-intro {
+  margin: 0 4px 4px;
+  font-size: 13px;
+}
+.app-shell .assistant-conv .composer-card textarea {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 64px;
+  max-height: 30vh;
+  margin: 0;
+  padding: 8px 4px;
+  border: 0;
+  background: transparent;
+  font-size: 15px;
+  resize: vertical;
+}
+.app-shell .assistant-conv .composer-card textarea:focus {
+  outline: none;
+}
+.app-shell .assistant-conv .composer-card :is(textarea, button):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.app-shell .assistant-conv .composer-card textarea:focus-visible {
+  outline-offset: -2px;
+}
+.assistant-conv .composer-bar,
+.assistant-conv .composer-tools {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.assistant-conv .composer-bar {
+  margin-top: 8px;
+}
+.assistant-conv .composer-tools {
+  flex: 1 1 auto;
+}
+.app-shell .assistant-conv .composer-bar button {
+  min-height: 36px;
+  max-width: 100%;
+  padding: 0 9px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.app-shell .assistant-conv .composer-bar .composer-mode,
+.app-shell .assistant-conv .composer-bar .composer-send {
+  border-radius: 999px;
+}
+.app-shell .assistant-conv .composer-bar .composer-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--band);
+}
+.app-shell .assistant-conv .composer-bar .composer-mode[aria-pressed="true"] {
+  border-color: var(--blue);
+  background: #eef4ff;
+  color: var(--blue-deep);
+}
+.assistant-conv .composer-mode-icon {
+  line-height: 1;
+}
+.app-shell .assistant-conv .composer-bar .composer-send {
+  margin-inline-start: auto;
+  padding: 0 14px;
+}
+.assistant-conv .composer-status {
+  flex: 1 0 100%;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .assistant-conv .saved-note {
   margin-right: auto;

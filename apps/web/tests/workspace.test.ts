@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../src/App.vue";
 import RequestForm from "../src/RequestForm.vue";
 import RequestDetail from "../src/RequestDetail.vue";
+import SeatRefundForm from "../src/SeatRefundForm.vue";
 import { statusKey, type Approval } from "../src/workflow";
 import changeFixture from "./fixtures/p8-onboarding-business-changes.json";
 import { employeeBusinesses } from "./capability-fixture";
@@ -300,6 +301,120 @@ afterEach(() => {
   wrappers.splice(0).forEach((w) => w.unmount());
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it.each([
+  ['stop', '待核对停用席位'],
+  ['review', '待财务核定退款'],
+] as const)("从财务待办打开原单并完成 %s 后重新拉取列表、清除红点", async (action, label) => {
+  const id = "paid-source";
+  const approvalList = "/v1/approval-requests";
+  const projection = `/v1/procurement/requests/${id}/seat-refunds`;
+  const stopUrl = "/v1/assistant/seat-refund-cases/case-1/stops/seat-1";
+  const resolveUrl = "/v1/procurement/manual-reviews/review-1/resolve";
+  const resourceVersion = "b".repeat(64);
+  const source = row(id, "employee", {
+    status: "succeeded",
+    business_type: "procurement",
+    can_decide: false,
+    business: {
+      title: "原付订单", status: "succeeded", fields: [], progress: {}, approval: { can_decide: false },
+      delivery: { historical_deliveries: [] },
+    },
+  });
+  const pending = { ...source, seat_refund_todo: {
+    pending_stops: action === "stop" ? 1 : 0,
+    pending_reviews: action === "review" ? 1 : 0,
+  } };
+  let handled = false;
+  let holdNextList = false;
+  let finishStaleList!: () => void;
+  let finishStop!: () => void;
+  const { wrapper, fetch } = mockApp([], (url, init) => {
+    if (url === `${approvalList}/identity`) return { ...identity, role: "finance", can_review: false };
+    if (url === approvalList) {
+      if (holdNextList) {
+        holdNextList = false;
+        return new Promise((resolve) => { finishStaleList = () => resolve({ items: [pending] }); });
+      }
+      return { items: [handled ? source : pending] };
+    }
+    if (url === `${approvalList}/${id}`) return handled ? source : pending;
+    if (url === projection) return {
+      cases: action === "stop" ? [{ case_id: "case-1", order_id: "order-1", seat_units: 1, status: "pending_stop", stops: [
+        { seat_id: "seat-1", status: handled ? "pending" : "pending_asset_review", can_handle_stop: !handled,
+          ...(handled ? { request_id: "stop-child" } : { handle_url: stopUrl }) },
+      ] }] : [],
+      reviews: action === "review" ? [{ review_id: "review-1", case_id: "case-1", status: handled ? "approved" : "manual_review_required",
+        can_resolve: !handled, version: handled ? 2 : 1, cap_cents: 5500, ...(handled ? { approved_cents: 4800 } : {}) }] : [],
+    };
+    if (url === stopUrl && init.method !== "POST") return {
+      seat_id: "seat-1", status: "pending_asset_review", holder_person_id: "holder-1", resource_version: resourceVersion,
+    };
+    if (url === stopUrl) {
+      return new Promise((resolve) => { finishStop = () => {
+        handled = true;
+        resolve({ seat_id: "seat-1", request_id: "stop-child" });
+      }; });
+    }
+    if (url === resolveUrl) {
+      handled = true;
+      return { review_id: "review-1", status: "approved", version: 2 };
+    }
+  });
+  const nav = () => wrapper.findAll('nav[aria-label="主导航"] button').find((b) => b.text().startsWith("我的待办 · 待我审批"))!;
+  const writes = () => fetch.mock.calls.filter(([, init]) => init.method === "POST");
+  await login(wrapper);
+  expect(nav().get(".nav-count").text()).toBe("1");
+  await nav().trigger("click");
+  await flushPromises();
+  await wrapper.get('[aria-label="按状态筛选"]').setValue("awaiting_approval");
+  const item = wrapper.get(".request-item");
+  expect(item.get(".badge").text()).toBe(label);
+  expect(item.text()).toContain("原付订单");
+  await item.trigger("click");
+  await flushPromises();
+  const detail = wrapper.getComponent(RequestDetail);
+  expect(detail.props("selected").id).toBe(id);
+  const form = detail.getComponent(SeatRefundForm);
+  const listReads = fetch.mock.calls.filter(([url]) => url === approvalList).length;
+  if (action === "stop") {
+    await click(form, "核对停用席位 seat-1");
+    expect(form.get('[aria-label="待确认停用席位"]').text()).toContain("holder-1");
+    expect(writes()).toHaveLength(0);
+    expect(nav().get(".nav-count").text()).toBe("1");
+    await click(form, "确认提交独立停用审批");
+    // A visibility refresh can read the old list while the write is in flight.
+    holdNextList = true;
+    window.dispatchEvent(new Event("pageshow"));
+    await flushPromises();
+    expect(fetch.mock.calls.filter(([url]) => url === approvalList)).toHaveLength(listReads + 1);
+    finishStop();
+    await flushPromises();
+    expect(nav().get(".nav-count").text()).toBe("1");
+    finishStaleList();
+    await flushPromises();
+  } else {
+    await click(form, "在线核定 review-1");
+    const decision = form.get('[aria-label="独立财务裁决"]');
+    await decision.get('input[type="number"]').setValue("4800");
+    await decision.get("textarea").setValue("财务已核对凭证");
+    await decision.trigger("submit");
+    await flushPromises();
+  }
+  expect(writes()).toHaveLength(1);
+  const [url, init] = writes()[0];
+  expect(url).toBe(action === "stop" ? stopUrl : resolveUrl);
+  expect(JSON.parse(init.body as string)).toEqual(action === "stop" ? { resource_version: resourceVersion } : {
+    expected_version: 1, decision: "approve", amount_cents: 4800, reason: "财务已核对凭证",
+  });
+  const requestPaths = fetch.mock.calls.map(([url]) => url);
+  expect(requestPaths.filter((url) => url === approvalList)).toHaveLength(listReads + (action === "stop" ? 2 : 1));
+  expect(requestPaths.lastIndexOf(projection)).toBeLessThan(requestPaths.lastIndexOf(approvalList));
+  expect(nav().find(".nav-count").exists()).toBe(false);
+  await click(detail, "返回申请列表");
+  expect(nav().attributes("aria-current")).toBe("page");
+  expect(wrapper.find(".request-item").exists()).toBe(false);
 });
 
 describe("员工办事流程", () => {

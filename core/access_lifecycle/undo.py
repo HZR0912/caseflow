@@ -1,6 +1,20 @@
 """Read-only Undo preflight. The supplier repeats these checks at conditional commit."""
 
 
+async def seat_restore_has_capacity(conn, tenant, order, seat_id, *, already_active):
+    from core.errors import ApprovalError
+    from core.procurement.intake import free_license_seats, license_usage
+
+    try:
+        usage = (await license_usage(conn, tenant, [order["id"]]))[order["id"]]
+        if usage.get("legacy_frozen") or seat_id in usage.get("refund_seat_ids", ()):
+            return False
+        # T15 reservations that already have a verified seat are counted only once.
+        return free_license_seats(order["quantity"], usage) >= int(not already_active)
+    except ApprovalError:
+        return False
+
+
 async def preflight(conn, tenant, effect, *, check_capacity=True):
     state = (
         await (
@@ -48,14 +62,16 @@ async def preflight(conn, tenant, effect, *, check_capacity=True):
                 return "asset_restore_capacity_unavailable"
         if check_capacity and collection == "seats" and before and before["active"]:
             order = state["orders"].get(before["order_id"])
-            seats = [s for s in state["seats"].values() if s["active"] and s["id"] != rid]
-            if (
-                not order
-                or order["refunded_cents"]
-                or sum(s["order_id"] == order["id"] for s in seats) >= order["quantity"]
-                or any(
-                    s["user_id"] == before["user_id"] and s["item"] == before["item"] for s in seats
-                )
+            if not order or not await seat_restore_has_capacity(
+                conn, tenant, order, rid, already_active=bool(actual and actual["active"])
+            ):
+                return "asset_restore_capacity_unavailable"
+            if any(
+                s["active"]
+                and s["id"] != rid
+                and s["user_id"] == before["user_id"]
+                and s["item"] == before["item"]
+                for s in state["seats"].values()
             ):
                 return "asset_restore_capacity_unavailable"
     return None

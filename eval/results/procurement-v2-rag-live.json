@@ -1,0 +1,17 @@
+{
+  "status": "skipped",
+  "reason": "未配置真实 Embedding Key（DASHSCOPE_API_KEY），本项跳过",
+  "dashscope_key_in_environment": false,
+  "dashscope_key_in_dotenv": false,
+  "baseline": {
+    "source": "tmp/gate3b_rag_eval_report.json",
+    "mode": "offline-text",
+    "n": 48,
+    "top1": 0.875,
+    "top3": 0.8958333333333334,
+    "recall_at_5": 0.9166666666666666,
+    "mrr": 0.890625,
+    "offset_accuracy": 1.0
+  },
+  "online_hybrid": null
+}

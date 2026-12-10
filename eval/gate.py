@@ -244,7 +244,9 @@ def paired_bootstrap_ci(
     }
 
 
-def evaluate_procurement_extraction(report, cases=None, *, baseline=None, seed=0) -> dict:
+def evaluate_procurement_extraction(
+    report, cases=None, *, baseline=None, seed=0, expected_repeats: int | None = None
+) -> dict:
     """Apply Tier 2 gates from raw observations, comparing quality only for stable runs."""
     # Tier 1 must remain importable without the optional pydantic-evals development dependency.
     from eval.run_procurement_extraction_eval import (
@@ -265,19 +267,22 @@ def evaluate_procurement_extraction(report, cases=None, *, baseline=None, seed=0
     try:
         cases = load_cases() if cases is None else cases
         digest = corpus_digest(cases)
+        repeats = TIER2_REPEATS if expected_repeats is None else expected_repeats
 
         def measured(raw):
             if (
                 type(raw["protocol"]) is not int
                 or raw["protocol"] != TIER2_PROTOCOL
                 or type(raw["repeats"]) is not int
-                or raw["repeats"] != TIER2_REPEATS
+                or raw["repeats"] != repeats
                 or raw["corpus_digest"] != digest
                 or not isinstance(raw["trials"], list)
             ):
                 raise ValueError("procurement extraction protocol/repeats/corpus mismatch")
             return summarize_trials(
-                [ExtractionTrial.model_validate(row) for row in raw["trials"]], cases
+                [ExtractionTrial.model_validate(row) for row in raw["trials"]],
+                cases,
+                expected_repeats=repeats,
             )
 
         current = measured(report)

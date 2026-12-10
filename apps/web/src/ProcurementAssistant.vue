@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, onBeforeUnmount, watch } from "vue";
-import { ApiError } from "./session";
+import { assistantErrorMessage, classifyAssistantError, type AssistantErrorContext } from "./assistantErrors";
 import { money } from "./money";
+import SeatRebindForm from './SeatRebindForm.vue';
+import SeatRefundForm from './SeatRefundForm.vue';
 const props = defineProps<{
   api: (path: string, init?: RequestInit) => Promise<any>;
   conversation: any;
+  seatAftercareIntent?: 'seat_rebind' | 'seat_refund';
   modelSelection?: any;
   explanation?: any;
   appendQuestion?: string;
@@ -32,7 +35,9 @@ const emit = defineEmits<{
   "draft-available": [available: boolean];
   "draft-dirty": [dirty: boolean];
   "draft-conflict": [];
-  conflict: [blocked?: {target: string; reason: string}];
+  "open-draft": [];
+  conflict: [error: unknown, context: AssistantErrorContext];
+  "invalidate-proposal": [];
   "version-synced": [
     payload: { conversationId: string; version: number; revision?: number | null },
   ];
@@ -45,22 +50,60 @@ const busy = computed(() => Boolean(props.busy) || localBusy.value);
 const purpose = ref(""),
   exception = ref(""),
   revisionOf = ref("");
-type DraftLine = { item_id: string; quantity: number | null; assignee_ids: string[]; reuse: boolean };
+type DraftLine = { line_id?: string; item_id: string; quantity: number | null; assignee_ids: string[]; reuse: boolean };
+type UpdateLine = { op: 'update'; line_id: string; item_id?: string; quantity?: number; assignee_ids?: string[]; reuse?: false };
+type AddLine = { op: 'add'; item_id: string; quantity: number; assignee_ids: string[]; reuse?: boolean };
+type LineEdit = UpdateLine | AddLine | { op: 'remove'; line_id: string };
+type LineCommand = { edits: LineEdit[]; purpose?: string };
+type Action = 'save' | 'preview' | 'suggestion' | 'retry';
 const emptyLine = (reuse = true): DraftLine => ({item_id: '', quantity: 1, assignee_ids: [], reuse});
-const lines = ref<DraftLine[]>([emptyLine()]);
+const stableId = (value: unknown): string | undefined =>
+  typeof value === 'string' && /^L[1-9][0-9]{0,17}$/.test(value) ? value : undefined;
+function reuseMode(line: any): 'required' | 'preferred' | 'none' {
+  if (line?.reuse === 'required' || line?.reuse_mode === 'required' ||
+      line?.shortfall_policy === 'block' || line?.hard_condition === true) return 'required';
+  if (line?.reuse === true || line?.reuse === 'preferred' || line?.reuse_mode === 'preferred') return 'preferred';
+  return 'none';
+}
 const normalizeLine = (line: any): DraftLine => ({
+  line_id: stableId(line.line_id),
   item_id: line.item_id ?? '', quantity: line.quantity_pending ? null : line.quantity ?? null,
-  assignee_ids: [...(line.assignee_ids ?? [])], reuse: Boolean(line.reuse && line.reuse !== 'none'),
+  assignee_ids: [...(line.assignee_ids ?? [])], reuse: reuseMode(line) !== 'none',
 });
+const lines = ref<DraftLine[]>([emptyLine()]);
 function snapshot() {
   return {lines: lines.value.map(normalizeLine), purpose: purpose.value, exception: exception.value, revisionOf: revisionOf.value};
 }
 type DraftSnapshot = ReturnType<typeof snapshot>;
+const source = ref<"model" | "draft" | "text">("text");
+const choiceEdited = ref(false);
+const selfSelected = ref(false);
+const choices = () => ({source: source.value, choiceEdited: choiceEdited.value, selfSelected: selfSelected.value});
 const baseline = ref<DraftSnapshot>();
+const baselineChoices = ref(choices());
 const conflictingDraft = ref<{ remote: DraftSnapshot; local: DraftSnapshot }>();
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const dirty = computed(() => !!baseline.value && !same(snapshot(), baseline.value));
-const draftBlocked = computed(() => busy.value || !!conflictingDraft.value);
+const dirty = computed(() => !!baseline.value && (!same(snapshot(), baseline.value) || !same(choices(), baselineChoices.value)));
+const uncertainWrite = ref(false);
+const sentDraft = ref<DraftSnapshot>();
+const successorBoundary = computed(() => props.conversation.successor_discarded_since_version ?? 0);
+const liveSuccessor = computed(() => {
+  const draft = props.conversation.active_successor;
+  return draft?.draft_version > successorBoundary.value ? draft : null;
+});
+const successorAnchor = computed(() => liveSuccessor.value &&
+  props.conversation.turns.find((turn: any) => turn.turn_key === liveSuccessor.value.draft_turn_key));
+const hasSuccessorProjection = computed(() => !!props.conversation.submissions?.length &&
+  Object.hasOwn(props.conversation, 'active_successor'));
+const successorReadOnly = computed(() => (successorBoundary.value > 0 || hasSuccessorProjection.value) && !successorAnchor.value);
+const draftBlockReason = computed(() => busy.value ? '正在核对当前操作，请稍候。'
+  : uncertainWrite.value ? '原写入结果待核对，请按原键重试。'
+  : successorReadOnly.value ? '当前没有可办理的后继草稿。'
+  : conflictingDraft.value ? '请先核对本地编辑与最新已保存稿。' : '');
+const draftBlocked = computed(() => !!draftBlockReason.value);
+const canDiscard = computed(() => !busy.value && !uncertainWrite.value && (
+  !!conflictingDraft.value || (dirty.value && !same(snapshot(), sentDraft.value))
+));
 watch(dirty, value => emit('draft-dirty', value));
 watch(() => !!conflictingDraft.value, value => { if (value) emit('draft-conflict'); });
 function applySnapshot(draft: DraftSnapshot) {
@@ -76,10 +119,43 @@ function reconcileDraft(previous: DraftSnapshot, remote: DraftSnapshot, local: D
     if (!same(latest, before) && !same(edited, latest)) conflicts = true;
     return edited;
   }
-  // Structured drafts append products in order. Merge field edits by product while that order is intact.
+  function mergeLine(before: DraftLine, latest: DraftLine, edit: DraftLine) {
+    return {...latest,
+      item_id: merge(before.item_id, latest.item_id, edit.item_id),
+      quantity: merge(before.quantity, latest.quantity, edit.quantity),
+      assignee_ids: merge(before.assignee_ids, latest.assignee_ids, edit.assignee_ids),
+      reuse: merge(before.reuse, latest.reuse, edit.reuse),
+    };
+  }
+  // Merge stable rows by ID, including duplicates and pending items. Legacy forms still use the append-only prefix.
+  const numbered = [previous, remote].every(draft => draft.lines.every(line => line.line_id));
   const prefixIntact = previous.lines.every((line, index) => line.item_id &&
     line.item_id === remote.lines[index]?.item_id && line.item_id === local.lines[index]?.item_id);
-  const mergedLines = prefixIntact ? remote.lines.map((line, index) => {
+  const mergedLines = numbered ? (() => {
+    const before = new Map(previous.lines.map(line => [line.line_id, line]));
+    const edited = new Map(local.lines.map(line => [line.line_id, line]));
+    const latest = new Set(remote.lines.map(line => line.line_id));
+    const result = remote.lines.flatMap(line => {
+      const old = before.get(line.line_id), edit = edited.get(line.line_id);
+      if (old && edit) return [mergeLine(old, line, edit)];
+      if (old && !edit) { if (!same(line, old)) conflicts = true; return []; }
+      return [line];
+    });
+    for (const line of local.lines) {
+      if (!line.line_id) {
+        if (line.item_id && result.some(row => row.item_id === line.item_id)) conflicts = true;
+        result.push(line);
+        continue;
+      }
+      const old = before.get(line.line_id);
+      if (!latest.has(line.line_id) && (!old || !same(old, line))) {
+        conflicts = true;
+        result.push(line);
+      }
+    }
+    if (!result.length && remote.lines.length) conflicts = true;
+    return result;
+  })() : prefixIntact ? remote.lines.map((line, index) => {
     const before = previous.lines[index];
     if (!before) return merge(undefined, line, local.lines.slice(previous.lines.length).find(edit => edit.item_id === line.item_id)) ?? line;
     const edit = local.lines[index];
@@ -99,18 +175,31 @@ function reconcileDraft(previous: DraftSnapshot, remote: DraftSnapshot, local: D
   applySnapshot(merged);
   conflictingDraft.value = conflicts ? {remote, local: merged} : undefined;
 }
-function resolveDraftConflict(keepLocal: boolean) {
+function discardLocalDraft() {
+  const latest = conflictingDraft.value?.remote ?? baseline.value;
+  if (!latest || !canDiscard.value) return;
+  baseline.value = latest;
+  discardRevision = revisionOf.value !== latest.revisionOf ? latest.revisionOf : undefined;
+  applySnapshot(latest);
+  source.value = baselineChoices.value.source;
+  choiceEdited.value = baselineChoices.value.choiceEdited;
+  selfSelected.value = baselineChoices.value.selfSelected;
+  resolvedAppendAsk.value = undefined;
+  conflictingDraft.value = undefined;
+  setStockPlan(options.value?.version === props.conversation.version ? options.value?.stock_plan : null);
+  attempt = null;
+  sentDraft.value = undefined;
+  savedNotice.value = '';
+  error.value = '';
+}
+function keepLocalDraft() {
   const conflict = conflictingDraft.value;
-  if (!conflict || busy.value) return;
+  if (!conflict || busy.value || uncertainWrite.value) return;
   baseline.value = conflict.remote;
-  applySnapshot(keepLocal ? conflict.local : conflict.remote);
+  applySnapshot(conflict.local);
   conflictingDraft.value = undefined;
 }
-// 建议从哪里来：模型查证或已保存的草稿。按对话文字的关键词匹配只用来预填表单，
-// 不当作建议展示：它没有经过查证，用途也只是整句原话。
-const source = ref<"model" | "draft" | "text">("text");
-const choiceEdited = ref(false);
-const selfSelected = ref(false);
+// 建议来源为模型或已保存草稿；按文字关键词匹配仅用于表单预填。
 // 表单是兜底：建议完整或只差一次点选时收起；建议缺项且无法点选时自动展开。
 const formOpen = ref(false);
 const rejectedTarget = ref("");
@@ -130,15 +219,42 @@ const structuredLines = computed<DraftLine[]>(() => ordinary.value ? requirement
 const legacySingleQuantity = computed(() => ordinary.value && !Array.isArray(requirement.value.lines) && requirement.value.quantity != null);
 const incompatibleLines = computed(() => (legacySingleQuantity.value && lines.value.length !== 1) ||
   structuredLines.value.some((line, index) => line.item_id && line.item_id !== lines.value[index]?.item_id));
+function numberedRows(state: any): any[] {
+  if (!state) return [];
+  if (Array.isArray(state.lines)) return state.lines;
+  const saved = state.draft?.lines ?? [];
+  const selected = state.line_id ? [{...saved[0], ...state}] : saved;
+  return state.pending_line?.line_id && !selected.some((line: any) => line.line_id === state.pending_line.line_id)
+    ? [...selected, {...state.pending_line, item_id: null}] : selected;
+}
+const serverRows = computed(() => numberedRows(options.value?.requirement_state ?? requirement.value));
+const managedForm = computed(() => options.value?.line_edit_allowed === true && ordinary.value &&
+  !props.conversation.submissions.length && !(props.conversation.active_since_version > 0) &&
+  !successorReadOnly.value && !liveSuccessor.value && serverRows.value.length > 0 &&
+  new Set(serverRows.value.map(line => stableId(line.line_id))).size === serverRows.value.length &&
+  serverRows.value.every(line => stableId(line.line_id)));
+const hardReuse = (line: DraftLine, index: number) => reuseMode(managedForm.value
+  ? serverRows.value.find(row => row.line_id === line.line_id)
+  : structuredLines.value[index] ?? (ordinary.value && index === 0 ? requirement.value : null)) === 'required';
+const lineChanges = computed(() => {
+  const before = baseline.value;
+  if (!managedForm.value || !before) return false;
+  return !same(lines.value.map(normalizeLine), before.lines) || purpose.value.trim() !== before.purpose.trim();
+});
 const prepared = ref<any>(null);
+const preparedFor = ref<{ conversationId: string; draft: DraftSnapshot; budget: number | null; version: number; displayedVersion: number }>();
+function setStockPlan(plan: any = null) {
+  prepared.value = plan;
+  preparedFor.value = undefined;
+}
+function setPreparedResult(result: any, version: number) {
+  prepared.value = {...result, request: undefined};
+  preparedFor.value = {conversationId: props.conversation.id, draft: snapshot(), budget: requirement.value?.budget_cents ?? null,
+    version, displayedVersion: props.conversation.version};
+}
 const savedNotice = ref("");
 const seatsPending = computed(() => lines.value.reduce(
-  (total, line) => total + Math.max(0, Number(line.quantity || 0) - line.assignee_ids.length), 0,
-));
-const draftReady = computed(() => !unresolved.value && !incompatibleLines.value && lines.value.length > 0 && lines.value.length <= 5 &&
-  new Set(lines.value.map(line => line.item_id)).size === lines.value.length && lines.value.every(
-  line => line.item_id && line.quantity != null && Number.isInteger(line.quantity) && line.quantity >= 1 && line.quantity <= 10 &&
-    line.assignee_ids.length <= line.quantity,
+  (total, line) => total + Math.max(0, Number(line.quantity || 0) - new Set(line.assignee_ids).size), 0,
 ));
 const generated = computed(() => !!props.conversation.current_revision);
 const nameOf = (id: string) =>
@@ -174,8 +290,7 @@ const hasSuggestion = computed(
     !(props.conversation.submissions.length && !revisionOf.value) &&
     (source.value !== "text" || choiceEdited.value),
 );
-const complete = computed(() => hasSuggestion.value && !missing.value.length &&
-  (!ordinary.value || (draftReady.value && !requirement.value.deferred_assignment)));
+const complete = computed(() => hasSuggestion.value && previewCheck.value.allowed);
 const askAssignee = computed(
   () =>
     hasSuggestion.value &&
@@ -282,15 +397,253 @@ let alive = true;
 let attempt: any = null;
 const root = "/v1/assistant/conversations/";
 const post = (body: any) => ({ method: "POST", body: JSON.stringify(body) });
+type RevisionEligibility = {id: string; conversationId: string; version: number; refreshKey?: number; allowed: boolean};
+const revisionEligibility = ref<RevisionEligibility>();
+const checkedRevisions = new Map<string, RevisionEligibility>();
+let discardRevision: string | undefined;
+const canRevise = computed(() => revisionEligibility.value?.id === revisionOf.value &&
+  revisionEligibility.value.conversationId === props.conversation.id &&
+  revisionEligibility.value.version === props.conversation.version &&
+  revisionEligibility.value.refreshKey === props.refreshKey && revisionEligibility.value.allowed);
+const canPrepare = computed(() => revisionOf.value ? canRevise.value : !props.conversation.submissions.length);
+const lineLabel = (index: number) => `第 ${index + 1} 项`;
+const askReasons: Record<string, string> = {
+  item: '请先选择采购商品。', quantity: '请先确认采购数量。', purpose: '请先说明采购用途。',
+  assignees: '请先核对使用人名单。', person: '请先确认使用人。', line: '请更正待确认的商品行。',
+  condition: '请先明确并核验采购条件。', budget: '请先确认预算上限。',
+};
+const validQuantity = (quantity: DraftLine['quantity']): quantity is number =>
+  quantity != null && Number.isInteger(quantity) && quantity >= 1 && quantity <= 10;
+const itemInCatalog = (id: string) => options.value?.catalog.some((item: any) => item.item_id === id);
+function rosterReason(line: DraftLine, index: number) {
+  if (new Set(line.assignee_ids).size !== line.assignee_ids.length) return `${lineLabel(index)}使用人重复，请核对名单。`;
+  if (line.assignee_ids.some(id => !options.value.people.some((person: any) => person.id === id)))
+    return `${lineLabel(index)}有使用人不在授权名单，请重新选择。`;
+  if (validQuantity(line.quantity) && line.assignee_ids.length > line.quantity) return `${lineLabel(index)}的使用人超过席位数。`;
+  return '';
+}
+function lineCommand() : {command?: LineCommand; reason: string} {
+  if (!managedForm.value || !baseline.value || !lineChanges.value) return {reason: ''};
+  const before = baseline.value.lines;
+  const edits: LineEdit[] = [];
+  const next = lines.value;
+  if (!next.length) return {reason: '仅剩一项时，请使用顶部“重置草稿”并确认。'};
+  if (next.length > 5) return {reason: '最多可保留五项商品。'};
+  if (next.some(line => line.line_id && !before.some(row => row.line_id === line.line_id)))
+    return {reason: '本地有已不存在的商品行，请使用最新已保存稿后重新编辑。'};
+  if (!next.some(line => line.line_id)) return {reason: '请保留至少一项已保存商品，或使用顶部“重置草稿”并确认。'};
+  for (const old of before) {
+    const index = next.findIndex(line => line.line_id === old.line_id);
+    if (index < 0) { edits.push({op: 'remove', line_id: old.line_id!}); continue; }
+    const line = next[index];
+    const update: UpdateLine = {op: 'update', line_id: old.line_id!};
+    if (line.item_id !== old.item_id) {
+      if (!line.item_id || !itemInCatalog(line.item_id)) return {reason: `${lineLabel(index)}请选择授权目录商品；不要留空替换。`};
+      if (next.some(other => other !== line && other.item_id === line.item_id)) return {reason: `${lineLabel(index)}商品重复，请换选或移除。`};
+      update.item_id = line.item_id;
+    }
+    if (line.quantity !== old.quantity) {
+      if (!validQuantity(line.quantity)) return {reason: `${lineLabel(index)}的席位数量须为 1 至 10 的整数。`};
+      update.quantity = line.quantity;
+    }
+    if (!same(line.assignee_ids, old.assignee_ids)) update.assignee_ids = line.assignee_ids;
+    if (update.quantity !== undefined || update.assignee_ids !== undefined || update.item_id !== undefined) {
+      const reason = rosterReason(line, index);
+      if (reason) return {reason};
+    }
+    if (line.reuse !== old.reuse) {
+      if (line.reuse || hardReuse(line, index)) return {reason: '仅可取消优先复用，不能降低硬性复用要求。'};
+      update.reuse = false;
+    }
+    if (Object.keys(update).length > 2) edits.push(update);
+  }
+  for (const [index, line] of next.entries()) {
+    if (line.line_id) continue;
+    if (!line.item_id || !itemInCatalog(line.item_id)) return {reason: `${lineLabel(index)}还未选择授权目录商品。`};
+    if (before.some(other => other.item_id === line.item_id)) return {reason: `${lineLabel(index)}不能重新追加原有商品；请在原商品行修改。`};
+    if (next.some(other => other !== line && other.item_id === line.item_id)) return {reason: `${lineLabel(index)}商品重复，请换选或移除。`};
+    if (!validQuantity(line.quantity)) return {reason: `${lineLabel(index)}的席位数量须为 1 至 10 的整数。`};
+    const reason = rosterReason(line, index);
+    if (reason) return {reason};
+    edits.push({op: 'add', item_id: line.item_id, quantity: line.quantity, assignee_ids: line.assignee_ids,
+      ...(line.reuse ? {reuse: true} : {})});
+  }
+  const nextPurpose = purpose.value.trim();
+  if (nextPurpose.length > 200) return {reason: '采购用途不能超过 200 字。'};
+  const command = {edits, ...(nextPurpose !== baseline.value.purpose.trim() ? {purpose: nextPurpose} : {})};
+  return {command, reason: ''};
+}
+const draftShapeReason = computed(() => {
+  if (!lines.value.length || lines.value.length > 5) return '请保留 1 至 5 项采购商品。';
+  for (const [index, line] of lines.value.entries()) {
+    if (!line.item_id || !itemInCatalog(line.item_id)) return `${lineLabel(index)}还未选择授权目录商品。`;
+    if (lines.value.findIndex(other => other.item_id === line.item_id) !== index) return `${lineLabel(index)}商品重复，请换选或移除。`;
+    if (!validQuantity(line.quantity)) return `${lineLabel(index)}的席位数量须为 1 至 10 的整数。`;
+    const reason = batchMode.value ? '' : rosterReason(line, index);
+    if (reason) return reason;
+  }
+  if (!managedForm.value && incompatibleLines.value) return '当前草稿的原商品行不能变更，请在对话中明确要修改的商品。';
+  return '';
+});
+const planReasons: Record<string, string> = {
+  topup_required: '可复用席位不足，需要明确是否同意补买缺口。尚未为缺口取正式报价。',
+  condition_not_met: '当前库存或金额不满足原采购条件，未生成新方案。',
+  inventory_unavailable: '暂时无法核实可复用席位。',
+  purpose_pending: '请先说明采购用途。',
+  assignees_pending: '请先补齐使用人名单。',
+  single_unassigned_unsupported: '单席空名单会按本人办理，请先明确使用人。',
+  over_budget: '正式报价超过预算，请调整需求或预算后重试。',
+};
+function planReason(plan: any): string {
+  if (!plan?.status || plan.status === 'ready') return '';
+  // Error-code projections may include clarification text; prefer the local safe catalog.
+  if (plan.status === 'inventory_unavailable') return planReasons.inventory_unavailable;
+  if (plan.error_code) return assistantErrorMessage(plan.error_code);
+  if (plan.status === 'assignees_pending') {
+    const index = plan.assignment_lines?.findIndex((line: any) => line.status === 'assignees_pending') ?? -1;
+    if (index >= 0 && plan.assignment_lines[index].reason) return `${lineLabel(index)}：${plan.assignment_lines[index].reason}`;
+  }
+  return planReasons[plan.status] ?? '当前采购计划尚未就绪，请核对需求后重试。';
+}
+const currentPlan = computed(() => {
+  if (!prepared.value) return null;
+  const budget = requirement.value?.budget_cents ?? null;
+  if (prepared.value.status === 'over_budget' && budget !== null && prepared.value.budget_cents != null &&
+      budget !== prepared.value.budget_cents) return null;
+  const binding = preparedFor.value;
+  if (binding) return binding.conversationId === props.conversation.id && same(snapshot(), binding.draft) &&
+    budget === binding.budget && [binding.version, binding.displayedVersion].includes(props.conversation.version) ? prepared.value : null;
+  return !dirty.value && optionsVersion.value === props.conversation.version ? prepared.value : null;
+});
+const displayedPlan = computed(() => currentPlan.value ?? (conflictingDraft.value ? prepared.value : null));
+function preparedStatus(plan: any) {
+  if (plan?.status === 'over_budget' && [plan.total_cents, plan.budget_cents, plan.excess_cents].every(Number.isFinite))
+    return `新增应付 ${money(plan.total_cents)}，预算上限 ${money(plan.budget_cents)}，超过预算 ${money(plan.excess_cents)}。原需求数量已保留。`;
+  return planReason(plan);
+}
+const blockReason = computed(() => draftBlockReason.value || (!options.value || optionsVersion.value !== props.conversation.version
+  ? '请等待读取当前版本的采购草稿。' : liveSuccessor.value && revisionOf.value !== liveSuccessor.value.source_request_id
+    ? '请使用当前有效的后继草稿。' : !canPrepare.value
+      ? (revisionOf.value ? '原申请当前不可修订，请核对原申请。' : '原申请已提交，不能修改或重复提交。') : ''));
+const eligibility = (reason: string) => ({allowed: !reason, reason});
+const clarificationReason = () => askReasons[requirement.value?.ask?.type] ?? '请先处理对话中尚未明确的采购需求。';
+const saveCheck = computed(() => eligibility(blockReason.value || (managedForm.value && lineChanges.value
+  ? lineCommand().reason
+  : draftShapeReason.value || (unresolved.value ? clarificationReason() : ''))));
+const previewCheck = computed(() => {
+  const blocked = blockReason.value || (exceedsReviewedCapacity.value ? '修订目标超过原单已付许可数量，请调整席数。' : '') ||
+    (!props.conversation.turns.length && !revisionOf.value ? '请先保存一轮采购需求。' : '');
+  if (blocked) return eligibility(blocked);
+  if (draftShapeReason.value) return eligibility(draftShapeReason.value);
+  if (!purpose.value.trim()) return eligibility('请确认用途：采购用途不能为空。');
+  if (managedForm.value && lineChanges.value) {
+    const {reason} = lineCommand();
+    if (reason) return eligibility(reason);
+  }
+  const plan = currentPlan.value;
+  const stockReason = planReason(plan);
+  // No saved stock plan is required for a new draft; the versioned prepare endpoint checks it before any quote.
+  if (stockReason && !['draft_required', 'draft_requirement_changed'].includes(plan.status)) return eligibility(stockReason);
+  if (unresolved.value) return eligibility(clarificationReason());
+  if (!batchMode.value) {
+    for (const [index, line] of lines.value.entries()) {
+      if (line.quantity === 1 && !line.assignee_ids.length) return eligibility(ordinary.value
+        ? `${lineLabel(index)}：单席空名单会按本人办理，请先明确使用人。` : '请确认用途、商品及这一席的使用人。');
+      const pending = Number(line.quantity) - line.assignee_ids.length;
+      if (pending > 0 && !(ordinary.value && requirement.value.deferred_assignment))
+        return eligibility(`${lineLabel(index)}还需明确 ${pending} 位使用人。`);
+    }
+  }
+  return eligibility('');
+});
+const suggestionCheck = computed(() => eligibility(previewCheck.value.reason || (!hasSuggestion.value ? '当前没有可用的采购建议。' : '')));
+const retryCheck = computed(() => eligibility(busy.value ? '正在核对当前操作，请稍候。'
+  : !uncertainWrite.value || !options.value || successorReadOnly.value ? '没有可按原键核对的写入。' : ''));
+const checkAction = (action: Action) => ({save: saveCheck, preview: previewCheck, suggestion: suggestionCheck, retry: retryCheck})[action].value;
+function canRemoveLine(line: DraftLine, index: number) {
+  if (batchMode.value || lines.value.length <= 1) return false;
+  if (managedForm.value) return !line.line_id || lines.value.some(other => other !== line && other.line_id);
+  return index >= structuredLines.value.length && !(legacySingleQuantity.value && index === 0);
+}
+function removeLine(index: number) {
+  const line = lines.value[index];
+  if (draftBlocked.value || !canPrepare.value || !line || !canRemoveLine(line, index)) return;
+  lines.value.splice(index, 1);
+}
+function addLine() {
+  if (!addReason.value) lines.value.push(emptyLine(!ordinary.value));
+}
+const addReason = computed(() => blockReason.value || (batchMode.value ? '批次商品由入职需求确定。'
+  : lines.value.length >= 5 ? '最多可保留五项商品。'
+  : !managedForm.value && legacySingleQuantity.value ? '要追加商品，请在对话中说明商品和席位数。'
+  : unresolved.value && !managedForm.value ? clarificationReason() : ''));
+const originalRequest = (id: string) => props.api('/v1/approval-requests/' + encodeURIComponent(id));
+watch([revisionOf, () => props.conversation.id, () => props.conversation.version, () => props.refreshKey],
+  async ([id, conversationId, version, refreshKey], _, onCleanup) => {
+    const discarded = discardRevision === id;
+    discardRevision = undefined;
+    revisionEligibility.value = undefined;
+    if (!id) return;
+    if (discarded) {
+      // A local discard never goes to the server; reuse only a check for this readback.
+      const checked = checkedRevisions.get(id);
+      if (checked && checked.conversationId === conversationId && checked.version === version && checked.refreshKey === refreshKey) {
+        revisionEligibility.value = checked;
+      }
+      return;
+    }
+    let current = true;
+    onCleanup(() => { current = false; });
+    const original = await originalRequest(id).catch(() => null);
+    if (current) {
+      const checked = {id, conversationId, version, refreshKey, allowed: original?.can_revise === true};
+      checkedRevisions.set(id, checked);
+      revisionEligibility.value = checked;
+    }
+  }, { immediate: true });
 function restore() {
   source.value = 'text';
   choiceEdited.value = selfSelected.value = false;
   savedPayment.value = undefined;
+  const active = liveSuccessor.value;
+  if (active || successorBoundary.value > 0) {
+    if (!active || !successorAnchor.value) return;
+    const turn = successorAnchor.value;
+    const revision = turn.revision_draft;
+    if (revision?.parent_id === active.source_request_id) {
+      applySnapshot({ lines: [{ item_id: revision.item_id, quantity: revision.target_quantity, assignee_ids: [], reuse: false }],
+        purpose: revision.purpose, exception: '', revisionOf: active.source_request_id });
+      if (revision.payment_proof) savedPayment.value = { parent: active.source_request_id, proof: revision.payment_proof };
+      return;
+    }
+    try {
+      const draft = turn.facts?.procurement_draft ? JSON.parse(turn.facts.procurement_draft) : turn.requirement_state?.draft;
+      if (draft?.revision_of !== active.source_request_id || !draft?.lines?.length) return;
+      source.value = 'draft';
+      applySnapshot({ lines: draft.lines, purpose: draft.purpose ?? '', exception: draft.exception_reason ?? '', revisionOf: active.source_request_id });
+      if (draft.payment_proof) savedPayment.value = { parent: active.source_request_id, proof: draft.payment_proof };
+    } catch {
+      error.value = '草稿不可恢复，请重新核对当前范围。';
+    }
+    return;
+  }
   if (props.revisionDraft) {
     const draft = props.revisionDraft;
     revisionOf.value = draft.parent_id;
     purpose.value = draft.purpose;
     lines.value = [{item_id: draft.item_id, quantity: draft.target_quantity, assignee_ids: [], reuse: false}];
+    return;
+  }
+  if (props.conversation.active_since_version > 0) {
+    // The server's active requirement is the only source of restored form values.
+    const state = requirement.value ?? {};
+    const current = state.draft;
+    source.value = 'draft';
+    choiceEdited.value = !!state.intent;
+    purpose.value = state.purpose ?? current?.purpose ?? '';
+    exception.value = current?.exception_reason ?? '';
+    const rows = state.lines?.length ? state.lines : current?.lines;
+    lines.value = rows?.length ? rows.map(normalizeLine) : [normalizeLine(state)];
     return;
   }
   const saved = [...props.conversation.turns]
@@ -322,6 +675,12 @@ function restore() {
     choiceEdited.value = !!state.intent;
     purpose.value = state.purpose ?? current?.purpose ?? model?.purpose ?? "";
     exception.value = current?.exception_reason || "";
+    if (managedForm.value) {
+      const authoritative = options.value.requirement_state ?? state;
+      purpose.value = authoritative.purpose ?? authoritative.draft?.purpose ?? '';
+      lines.value = serverRows.value.map(normalizeLine);
+      return;
+    }
     lines.value = state.lines?.length ? state.lines.map(normalizeLine) : current?.lines?.length ? current.lines.map(normalizeLine) : [{
       item_id: state.item_id ?? (matched.length === 1 ? matched[0].item_id : model?.item_ids?.[0]) ?? "",
       quantity: state.quantity ?? model?.quantity ?? null,
@@ -469,26 +828,51 @@ function applyUpdate(text: string) {
   const changedPurpose = text.match(/用途(?:改为|改成|是)\s*(.+)/);
   if (changedPurpose) purpose.value = changedPurpose[1].slice(0, 500);
 }
+function readStamp() {
+  return { sid: props.conversation.id, version: props.conversation.version, generation: loadGeneration };
+}
+function sameReadScope(stamp: ReturnType<typeof readStamp>) {
+  return alive && stamp.sid === props.conversation.id && stamp.generation === loadGeneration;
+}
+function currentRead(stamp: ReturnType<typeof readStamp>) {
+  return sameReadScope(stamp) && stamp.version === props.conversation.version;
+}
 async function load() {
-  const generation = ++loadGeneration;
-  const version = props.conversation.version;
+  ++loadGeneration;
+  const stamp = readStamp();
   optionsVersion.value = undefined;
-  const value = await props.api(
-    root + props.conversation.id + "/procurement-options",
-  );
-  if (!alive || generation !== loadGeneration) return;
+  if (successorReadOnly.value || props.seatAftercareIntent) {
+    options.value = null;
+    return;
+  }
+  const value = await props.api(root + stamp.sid + "/procurement-options");
+  if (!currentRead(stamp)) return;
+  // Older clients/fixtures lack the branch contract; a versioned server must match exactly.
+  if (value.version !== stamp.version &&
+      (value.version !== undefined || props.conversation.active_since_version !== undefined)) {
+    options.value = null;
+    error.value = "采购选项不属于当前版本，请重新读取会话。";
+    return;
+  }
+  error.value = "";
   const previous = baseline.value;
   const local = snapshot();
+  const localChoices = choices();
+  const editedChoices = !same(localChoices, baselineChoices.value);
   const open = formOpen.value;
   options.value = value;
-  optionsVersion.value = version;
-  applySnapshot({lines: [emptyLine()], purpose: '', exception: '', revisionOf: props.initialRevisionOf ?? ''});
+  optionsVersion.value = stamp.version;
+  const initialRevision = liveSuccessor.value || successorBoundary.value > 0 ||
+    (props.conversation.active_since_version > 0 && !props.conversation.submissions.length)
+    ? '' : props.initialRevisionOf ?? '';
+  applySnapshot({lines: [emptyLine()], purpose: '', exception: '', revisionOf: initialRevision});
   restore();
   if (!ordinary.value && source.value === 'model' && sidepaneSelfNeedsChoice() &&
       lines.value.length === 1 && lines.value[0].quantity === 1) {
     lines.value[0].assignee_ids = lines.value[0].assignee_ids.filter((id: string) => id !== value.self_id);
   }
-  if (!props.sidepane && !ordinary.value && props.explanation?.self_reference && lines.value.length === 1 &&
+  if (!(props.conversation.active_since_version > 0) && !props.sidepane && !ordinary.value &&
+      props.explanation?.self_reference && lines.value.length === 1 &&
       lines.value[0].quantity === 1 && !lines.value[0].assignee_ids.length &&
       value.people.some((p: any) => p.id === value.self_id)) {
     lines.value[0].assignee_ids = [value.self_id];
@@ -503,14 +887,22 @@ async function load() {
       reuse: false,
     }));
   }
-  if (props.initialRevisionOf) revisionOf.value = props.initialRevisionOf;
+  if (initialRevision) revisionOf.value = initialRevision;
   const remote = snapshot();
-  if (value.stock_plan || prepared.value?.status === 'over_budget' || (previous && !same(remote, previous))) {
-    prepared.value = value.stock_plan ?? null;
+  baselineChoices.value = choices();
+  const binding = preparedFor.value;
+  const samePreparedDraft = binding && binding.conversationId === stamp.sid && binding.version === stamp.version &&
+    same(remote, binding.draft) && (requirement.value?.budget_cents ?? null) === binding.budget;
+  if (!samePreparedDraft && (value.stock_plan || binding || prepared.value?.status === 'over_budget' || (previous && !same(remote, previous)))) {
+    setStockPlan(value.stock_plan);
   }
   if (previous && !same(remote, previous)) savedNotice.value = '';
   if (previous) {
     reconcileDraft(previous, remote, local);
+    if (editedChoices && !same(remote, snapshot())) {
+      choiceEdited.value ||= localChoices.choiceEdited;
+      if (!localChoices.selfSelected && !same(local.lines, previous.lines)) selfSelected.value = false;
+    }
   }
   if (!conflictingDraft.value) baseline.value = remote;
   formOpen.value =
@@ -539,92 +931,151 @@ function allocation(line: any) {
       line.quantity - reuse.reduce((s, a) => s + a.assignee_ids.length, 0),
   };
 }
-async function prepare(saveOnly = false) {
-  if (draftBlocked.value || exceedsReviewedCapacity.value) return;
-  const targetConversationId = props.conversation.id;
+async function prepare(action: Action = 'preview') {
+  if (!checkAction(action).allowed) return;
+  const retry = action === 'retry';
+  const saveOnly = retry ? attempt.saveOnly : action === 'save';
+  const command = retry ? attempt.command : lineCommand().command;
+  const stamp = readStamp();
+  const targetConversationId = stamp.sid;
+  const ownSavedVersions = new Set<number>();
+  const stillCurrent = () => sameReadScope(stamp) &&
+    (props.conversation.version === stamp.version || ownSavedVersions.has(props.conversation.version));
+  let step: "turn" | "quote" | "proposal" | undefined;
+  let materializingLineEdit = false;
   const execute = async () => {
+    if (!stillCurrent()) return;
     error.value = "";
     try {
-      if (props.conversation.submissions.length && !revisionOf.value)
-        throw new Error("已有提交，请选择原申请进入后继方案；聊天不能改原单。");
-      if (ordinary.value && (!draftReady.value || (!saveOnly && (
-        seatsPending.value || !purpose.value.trim() || requirement.value.deferred_assignment
-      )))) throw new Error("请核对数量、商品、用途及使用人。名单未齐时可以保存草稿。");
-      if (!ordinary.value && (
-        !purpose.value.trim() ||
-        lines.value.some(
-          (l) =>
-            !l.item_id ||
-            (!options.value.onboarding_batch &&
-              l.quantity !== l.assignee_ids.length),
-        )
-      ))
-        throw new Error(
-          "请确认用途、商品及每个席位的使用人；同名人员需按部门和编号明确选择。",
-        );
+      let original: any;
+      if (revisionOf.value && !uncertainWrite.value) {
+        if (!canRevise.value) return;
+        const id = revisionOf.value, version = props.conversation.version, refreshKey = props.refreshKey;
+        original = await originalRequest(id);
+        if (!stillCurrent() || revisionOf.value !== id || conflictingDraft.value) return;
+        if (original?.can_revise !== true) {
+          const checked = {id, conversationId: targetConversationId, version, refreshKey, allowed: false};
+          checkedRevisions.set(id, checked);
+          revisionEligibility.value = checked;
+          error.value = "原申请当前不具备修订资格，请返回原流程核对。";
+          return;
+        }
+      }
       const signature = JSON.stringify([
-        lines.value,
-        purpose.value,
-        exception.value,
-        revisionOf.value,
+        snapshot(), saveOnly, command,
       ]);
       if (
-        !attempt ||
-        attempt.signature !== signature ||
-        (attempt.body &&
-          typeof props.conversation.version === "number" &&
-          props.conversation.version > attempt.body.expected_version)
+        !attempt || (!uncertainWrite.value && (
+          attempt.signature !== signature ||
+          (!attempt.body && attempt.savedVersion < props.conversation.version)
+        ))
       )
         attempt = {
           signature,
           turn_key: crypto.randomUUID(),
           proposal_key: crypto.randomUUID(),
           version: props.conversation.version,
+          saveOnly,
+          command,
         };
       if (!attempt.body) {
         const draft = {
-          lines: lines.value,
+          lines: lines.value.map(({item_id, quantity, assignee_ids, reuse}) => ({item_id, quantity, assignee_ids, reuse})),
           purpose: purpose.value,
           exception_reason: exception.value,
           revision_of: revisionOf.value,
-          payment_proof: props.revisionDraft?.parent_id === revisionOf.value ? props.revisionDraft?.payment_proof
-            : savedPayment.value?.parent === revisionOf.value ? savedPayment.value.proof : undefined,
+          payment_proof: liveSuccessor.value
+            ? (savedPayment.value?.parent === revisionOf.value ? savedPayment.value.proof : undefined)
+            : (props.revisionDraft?.parent_id === revisionOf.value ? props.revisionDraft.payment_proof
+              : savedPayment.value?.parent === revisionOf.value ? savedPayment.value.proof : undefined),
         };
         let savedVersion = attempt.savedVersion as number | undefined;
-        if (savedVersion === undefined) {
-          const saved = await props.api(
-            root + targetConversationId + "/turns",
-            post({
-              turn_key: attempt.turn_key,
-              expected_version: attempt.version,
-              content: ordinary.value ? "保存采购草稿" : "已明确采购使用人、商品与数量，准备新方案",
-              facts: { procurement_draft: JSON.stringify(draft) },
-            }),
-          );
-          if (!alive || props.conversation.id !== targetConversationId) return;
+        while (savedVersion === undefined) {
+          const activeCommand: LineCommand | undefined = attempt.command;
+          const expectedVersion: number = attempt.version;
+          step = "turn";
+          if (!attempt.turnInit) sentDraft.value = snapshot();
+          attempt.turnInit ??= post({
+            turn_key: attempt.turn_key,
+            expected_version: expectedVersion,
+            content: activeCommand ? '更新采购草稿' : ordinary.value ? '保存采购草稿' : '已明确采购使用人、商品与数量，准备新方案',
+            ...(activeCommand ? {procurement_line_edit: activeCommand} : {facts: { procurement_draft: JSON.stringify(draft) }}),
+          });
+          const saved = await props.api(root + targetConversationId + "/turns", attempt.turnInit);
+          if (!stillCurrent()) return;
+          const submittedDraft = sentDraft.value;
+          uncertainWrite.value = false;
+          sentDraft.value = undefined;
           savedVersion = saved.version;
+          if (typeof savedVersion === 'number') ownSavedVersions.add(savedVersion);
           attempt.savedVersion = savedVersion;
+          if (activeCommand || (retry && stamp.version !== expectedVersion)) {
+            setStockPlan();
+            emit('invalidate-proposal');
+            const state = saved.requirement_state;
+            let official: DraftSnapshot | undefined;
+            if (typeof savedVersion === 'number' && savedVersion >= stamp.version) {
+              optionsVersion.value = undefined;
+              if (activeCommand && state && !conflictingDraft.value) {
+                const rows = numberedRows(state).map(normalizeLine);
+                if (rows.length && rows.every(row => row.line_id)) {
+                  official = {lines: rows, purpose: state.purpose ?? '',
+                    exception: state.draft?.exception_reason ?? '', revisionOf: ''};
+                  applySnapshot({...official, exception: submittedDraft?.exception ?? exception.value});
+                  baseline.value = official;
+                  baselineChoices.value = choices();
+                }
+              }
+              emit('version-synced', {conversationId: targetConversationId, version: savedVersion, revision: saved.current_revision ?? null});
+            }
+            const canMaterialize = !saveOnly && !retry && official && savedVersion === expectedVersion + 1 &&
+              !saved.replayed && !state.ask && !draftShapeReason.value && !!purpose.value.trim();
+            if (!canMaterialize) {
+              attempt = null;
+              savedNotice.value = activeCommand ? '已保存行编辑。本轮未取正式报价。' : '已核对原写入，请按最新草稿继续。';
+              emit('changed');
+              return;
+            }
+            // Line edits invalidate the saved quote draft; materialize only the authoritative returned rows.
+            materializingLineEdit = true;
+            draft.lines = lines.value.map(({item_id, quantity, assignee_ids, reuse}) => ({item_id, quantity, assignee_ids, reuse}));
+            draft.purpose = purpose.value;
+            draft.exception_reason = exception.value;
+            optionsVersion.value = savedVersion;
+            attempt = {signature: JSON.stringify([snapshot(), false, undefined]), version: savedVersion,
+              turn_key: crypto.randomUUID(), proposal_key: attempt.proposal_key, saveOnly: false};
+            savedVersion = undefined;
+            continue;
+          }
+          // The legacy facts turn is acknowledged, so it can reuse the same authorized catalog and form.
+          if (optionsVersion.value === expectedVersion && typeof savedVersion === 'number') optionsVersion.value = savedVersion;
           baseline.value = snapshot();
+          baselineChoices.value = choices();
           if (typeof savedVersion === "number") {
             emit("version-synced", {
               conversationId: targetConversationId,
               version: savedVersion,
               revision: saved.current_revision ?? null,
             });
+          } else {
+            emit('changed');
+            return;
           }
         }
+        step = "quote";
         if (ordinary.value) {
           if (saveOnly) {
             savedNotice.value = seatsPending.value
               ? `草稿已保存，还有 ${seatsPending.value} 席待指定。` : "草稿已保存。";
             source.value = "draft";
+            baselineChoices.value = choices();
             if (!requirement.value.deferred_assignment && (requirement.value.reuse || lines.value.some(line => line.reuse))) {
               const result = await props.api(
                 root + targetConversationId + "/procurement-prepare",
                 post({ expected_version: savedVersion, quote: false }),
               );
-              if (!alive || props.conversation.id !== targetConversationId) return;
-              prepared.value = { ...result, request: undefined };
+              if (!stillCurrent()) return;
+              setPreparedResult(result, savedVersion);
             }
             emit("changed");
             return;
@@ -632,28 +1083,34 @@ async function prepare(saveOnly = false) {
           const result = await props.api(
             root + targetConversationId + "/procurement-prepare", post({ expected_version: savedVersion }),
           );
-          if (!alive || props.conversation.id !== targetConversationId) return;
-          prepared.value = { ...result, request: undefined };
-          if (result.status !== "ready") { formOpen.value = true; return; }
+          if (!stillCurrent()) return;
+          setPreparedResult(result, savedVersion);
+          if (result.status !== 'ready') {
+            formOpen.value = true;
+            if (materializingLineEdit) emit('changed');
+            return;
+          }
           attempt.body = { proposal_key: attempt.proposal_key, expected_version: savedVersion, request: result.request };
         } else {
         const prepared: any[] = [];
         let total = 0;
         let correctionId: string | undefined;
-        const original = revisionOf.value ? await props.api("/v1/approval-requests/" + revisionOf.value) : null;
-        if (!alive || props.conversation.id !== targetConversationId) return;
-        const paymentProof = draft.payment_proof ?? original?.revision_scope?.payment_proof;
+        if (revisionOf.value && !original) original = await originalRequest(revisionOf.value);
+        if (!stillCurrent()) return;
+        if (revisionOf.value && original?.can_revise !== true) {
+          error.value = "原申请当前不具备修订资格，请返回原流程核对。";
+          return;
+        }
+        const paymentProof = draft.payment_proof ?? (successorBoundary.value > 0 ? undefined : original?.revision_scope?.payment_proof);
         for (const line of lines.value) {
           let originalOrder: string | undefined;
           if (revisionOf.value) {
             const context = original.snapshot.procurement;
-            correctionId =
-              original.corrections?.find(
+            correctionId = liveSuccessor.value ? liveSuccessor.value.correction_id ?? undefined :
+              (original.corrections?.find(
                 (c: any) => c.source_id === revisionOf.value && !c.result_id,
               )?.id ||
-              (revisionOf.value === props.initialRevisionOf
-                ? props.initialCorrectionId
-                : undefined);
+              (revisionOf.value === props.initialRevisionOf ? props.initialCorrectionId : undefined));
             const retained = original.procurement_result?.retained_orders || [];
             originalOrder = (original.execution?.steps || []).find(
               (s: any) =>
@@ -684,7 +1141,7 @@ async function prepare(saveOnly = false) {
                 post({ item_id: line.item_id, quantity: a.purchase }),
               )
             : null;
-          if (!alive || props.conversation.id !== targetConversationId) return;
+          if (!stillCurrent()) return;
           total += q?.total_cents || 0;
           prepared.push({
             item_id: line.item_id,
@@ -720,71 +1177,68 @@ async function prepare(saveOnly = false) {
         };
         }
       }
-      await props.api(
-        root + targetConversationId + "/proposals",
-        post(attempt.body),
-      );
-      if (alive && props.conversation.id === targetConversationId) {
+      step = "proposal";
+      attempt.proposalInit ??= post(attempt.body);
+      await props.api(root + targetConversationId + "/proposals", attempt.proposalInit);
+      if (stillCurrent()) {
+        uncertainWrite.value = false;
         attempt = null;
         emit("changed");
       }
     } catch (e) {
-      if (alive && props.conversation.id === targetConversationId) {
-        const apiErr = e instanceof ApiError ? e : null;
-        const status =
-          apiErr?.status ??
-          (typeof (e as any)?.status === "number" ? (e as any).status : undefined);
-        const recovery = apiErr?.recovery ?? (e as any)?.recovery;
-        const syncedVersion =
-          apiErr?.currentVersion ??
-          (typeof (e as any)?.current_version === "number"
-            ? (e as any).current_version
-            : typeof recovery?.current_version === "number"
-              ? recovery.current_version
-              : undefined);
-        const syncedRevision =
-          apiErr?.currentRevision !== undefined
-            ? apiErr.currentRevision
-            : (e as any)?.current_revision !== undefined
-              ? (e as any).current_revision
-              : recovery?.current_revision;
-        if (typeof syncedVersion === "number") {
-          emit("version-synced", {
-            conversationId: targetConversationId,
-            version: syncedVersion,
-            revision: syncedRevision,
-          });
-        }
-        const baseMessage = String(e instanceof Error ? e.message : e);
-        if (status === 409) {
-          attempt = null;
-          const code = apiErr?.code ?? (e as any)?.code;
-          if (code === "procurement_lead_exception_explanation_required") {
-            error.value = "本部门已有同款采购。请在右侧“例外业务说明”填写重复采购的原因，再重新取得报价。";
-          } else if (revisionOf.value && code === "procurement_revision_target_exceeds_paid_license") {
-            rejectedTarget.value = targetKey.value;
-            error.value = "修订未提交：目标超过原单已付许可数量。请调整目标席数后重新核对。";
-          } else if (revisionOf.value && code === "procurement_payment_changed") {
-            error.value = "修订未提交：原单付款状态已变化。已保留目标，请重新核对原单并取得新方案。";
+      if (stillCurrent()) {
+        const failure = e && typeof e === 'object' ? e as {status?: number; code?: string} : undefined;
+        const status = failure?.status, code = failure?.code;
+        const context: AssistantErrorContext = {
+          scope: step === 'turn' ? 'conversation' : step ? 'proposal' : 'standalone',
+          expectedVersion: step === 'turn' ? attempt?.version : step ? attempt?.savedVersion : undefined,
+        };
+        const result = classifyAssistantError(e, context);
+        const validation = status === 422 && (!code || code === 'validation_error');
+        const isWrite = step === 'turn' || step === 'proposal';
+        uncertainWrite.value = isWrite && result.kind === 'uncertain' && !validation;
+        const renewQuote = (step === 'quote' || step === 'proposal') && attempt?.savedVersion !== undefined &&
+          ['procurement_quote_changed_or_expired', 'procurement_lead_exception_explanation_required',
+            'procurement_seat_capacity_insufficient'].includes(code ?? '') &&
+          (result.kind === 'stale' || result.kind === 'business');
+        if (!uncertainWrite.value) {
+          if (renewQuote) {
+            attempt.body = undefined;
+            attempt.proposalInit = undefined;
+            attempt.proposal_key = crypto.randomUUID();
           } else {
-          error.value =
-            typeof syncedVersion === "number"
-              ? `${baseMessage}（会话版本 ${syncedVersion}，当前填写内容已保留，请重新读取并核对后重试。）`
-              : `${baseMessage} 当前填写内容已保留，请重新读取后重试。`;
+            attempt = null;
           }
-          emit("conflict", code === "procurement_revision_target_exceeds_paid_license"
-            ? {target: targetKey.value, reason: error.value} : undefined);
-        } else if (status === 503) {
-          error.value = `${baseMessage} 当前填写内容已保留，可直接重试。`;
-        } else {
-          error.value = baseMessage;
+          sentDraft.value = undefined;
+        }
+        error.value = uncertainWrite.value ? `${result.message} 原写入结果待核对。`
+          : validation || result.kind === 'version-conflict' ? `写前拒绝：${validation ? assistantErrorMessage(undefined, 422) : result.message}`
+          : result.message;
+        if (result.kind === 'version-conflict') {
+          emit('conflict', e, context);
+        } else if (result.kind === 'stale') {
+          setStockPlan();
+          emit('invalidate-proposal');
+          if (revisionOf.value && code === 'procurement_revision_target_exceeds_paid_license') {
+            rejectedTarget.value = targetKey.value;
+            error.value = '修订未提交：目标超过原单已付许可数量。请调整目标席数后重新核对。';
+          } else if (revisionOf.value && code === 'procurement_payment_changed') {
+            error.value = '修订未提交：原单付款状态已变化。已保留目标，请重新核对原单并取得新方案。';
+          }
+          emit('open-draft');
+        } else if (code === 'procurement_lead_exception_explanation_required') {
+          error.value = '本部门已有同款采购。请在右侧“例外业务说明”填写重复采购的原因，再重新取得报价。';
+          emit('open-draft');
         }
         formOpen.value = true;
-        if (status !== undefined && [401, 403, 404, 410].includes(status)) {
+        if (result.kind === 'private-view') {
           options.value = null;
+          setStockPlan();
           lines.value = [];
-          attempt = null;
-          emit("changed");
+          purpose.value = exception.value = '';
+          baseline.value = conflictingDraft.value = undefined;
+          emit('invalidate-proposal');
+          emit('changed');
         }
       }
     }
@@ -809,12 +1263,47 @@ watch(
 );
 
 let loadGeneration = 0;
+watch([() => props.conversation.id, () => props.conversation.active_since_version ?? 0], () => {
+  ++loadGeneration;
+  options.value = null;
+  optionsVersion.value = undefined;
+  baseline.value = undefined;
+  conflictingDraft.value = undefined;
+  sentDraft.value = undefined;
+  attempt = null;
+  uncertainWrite.value = false;
+  localBusy.value = false;
+  checkedRevisions.clear();
+  revisionEligibility.value = undefined;
+  discardRevision = undefined;
+  revisionOf.value = '';
+  resolvedAppendAsk.value = undefined;
+  setStockPlan();
+  rejectedTarget.value = '';
+  savedNotice.value = '';
+  error.value = '';
+  formOpen.value = false;
+}, { flush: 'sync' });
 watch(
-  [() => props.refreshKey ?? props.conversation.version, () => props.resumeSeq],
+  [() => props.conversation.id, () => props.conversation.active_since_version ?? 0, () => props.refreshKey ?? props.conversation.version, () => props.resumeSeq],
   () => {
     const pending = load();
-    const generation = loadGeneration;
-    void pending.catch((e) => { if (alive && generation === loadGeneration) error.value = String(e); });
+    const stamp = readStamp();
+    void pending.catch((e) => {
+      if (!currentRead(stamp)) return;
+      const result = classifyAssistantError(e, {scope: 'standalone'});
+      error.value = result.message;
+      if (result.kind === 'private-view') {
+        options.value = null;
+        setStockPlan();
+        lines.value = [];
+        purpose.value = exception.value = '';
+        baseline.value = conflictingDraft.value = sentDraft.value = undefined;
+        attempt = null;
+        uncertainWrite.value = false;
+        emit('invalidate-proposal');
+      }
+    });
   },
   {immediate: true},
 );
@@ -826,8 +1315,20 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <section :aria-label="sidepane ? '采购办理建议' : '采购方案编辑'">
+  <SeatRefundForm
+    v-if="seatAftercareIntent === 'seat_refund'"
+    :api="api"
+    :session-id="conversation.id"
+    :disabled="busy"
+    :sidepane="sidepane"
+    :draft-target="draftTarget"
+    @preview-ready="emit('open-draft')"
+    @open-detail="emit('open-draft')"
+  />
+  <SeatRebindForm v-else-if="seatAftercareIntent === 'seat_rebind'" :api="api" :session-id="conversation.id" intent="seat_rebind" :disabled="busy" />
+  <section v-else :aria-label="sidepane ? '采购办理建议' : '采购方案编辑'">
     <p v-if="error" role="alert">{{ error }}</p>
+    <button v-if="uncertainWrite && options" :disabled="!retryCheck.allowed" @click="prepare('retry')">按原键重试</button>
     <p v-else-if="blockedTarget === targetKey && blockedReason" role="alert">{{ blockedReason }}</p>
     <template v-if="options">
       <p v-if="options.onboarding_batch">
@@ -843,17 +1344,17 @@ onBeforeUnmount(() => {
       <p v-if="savedNotice" role="status">{{ savedNotice }}</p>
       <p v-if="ordinary && requirement.quantity_pending" class="suggest-note">席位数量待明确，原数量不能用于生成方案。</p>
       <p v-if="ordinary && requirement.budget_cents != null" class="suggest-note">本次新增支付上限：{{ money(requirement.budget_cents) }}</p>
-      <p v-if="ordinary && requirement.deferred_assignment" class="suggest-note">先买后分配请在采购工作台核对并提交。</p>
-      <template v-if="ordinary && prepared">
-        <template v-if="prepared.previous">
-          <p v-for="line in prepared.previous.lines" :key="line.item_id">上次方案：{{ itemName(line.item_id) }}，复用 {{ line.reuse }} 席，新购 {{ line.purchase }} 席。</p>
-          <p>上次应付 {{ money(prepared.previous.total_cents) }}<span v-if="prepared.total_cents != null">；本次应付 {{ money(prepared.total_cents) }}</span>。</p>
+      <p v-if="ordinary && requirement.deferred_assignment" class="suggest-note">先买后分配：{{ seatsPending ? `已指定 ${lines.reduce((sum, line) => sum + new Set(line.assignee_ids).size, 0)} 位，暂不指定 ${seatsPending} 席。` : '已全部指定使用人。' }}</p>
+      <template v-if="ordinary && displayedPlan">
+        <template v-if="displayedPlan.previous">
+          <p v-for="line in displayedPlan.previous.lines" :key="line.item_id">上次方案：{{ itemName(line.item_id) }}，复用 {{ line.reuse }} 席，新购 {{ line.purchase }} 席。</p>
+          <p>上次应付 {{ money(displayedPlan.previous.total_cents) }}<span v-if="displayedPlan.total_cents != null">；本次应付 {{ money(displayedPlan.total_cents) }}</span>。</p>
         </template>
-        <p v-for="line in prepared.lines" :key="line.item_id">{{ itemName(line.item_id) }}：需求 {{ line.quantity }} 席，拟复用 {{ line.reuse }} 席，缺口 {{ line.purchase }} 席。</p>
-        <p v-if="prepared.status === 'topup_required'" role="status">需要你明确是否同意补买缺口。尚未为缺口取正式报价。</p>
-        <p v-if="prepared.status === 'condition_not_met'" role="status">当前可复用席位不满足条件，未取新购报价。</p>
-        <p v-if="prepared.status === 'inventory_unavailable'" role="status">暂时无法核实可复用席位。</p>
-        <p v-if="prepared.status === 'over_budget'" role="status">新增应付 {{ money(prepared.total_cents) }}，预算上限 {{ money(prepared.budget_cents) }}，超过预算 {{ money(prepared.excess_cents) }}。原需求数量已保留。</p>
+        <p v-for="line in displayedPlan.lines" :key="line.item_id">{{ itemName(line.item_id) }}：需求 {{ line.quantity }} 席，拟复用 {{ line.reuse }} 席，缺口 {{ line.purchase }} 席。</p>
+        <p v-if="preparedStatus(displayedPlan)" :role="sidepane && draftTarget ? undefined : 'status'">{{ preparedStatus(displayedPlan) }}</p>
+        <p v-for="(row, index) in displayedPlan.assignment_lines ?? []" :key="row.line_id ?? row.item_id">
+          {{ lineLabel(Number(index)) }} {{ itemName(row.item_id) }}：已指定 {{ row.assigned }}/{{ row.quantity }} 席，{{ row.pending ? `待指定 ${row.pending} 席` : '已全部指定' }}。{{ row.status !== 'ready' ? row.reason : '' }}
+        </p>
       </template>
       <div v-if="savedAppendOptions.length" class="suggest" data-ask-type="item">
         <p class="ask">{{ appendQuestion }}</p>
@@ -861,6 +1362,7 @@ onBeforeUnmount(() => {
           <button v-for="item in savedAppendOptions" :key="item.item_id" type="button" :disabled="draftBlocked" @click="chooseSavedAppend(item.item_id)">{{ item.name }}</button>
         </div>
       </div>
+      <button v-if="sidepane && !draftTarget && canDiscard && !conflictingDraft" type="button" @click="discardLocalDraft">放弃未保存修改</button>
       <template v-if="!generated && (hasSuggestion || localAsk)">
         <div v-if="localAsk" class="suggest" :data-ask-type="localAsk.type">
           <p class="ask">{{ localAsk.question }}</p>
@@ -873,7 +1375,7 @@ onBeforeUnmount(() => {
           <b>{{ sourceLabels[source] }}：</b>{{ sentence }}。
         </p>
       </template>
-      <div v-if="complete" class="suggest">
+      <div v-if="hasSuggestion && (ordinary || complete)" class="suggest">
         <p class="suggest-note">
           点击后取得供应方报价并生成办理单；你确认前不下单、不扣款。
         </p>
@@ -886,13 +1388,14 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="step-cta"
-          :disabled="draftBlocked || (!conversation.turns.length && !revisionOf)"
-          @click="prepare()"
+          :disabled="!suggestionCheck.allowed"
+          @click="prepare('suggestion')"
         >
           按此建议生成办理单
         </button>
+        <p v-if="!suggestionCheck.allowed" class="suggest-note">{{ suggestionCheck.reason }}</p>
       </div>
-      <p v-else-if="hasSuggestion && !localAsk" class="suggest-note need">
+      <p v-else-if="hasSuggestion && !localAsk && missing.length" class="suggest-note need">
         {{ sourceLabels[source] }}还差{{ missing.join("、") }}，请在{{ sidepane ? '右侧草稿' : '下面的表单' }}里补齐。
       </p>
       <p
@@ -927,25 +1430,27 @@ onBeforeUnmount(() => {
           人员、目录和许可来自当前授权查询。生成办理单前只产生报价记录。
         </p>
         <div v-if="conflictingDraft" class="suggest" role="group" aria-label="采购草稿冲突">
-          <p role="alert">本地编辑与最新会话有冲突。请核对后选择保留编辑或读取最新草稿。</p>
-          <button type="button" :disabled="busy" @click="resolveDraftConflict(true)">保留我的编辑</button>
-          <button type="button" :disabled="busy" @click="resolveDraftConflict(false)">使用最新草稿</button>
+          <p role="alert">本地编辑与最新会话有冲突。请核对后选择保留编辑或使用最新已保存稿。</p>
+          <button type="button" :disabled="!canDiscard" @click="keepLocalDraft">保留我的编辑</button>
+          <button v-if="canDiscard" type="button" @click="discardLocalDraft">使用最新已保存稿</button>
         </div>
-        <label>采购用途<input v-model="purpose" :disabled="draftBlocked" /></label>
-        <fieldset v-for="(line, index) in lines" :key="index" :disabled="draftBlocked">
-          <legend>商品 {{ index + 1 }}</legend>
+        <button v-else-if="canDiscard" type="button" @click="discardLocalDraft">放弃未保存修改</button>
+        <p v-if="error && sidepane" role="alert">{{ error }}</p>
+        <label>采购用途<input v-model="purpose" :maxlength="managedForm ? 200 : 500" :disabled="draftBlocked || !canPrepare && !revisionOf" /></label>
+        <fieldset v-for="(line, index) in lines" :key="line.line_id ?? index" :disabled="draftBlocked || !canPrepare && !revisionOf">
+          <legend>商品 {{ index + 1 }}<template v-if="managedForm && line.line_id"> · {{ line.line_id }}</template></legend>
           <label
             >选择商品<select
               v-model="line.item_id"
               aria-label="选择商品"
-              :disabled="batchMode || !!structuredLines[index]?.item_id || (ordinary && !structuredLines.length && index === 0 && !!requirement.item_id)"
+              :disabled="batchMode || (!managedForm && (!!structuredLines[index]?.item_id || (ordinary && !structuredLines.length && index === 0 && !!requirement.item_id)))"
             >
               <option value="">请选择可信目录商品</option>
               <option
                 v-for="item in options.catalog"
                 :key="item.item_id"
                 :value="item.item_id"
-                :disabled="lines.some((other, otherIndex) => otherIndex !== index && other.item_id === item.item_id)"
+                :disabled="lines.some((other, otherIndex) => otherIndex !== index && other.item_id === item.item_id) || (managedForm && !line.line_id && serverRows.some(row => row.item_id === item.item_id))"
               >
                 {{ item.name }} · {{ item.vendor }}
               </option>
@@ -957,7 +1462,7 @@ onBeforeUnmount(() => {
               type="number"
               min="1"
               max="10"
-              :disabled="!!options.onboarding_batch || (ordinary && (unresolved || (!requirement.lines?.length && index === 0 && requirement.quantity != null)))"
+              :disabled="batchMode || (!managedForm && ordinary && (unresolved || (!requirement.lines?.length && index === 0 && requirement.quantity != null)))"
           /></label>
           <label
             >确认使用人<select
@@ -980,7 +1485,7 @@ onBeforeUnmount(() => {
             ><input
               v-model="line.reuse"
               type="checkbox"
-            :disabled="batchMode || requirement?.lines?.[index]?.reuse === 'required' || (ordinary && !structuredLines.length && index === 0 && !!requirement.reuse)"
+              :disabled="batchMode || hardReuse(line, index) || (managedForm ? !serverRows.some(row => row.line_id === line.line_id && reuseMode(row) !== 'none') : (ordinary && !structuredLines.length && index === 0 && !!requirement.reuse))"
             />优先使用当前合法空闲许可</label
           >
           <p
@@ -996,18 +1501,20 @@ onBeforeUnmount(() => {
             拟复用 {{ line.quantity - allocation(line).purchase }} 席；待报价新购
             {{ allocation(line).purchase }} 席。费用以随后供应方报价为准。
           </p>
-          <button v-if="lines.length > 1 && !batchMode && index >= structuredLines.length && !(legacySingleQuantity && index === 0)" type="button" @click="lines.splice(index, 1)">
+          <p v-if="hardReuse(line, index)" class="suggest-note">此行有硬性复用要求，不能取消。</p>
+          <p v-if="managedForm && line.line_id && !canRemoveLine(line, index)" class="suggest-note">仅剩一项已保存商品；如需移除，请使用顶部“重置草稿”并确认。</p>
+          <button v-if="canRemoveLine(line, index)" type="button" @click="removeLine(index)">
             移除此商品
           </button>
         </fieldset>
         <button
           type="button"
-          :disabled="draftBlocked || batchMode || lines.length >= 5 || unresolved || legacySingleQuantity"
-          @click="lines.push(emptyLine(!ordinary))"
+          :disabled="!!addReason"
+          @click="addLine"
         >
           增加方案商品
         </button>
-        <p v-if="legacySingleQuantity" class="suggest-note">要给原单增加商品，请在聊天中说明要追加的商品和席位数。</p>
+        <p v-if="addReason" class="suggest-note">{{ addReason }}</p>
         <label
           >例外业务说明（原制度要求时填写）<input
             v-model="exception"
@@ -1027,12 +1534,21 @@ onBeforeUnmount(() => {
         >
           保留已办成的 {{ retainedCount }} 项，本次只办剩余部分
         </p>
-        <button v-if="ordinary" type="button" :disabled="draftBlocked || !draftReady || !!conversation.submissions.length" @click="prepare(true)">
+        <button v-if="ordinary" type="button" :disabled="!saveCheck.allowed" @click="prepare('save')">
           保存采购草稿
         </button>
-        <button class="step-cta" :disabled="draftBlocked || exceedsReviewedCapacity || (!conversation.turns.length && !revisionOf) || (ordinary && (!draftReady || !!seatsPending || !!requirement.deferred_assignment))" @click="prepare()">
+        <p v-if="ordinary && !saveCheck.allowed" class="suggest-note">{{ saveCheck.reason }}</p>
+        <p v-if="(revisionOf || conversation.submissions.length) && !canRevise" class="suggest-note">
+          请进入原申请详情核对可办理操作。
+          <a v-if="revisionOf" :href="`#/workspace/requests/${encodeURIComponent(revisionOf)}`">核对原申请</a>
+        </p>
+        <button v-if="canPrepare || ordinary" type="button" class="step-cta" :disabled="!previewCheck.allowed" @click="prepare('preview')">
           取得报价并预演新方案
         </button>
+        <p v-if="!previewCheck.allowed" class="suggest-note" :role="sidepane && preparedStatus(currentPlan) ? 'status' : !ordinary && !busy ? 'alert' : undefined">
+          {{ sidepane && preparedStatus(currentPlan) && previewCheck.reason === planReason(currentPlan)
+            ? preparedStatus(currentPlan) : previewCheck.reason }}
+        </p>
       </component>
       </Teleport>
     </template>

@@ -48,7 +48,8 @@ async def test_conversation_list_reports_whether_the_model_can_be_used(closed):
         listed = ok(await c["client"].get(BASE, headers=auth("emp")))
         assert listed["assistant_model"] == {"available": True, "reason": None}
         # Availability only: no provider, model name, endpoint or key leaves the server.
-        assert set(listed) == {"items", "next_cursor", "assistant_model"}
+        assert set(listed) == {"items", "next_cursor", "assistant_model", "supports_thinking_mode"}
+        assert listed["supports_thinking_mode"] is False
     finally:
         await model.client.aclose()
 

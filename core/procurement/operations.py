@@ -316,14 +316,15 @@ async def revision_paid_items(conn, service, parent):
                     order_id, item_id = license["order_id"], license["item_id"]
                     active = await (
                         await conn.execute(
-                            "SELECT 1 FROM mockcorp_state WHERE tenant=%s "
-                            "AND state->'orders'->%s->>'id'=%s "
-                            "AND state->'orders'->%s->>'item'=%s "
-                            "AND COALESCE((state->'orders'->%s->>'refunded_cents')::bigint,0)=0",
-                            (parent["tenant"], order_id, order_id, order_id, item_id, order_id),
+                            "SELECT state->'orders'->%s AS value FROM mockcorp_state "
+                            "WHERE tenant=%s AND state->'orders'->%s->>'id'=%s "
+                            "AND state->'orders'->%s->>'item'=%s",
+                            (order_id, parent["tenant"], order_id, order_id, order_id, item_id),
                         )
                     ).fetchone()
-                    if not active:
+                    from core.procurement.seat_capacity import refund_state
+
+                    if not active or refund_state(active["value"]).blocked:
                         break
                 else:
                     return paid
@@ -336,6 +337,7 @@ async def revision_source_eligible(conn, service, parent):
     await require_open(conn, parent["tenant"], parent["id"])
     """Prove the retained effects and capacity of a revision source."""
     from core.procurement.revisions import retained
+    from core.procurement.seat_capacity import refund_state
 
     paid = await revision_paid_items(conn, service, parent)
     proof = await retained(conn, service, parent)
@@ -353,7 +355,7 @@ async def revision_source_eligible(conn, service, parent):
             if (
                 license.get("id") != order_id
                 or license.get("item") != reused["item_id"]
-                or license.get("refunded_cents")
+                or refund_state(license).blocked
             ):
                 raise ApprovalError(409, "procurement_retained_effect_changed")
             capacities[order_id] = license["quantity"]
@@ -439,6 +441,21 @@ async def verified_refundable_order(conn, service, tenant, order_id, payment_key
 async def verify_refund_pending_allocations(conn, service, row):
     """Recheck the order for new refunds, including under the supplier's state lock."""
     proof = row["snapshot"]["procurement"]["refund"]
+    if proof.get("policy") in {"seat_refund_b1", "seat_refund_b2"}:
+        await refunds.verify(conn, row)
+        from core.procurement.seat_refund_reviews import _one
+
+        case = await _one(
+            conn,
+            "SELECT status FROM procurement_seat_refund_cases WHERE tenant=%s "
+            "AND refund_request_id=%s",
+            (row["tenant"], row["id"]),
+        )
+        if case["status"] != "refunded":
+            await verified_refundable_order(
+                conn, service, row["tenant"], proof["order_id"], proof["payment_receipt_key"]
+            )
+        return
     for entry in await execution_steps(conn, row):
         if entry["operation"] == "money.refund" and entry["status"] == "succeeded":
             receipt = await (
@@ -458,6 +475,10 @@ async def verify_refund_pending_allocations(conn, service, row):
     await verified_refundable_order(
         conn, service, row["tenant"], proof["order_id"], proof["payment_receipt_key"]
     )
+    from core.procurement.seat_capacity import refund_claims
+
+    if (await refund_claims(conn, row["tenant"], [proof["order_id"]]))[proof["order_id"]]:
+        raise ApprovalError(409, "seat_refund_claim_changed")
 
 
 async def prepare_refund(service, conn, parent, subject, body, result_id):
@@ -477,6 +498,10 @@ async def prepare_refund(service, conn, parent, subject, body, result_id):
     saved = await verified_refundable_order(
         conn, service, subject.tenant, body.order_id, payment["key"]
     )
+    from core.procurement.seat_capacity import refund_claims
+
+    if (await refund_claims(conn, subject.tenant, [body.order_id]))[body.order_id]:
+        raise ApprovalError(409, "seat_refund_claim_changed")
     reason = refunds.eligibility(saved, body.amount_cents)
     if not reason:
         snapshot, plan = await refunds.prepare(
@@ -493,7 +518,7 @@ async def prepare_refund(service, conn, parent, subject, body, result_id):
         person = service.current_subject(candidate["id"], subject.tenant)
         if (
             person
-            and person.id != subject.id
+            and person.id not in {subject.id, parent["requester"]}
             and person.has_role("finance")
             and "procurement.approve_high_amount" in person.capabilities
             and (person.approval_limit_cents or 0) >= body.amount_cents

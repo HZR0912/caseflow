@@ -69,6 +69,7 @@ class DashScopeEmbedder:
             base_url=base_url.rstrip("/"),
             headers={"Authorization": f"Bearer {api_key}"},
             timeout=timeout,
+            trust_env=False,
         )
 
     def embed(self, texts: list[str]) -> list[list[float]]:

@@ -12,16 +12,14 @@ from contextlib import suppress
 from datetime import UTC, datetime
 from itertools import pairwise
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
 import httpx
 import psycopg
 from apps.api.settings import get_settings
 from cryptography.fernet import Fernet
-from psycopg import sql
-from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
+from scripts.onboarding_demo_fixture import onboarding_demo_database, seed_onboarding_resources
 from scripts.w5_plan_demo import DEMO_TEXT, TODAY
 from scripts.w6_approval_demo import available_port
 
@@ -30,10 +28,11 @@ def run(args, scenario=None):
     settings = get_settings()
     with httpx.Client(timeout=5) as client:
         client.get(settings.opa_url + "/health").raise_for_status()
-    url = settings.database_url.replace("postgresql+psycopg://", "postgresql://")
-    admin = make_conninfo(**{**conninfo_to_dict(url), "dbname": "postgres"})
-    database = "caseflow_w7_demo_" + uuid4().hex
-    demo_url = urlunsplit(urlsplit(url)._replace(path="/" + database))
+    with onboarding_demo_database(settings.database_url) as demo_url:
+        return _run_in_database(args, scenario, settings, demo_url)
+
+
+def _run_in_database(args, scenario, settings, demo_url):
     tenant = "w7-demo-" + uuid4().hex
     tokens = {
         actor: uuid4().hex for actor in ("requester", "reviewer", "outsider", "intern", "employee")
@@ -107,10 +106,8 @@ def run(args, scenario=None):
         wait_ready(api_url, proc)
         return proc
 
-    with psycopg.connect(admin, autocommit=True) as conn:
-        conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
     try:
-        subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], env=env, check=True)
+        repo, project = seed_onboarding_resources(demo_url, tenant, project_name="入职")
         mock = start_mock(
             {
                 "/v1/identity/users": ["429", "429"],
@@ -144,9 +141,6 @@ def run(args, scenario=None):
                 )
                 response.raise_for_status()
                 return response.json()["result"]["id"]
-
-            repo = seed("/v1/code/repos", {"name": "frontend"})
-            project = seed("/v1/ticket/projects", {"key": "ONBOARD", "name": "入职"})
 
             def submit(suffix, approve=True):
                 text = DEMO_TEXT.format(repo=repo, project=project)
@@ -388,9 +382,6 @@ def run(args, scenario=None):
             if proc.poll() is None:
                 proc.terminate()
                 proc.wait(timeout=10)
-        with psycopg.connect(admin, autocommit=True) as conn:
-            conn.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(database)))
-        print("本次演示进程与独立数据库已清理。")
 
 
 def main():

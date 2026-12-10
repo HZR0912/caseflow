@@ -261,7 +261,6 @@ INTERFACE_ONLY = {
     "correction_source_forbidden": "提交补正方案时核对来源权限。",
     "assistant_procurement_preview_unavailable": "采购方案预演接口失败。",
     "assistant_procurement_preview_blocked": "采购方案预演接口受阻。",
-    "assistant_procurement_topup_required": "工作台写接口要求明确授权补买缺口。",
     "procurement_explicit_quote_confirmation_required": "采购提交必须确认对应分项的正式报价。",
     "procurement_workspace_quote_shape_invalid": "工作台提交的报价字段不符合分项结构。",
     "onboarding_target_and_auto_flow_required": "入职方案创建要求对象和流程。",

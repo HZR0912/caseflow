@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import PlanPreview from "./PlanPreview.vue";
 import UiIcon from "./UiIcon.vue";
+import { ApiError } from "./session";
 import {
   fmt,
   localToday,
@@ -16,8 +17,13 @@ const props = defineProps<{
   memorySelection?: Record<string, unknown>;
   correctionId?: string;
   correctionSourceId?: string;
+  recoveryPending?: boolean;
 }>();
-const emit = defineEmits<{ submit: [value: PlanningInput]; cancel: [] }>();
+const emit = defineEmits<{
+  submit: [value: PlanningInput, rejectConfirmation: (code: string) => void];
+  retry: [];
+  cancel: [];
+}>();
 const step = ref(1);
 const personnel = ref<OnboardingPersonnel[]>([]);
 const requesterId = ref("");
@@ -36,6 +42,9 @@ const purchaseEnabled = ref(false),
   purchaseIds = ref<string[]>([]),
   purchaseQuotes = ref<any[]>([]);
 const purchasePurpose = ref("");
+const exceptionReason = ref("");
+const exceptionRequired = ref(false);
+const exceptionCode = "procurement_lead_exception_explanation_required";
 const demandRequestId = ref("");
 const retainedPurchase = ref<any>();
 const sourceDemand = ref<any>();
@@ -106,14 +115,11 @@ const selectionFingerprint = computed(() =>
     ids: selectedIds.value,
     description: description.value,
     memory: props.memorySelection ?? {},
-    purchase: purchaseEnabled.value
-      ? [
-          purchaseIds.value,
-          purchaseQuotes.value,
-          purchasePurpose.value,
-          demandRequestId.value,
-        ]
-      : null,
+    purchase: !purchaseEnabled.value
+      ? null
+      : demandRequestId.value.trim()
+        ? [demandRequestId.value.trim()]
+        : [purchaseIds.value, purchaseQuotes.value, purchasePurpose.value, exceptionReason.value.trim()],
   }),
 );
 const planStale = computed(
@@ -169,6 +175,7 @@ async function loadDirectory() {
         retainedPurchase.value = source.revision_scope;
         sourceDemand.value = purchase.source_demand;
         purchaseEnabled.value = true;
+        exceptionReason.value = purchase.exception_reason ?? "";
         purchasePurpose.value = purchase.purpose;
         demandRequestId.value = purchase.source_demand?.request_id ?? "";
         purchaseIds.value = [
@@ -200,6 +207,9 @@ watch(
     automatic.value = false;
     purchaseEnabled.value = false;
     purchaseQuotes.value = [];
+    exceptionReason.value = "";
+    exceptionRequired.value = false;
+    previewBusy.value = false;
     retainedPurchase.value = undefined;
     sourceDemand.value = undefined;
     demandRequestId.value = "";
@@ -236,6 +246,8 @@ function makeInput(): PlanningInput {
       purchaseQuotes.value.some((q) => !purchaseIds.value.includes(q.item_id)))
   )
     throw new Error("请填写采购用途并取得本份入职完整工具需求的可信报价");
+  if (purchaseEnabled.value && !demandRequestId.value.trim() && exceptionRequired.value && !exceptionReason.value.trim())
+    throw new Error("请填写采购例外说明后重新预览。");
   return {
     text: `请按已确认的人事记录和岗位模板为 ${selectedPeople.value.length} 位员工办理入职。${description.value.trim()}`,
     today: localToday(),
@@ -248,6 +260,7 @@ function makeInput(): PlanningInput {
             ? { demand_request_id: demandRequestId.value.trim() }
             : {
                 purpose: purchasePurpose.value,
+                ...(exceptionReason.value.trim() ? { exception_reason: exceptionReason.value.trim() } : {}),
                 expected_total_cents: purchaseQuotes.value.reduce(
                   (sum, q) => sum + q.total_cents,
                   0,
@@ -272,9 +285,9 @@ async function previewPlan() {
     return;
   }
   previewBusy.value = true;
+  const requestedFingerprint = selectionFingerprint.value;
   try {
     const input = makeInput();
-    const requestedFingerprint = selectionFingerprint.value;
     confirmedInput.value = undefined;
     const result = await props.api("/v1/plans/preview", {
       method: "POST",
@@ -299,8 +312,12 @@ async function previewPlan() {
     }
     await nextTick();
   } catch (e) {
-    if (current !== generation) return;
-    plan.value = undefined;
+    if (current !== generation || selectionFingerprint.value !== requestedFingerprint) return;
+    if (e instanceof ApiError && e.status === 409 && e.code === exceptionCode) {
+      rejectConfirmation(exceptionCode);
+      return;
+    }
+    clearConfirmation();
     error.value =
       e instanceof Error ? e.message : "服务端计划预览失败，请重试。";
   } finally {
@@ -313,8 +330,28 @@ onUnmounted(() => {
   generation++;
 });
 
+function clearConfirmation() {
+  plan.value = undefined;
+  confirmedInput.value = undefined;
+  planFingerprint.value = "";
+  automatic.value = false;
+}
+
+function rejectConfirmation(code: string) {
+  clearConfirmation();
+  if (code === exceptionCode) {
+    exceptionRequired.value = true;
+    step.value = 2;
+    error.value = "请核对采购例外说明，再生成计划并重新确认。";
+  } else {
+    step.value = 3;
+    error.value = "原计划已变更或过期，请重新生成并确认服务端计划。";
+  }
+}
+
 async function advance() {
-  if (props.busy || loading.value || previewBusy.value) return;
+  const current = generation;
+  if (props.busy || props.recoveryPending || loading.value || previewBusy.value) return;
   error.value = "";
   if (step.value === 1) {
     if (!selectedIds.value.length) {
@@ -345,6 +382,8 @@ async function advance() {
       auto_execute: true,
       confirmed_plan_digest: plan.value.confirmation_digest,
       auto_confirmation: plan.value.auto_confirmation,
+    }, (code) => {
+      if (current === generation) rejectConfirmation(code);
     });
   }
 }
@@ -391,7 +430,11 @@ watch(
       </li>
     </ol>
     <div class="form-layout">
-      <form class="panel form-body" novalidate @submit.prevent="advance">
+      <div v-if="recoveryPending" class="panel form-body">
+        <p role="status">上次提交结果尚未确认。</p>
+        <button type="button" :disabled="busy" @click="emit('retry')">按原确认重试提交</button>
+      </div>
+      <form v-show="!recoveryPending" class="panel form-body" novalidate @submit.prevent="advance">
         <p v-if="requesterId" class="muted">
           申请人：{{ requesterId }} · 申请部门与代办范围由服务端身份确定
         </p>
@@ -558,7 +601,10 @@ watch(
                   >采购用途<input
                     v-model="purchasePurpose"
                     maxlength="500" /></label
-                ><label
+                ><label>
+                  采购例外说明{{ exceptionRequired ? '（必填）' : '（适用时填写）' }}
+                  <textarea v-model="exceptionReason" maxlength="1000" />
+                </label><label
                   >所需商品（每项一席）<select
                     v-model="purchaseIds"
                     multiple

@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 
 from core.errors import ApprovalError
 from core.graph.contracts import Ref
+from core.procurement.seat_capacity import refund_state
 from core.tools.preview_auth import digest
 
 UNPROVEN = "procurement_order_receipt_unproven"
@@ -107,7 +108,9 @@ async def allocation_checks(conn, row):
     return {e["step_id"]: e for e in events if e["event_key"] == f"allocation_check:{e['step_id']}"}
 
 
-async def checked_effect(conn, row, step, entry, outputs, check, *, evidence=None):
+async def checked_effect(
+    conn, row, step, entry, outputs, check, *, evidence=None, historical=False
+):
     """A check is a historical fact, not a substitute for current supplier evidence."""
     from core.graph.stages import TERMINAL
 
@@ -138,6 +141,8 @@ async def checked_effect(conn, row, step, entry, outputs, check, *, evidence=Non
     )
     if value is None or value["id"] != summary.get("seat_id") or value["item"] != item_id:
         raise ApprovalError(409, UNPROVEN)
+    if historical:
+        return historical_effect(row, step.operation, value, entry["key"], include_value=True)
     return await current_effect(conn, row, step.operation, value, entry["key"], evidence=evidence)
 
 
@@ -247,7 +252,8 @@ async def step_result(
         if (
             value.get("item") != args["item"]
             or value.get("quantity") != args["quantity"]
-            or value.get("refunded_cents")
+            or refund_state(value).blocked
+            or refund_state(value).refunded_count
             or value.get("currency") != expected_currency
             or value.get("total_cents") != args["quantity"] * args["unit_price_cents"]
         ):
@@ -262,27 +268,178 @@ async def step_result(
     return value
 
 
+async def seat_readback(conn, tenant, original, bind_key, *, allow_inactive=False):
+    """Read the current seat and independently approved aftercare in one snapshot."""
+    seat_id = original["id"]
+    rows = await (
+        await conn.execute(
+            "SELECT s.state->'seats'->%s AS seat,COALESCE(v.version,0) AS revision, "
+            "e.tenant,e.operation,e.receipt_key,e.request_id,e.changes,e.after_version, "
+            "r.status_code,r.fingerprint,r.response, "
+            "a.snapshot,a.plan_hash,a.requester,g.decision,g.contract, "
+            "COALESCE(c.id,b.id)::text AS case_id, "
+            "COALESCE(c.source_request_id,b.source_request_id) AS source_request_id, "
+            "COALESCE(c.order_id,f.order_id) AS order_id, "
+            "COALESCE(c.seat_id,f.seat_id) AS seat_id, "
+            "COALESCE(c.requester,b.requester) AS buyer, f.id AS claim_id "
+            "FROM mockcorp_state s "
+            "LEFT JOIN mockcorp_resource_versions v ON v.tenant=s.tenant "
+            "AND v.collection='seats' AND v.resource_id=%s "
+            "LEFT JOIN mockcorp_asset_effects e ON e.tenant=s.tenant AND e.resource_id=%s "
+            "AND e.operation IN ('money.rebind_seat','money.unbind_seat') "
+            "LEFT JOIN mockcorp_receipts r ON r.tenant=e.tenant AND r.key=e.receipt_key "
+            "LEFT JOIN approval_requests a ON a.tenant=e.tenant AND a.id=e.request_id "
+            "LEFT JOIN approval_gates g ON g.request_id=a.id AND g.tenant=a.tenant "
+            "AND g.gate_id='access' "
+            "LEFT JOIN procurement_seat_rebind_cases c ON c.tenant=a.tenant "
+            "AND c.asset_request_id=a.id AND c.status='submitted' "
+            "AND e.operation='money.rebind_seat' "
+            "LEFT JOIN procurement_seat_refund_claims f ON f.tenant=e.tenant "
+            "AND f.asset_request_id=e.request_id AND f.stop_receipt_key=e.receipt_key "
+            "AND f.id::text=a.snapshot->'seat_aftercare'->>'claim_id' "
+            "AND e.operation='money.unbind_seat' "
+            "LEFT JOIN procurement_seat_refund_cases b ON b.id=f.case_id "
+            "WHERE s.tenant=%s ORDER BY e.changes->0->'after_revision', e.receipt_key",
+            (seat_id, seat_id, f"user_binding:{seat_id}", tenant),
+        )
+    ).fetchall()
+    state = rows[0]["seat"] if rows else None
+    if not state or (state.get("active") is not True and not allow_inactive):
+        raise ApprovalError(409, CHANGED)
+    revision = rows[0]["revision"]
+    # A unique original bind creates the resource at revision 1.
+    before, previous_revision = original, 1
+    for effect in rows:
+        if effect["after_version"] is None:
+            continue
+        before, previous_revision = aftercare_after(effect, before, previous_revision, bind_key)
+    if state != before or revision != previous_revision:
+        raise ApprovalError(409, CHANGED)
+    return state, revision
+
+
+def aftercare_after(effect, before, previous_revision, bind_key):
+    operation = effect["operation"]
+    stopped = operation == "money.unbind_seat"
+    seat_id = before["id"]
+    changes = effect["changes"]
+    response = effect["response"] or {}
+    snapshot = effect["snapshot"] or {}
+    decision = effect["decision"] or {}
+    contract = effect["contract"] or {}
+    case = snapshot.get("seat_aftercare") or {}
+    selection = case.get("selection") or {}
+    from core.assets.operations import ASSET_SCHEMAS
+    from core.graph.contracts import PlanStep
+    from core.tools.execution import idempotency_key
+
+    steps = (snapshot.get("plan") or {}).get("steps") or []
+    if len(steps) != 1:
+        raise ApprovalError(409, CHANGED)
+    try:
+        step = PlanStep.model_validate(steps[0])
+        payload = ASSET_SCHEMAS[operation].model_validate(step.arguments).model_dump(mode="json")
+    except (KeyError, ValueError) as exc:
+        raise ApprovalError(409, CHANGED) from exc
+    expected_key = idempotency_key(
+        effect["tenant"], effect["request_id"], effect["plan_hash"], step, step.arguments
+    )
+    if (
+        effect["status_code"] != 200
+        or response.get("operation") != operation
+        or response.get("dry_run") is not False
+        or response.get("diff") != changes
+        or response.get("result") != {"id": seat_id, "version": effect["after_version"]}
+        or digest(changes) != effect["after_version"]
+        or snapshot.get("asset_mode") != "asset_operations_v1"
+        or digest(snapshot) != effect["plan_hash"]
+        or step.operation != operation
+        or payload["resource_id"] != f"user_binding:{seat_id}"
+        or effect["fingerprint"] != digest({"operation": operation, "payload": payload})
+        or effect["receipt_key"] != expected_key
+        or case.get("case_id") != effect["case_id"]
+        or (
+            stopped
+            and (
+                case.get("kind") != "refund_stop"
+                or effect["claim_id"] is None
+                or case.get("claim_id") != effect["claim_id"]
+            )
+        )
+        or case.get("handler") != effect["requester"]
+        or selection.get("request_id") != effect["source_request_id"]
+        or selection.get("requester") != effect["buyer"]
+        or selection.get("order_id") != effect["order_id"]
+        or selection.get("seat_id") != effect["seat_id"]
+        or decision.get("decision") != "approve"
+        or decision.get("plan_hash") != effect["plan_hash"]
+        or decision.get("gate_id") != "access"
+        or not decision.get("actor")
+        or decision["actor"] in {effect["requester"], selection.get("requester")}
+        or not (
+            ({"team_lead.approve", "finance.approve"} if stopped else {"finance.approve"})
+            & set(contract.get("required_capabilities", []))
+        )
+        or selection.get("delivery_receipt_key") != bind_key
+        or selection.get("seat_id") != seat_id
+        or selection.get("order_id") != before["order_id"]
+        or selection.get("item_id") != before["item"]
+        or not isinstance(changes, list)
+        or len(changes) != 1
+        or not isinstance(changes[0], dict)
+    ):
+        raise ApprovalError(409, CHANGED)
+    change = changes[0]
+    after = change.get("after")
+    after_revision = change.get("after_revision")
+    user_id = after.get("user_id") if isinstance(after, dict) else None
+    valid_after = (
+        after == dict(before, active=False)
+        if stopped
+        else isinstance(user_id, str)
+        and bool(user_id)
+        and user_id != before["user_id"]
+        and after == dict(before, user_id=user_id)
+    )
+    if (
+        change.get("collection") != "seats"
+        or change.get("id") != seat_id
+        or change.get("before") != before
+        or before.get("active") is not True
+        or not valid_after
+        or type(after_revision) is not int
+        or after_revision != previous_revision + 1
+        or step.arguments.get("expected_version") != digest([previous_revision, before])
+    ):
+        raise ApprovalError(409, CHANGED)
+    return after, after_revision
+
+
 async def current_effect(conn, row, operation, value, key, *, evidence=None):
     order = operation == "money.create_order"
-    if evidence is None:
-        current = await (
-            await conn.execute(
-                "SELECT state->%s->%s AS value FROM mockcorp_state WHERE tenant=%s",
-                ("orders" if order else "seats", value["id"], row["tenant"]),
-            )
-        ).fetchone()
-        state = (current or {}).get("value") or {}
-    else:
-        state = evidence.seat or {}
-    fields = (
-        ("id", "item", "total_cents", "quantity", "currency")
-        if order
-        else ("id", "item", "order_id", "user_id", "active")
-    )
-    if any(state.get(k) != value[k] for k in fields) or (order and state.get("refunded_cents")):
+    if not order:
+        state, _ = await seat_readback(conn, row["tenant"], value, key, allow_inactive=True)
+        if evidence is not None and evidence.seat != state:
+            raise ApprovalError(409, CHANGED)
+        return historical_effect(row, operation, value, key)
+    current = await (
+        await conn.execute(
+            "SELECT state->'orders'->%s AS value FROM mockcorp_state WHERE tenant=%s",
+            (value["id"], row["tenant"]),
+        )
+    ).fetchone()
+    state = (current or {}).get("value") or {}
+    fields = ("id", "item", "total_cents", "quantity", "currency")
+    if any(state.get(k) != value[k] for k in fields) or refund_state(state).blocked:
         raise ApprovalError(409, CHANGED)
+    return historical_effect(row, operation, value, key)
+
+
+def historical_effect(row, operation, value, key, *, include_value=False):
     common = dict(item_id=value["item"], receipt_key=key, source_id=row["id"])
-    if order:
+    if include_value:
+        common["value"] = value
+    if operation == "money.create_order":
         return dict(
             **common,
             order_id=value["id"],
@@ -303,6 +460,7 @@ async def inspect_effects(
     allocation=False,
     evidence: AllocationEvidence | None = None,
     collect_pending=True,
+    historical=False,
 ):
     """Fold locally proven steps onto verified predecessor evidence, reporting any uncertainty.
 
@@ -318,7 +476,7 @@ async def inspect_effects(
     ):
         raise ApprovalError(409, INVALID)
     inherited = row["snapshot"]["procurement"].get("source_revision")
-    reason = CHANGED if inherited != previous else None
+    reason = CHANGED if not historical and inherited != previous else None
     issues = evidence.anomalies if evidence is not None else set()
     if reason:
         issues.add(reason)
@@ -350,7 +508,9 @@ async def inspect_effects(
             if allocation and counts[step.id] > 1:
                 raise ApprovalError(409, UNPROVEN)
             if check:
-                effect = await checked_effect(conn, row, step, entry, outputs, check)
+                effect = await checked_effect(
+                    conn, row, step, entry, outputs, check, historical=historical
+                )
                 if effect:
                     seats[effect["seat_id"]] = effect
                     outputs[step.id] = {"id": effect["seat_id"]}
@@ -366,7 +526,17 @@ async def inspect_effects(
             if value is None:
                 continue
             if step.operation in {"money.create_order", "money.bind_seat"}:
-                effect = await current_effect(conn, row, step.operation, value, entry["key"])
+                if (
+                    step.operation == "money.bind_seat"
+                    and historical
+                    and (value["order_id"], value["item"]) != binding_target(row, step, outputs)
+                ):
+                    raise ApprovalError(409, UNPROVEN)
+                effect = (
+                    historical_effect(row, step.operation, value, entry["key"], include_value=True)
+                    if historical
+                    else await current_effect(conn, row, step.operation, value, entry["key"])
+                )
                 (orders if step.operation == "money.create_order" else seats)[value["id"]] = effect
             outputs[step.id] = entry["result"]
         except ApprovalError as exc:

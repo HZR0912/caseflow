@@ -67,6 +67,33 @@ CONTEXT_PRICE = re.compile(
 SKU = re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*-seat(?![A-Za-z0-9_-])", re.I)
 APPROVAL = re.compile(r"签字|谁(?:来|能|负责|可以)?(?:审|批)|审批|批准|复核|双审|门槛|阈值")
 APPROVAL_SCOPE = re.compile(r"采购|购买|买软件|整单|财务|主管|金额|高额|门槛|阈值")
+AMOUNT_SECTION = "采购金额分级"
+POLICY_PREAMBLE = r"(?:(?:请问|请说明|想问|顺便问(?:一下|下)?)\s*[, :]?\s*)?"
+PROCUREMENT_SCOPE = re.compile(
+    rf"(?:软件|席位)(?:的)?(?:采购|购买)|(?:采购|购买|买)\s*(?:软件|席位|许可|订阅)|"
+    rf"^{POLICY_PREAMBLE}(?:采购|整单)(?=的?(?:审批|金额|高额|总价|总额|门槛|阈值))"
+)
+APPROVAL_AMOUNT = re.compile(r"金额|高额|总价|总额|多少(?:钱|元)")
+APPROVAL_LIMIT = r"审批(?:的)?(?:金额)?(?:门槛|阈值)"
+OTHER_APPROVAL_SCOPE = re.compile(
+    r"报销|退款|退费|退订|差旅|入职|离职|库存|空席|"
+    r"席位(?:上限|数量|限制|门槛)|时限|期限|多久|有效期|准入|资质"
+)
+AMOUNT_CITATION = re.compile(rf"(?: · | > )(?:第\s*\d+\s*条\s+)?{AMOUNT_SECTION}（[^）]+）$")
+BLOCKED_PROCUREMENT_POLICY_QUERY = "软件采购金额分级与审批制度原文"
+POLICY_ASK = re.compile(
+    r"^(?:(?:另外|另|顺便|同时|也|还)\s*)?(?:我\s*)?(?:想|要|请)?\s*"
+    r"(?:问|咨询|了解|查|说明|解释|告知)(?:一下|下)?\s*[, :]?\s*"
+)
+POLICY_QUESTION_END = re.compile(
+    r"(?:多少(?:钱|元)?|什么|几(?:档|级|元)|怎么(?:分级|划分|算)|吗|呢)$"
+)
+NON_REQUESTED_POLICY = re.compile(
+    r"(?:别|不(?:用|必|要|想|需要)|无需|先不|暂不)\s*(?:再|去|帮我)?\s*"
+    r"(?:查|问|咨询|了解|说明|回答|管)|"
+    r"问过|转述|引用|听说|(?:同事|别人|有人|他们|对方|他|她)[^,]{0,12}(?:问|说|提到|想知道)"
+)
+POLICY_QUOTE = re.compile(r"“[^”]*”|「[^」]*」|『[^』]*』|‘[^’]*’|\"[^\"]*\"|'[^']*'")
 
 
 class Inquiry(StrictModel):
@@ -118,6 +145,44 @@ def approval_question(text: str) -> bool:
         and (APPROVAL_SCOPE.search(text) or MONEY.search(text))
         and not re.search(r"退款|退费|退订", text)
     )
+
+
+def amount_approval_question(text: str) -> bool:
+    if OTHER_APPROVAL_SCOPE.search(text):
+        return False
+    if PROCUREMENT_SCOPE.search(text):
+        return bool(
+            AMOUNT_SECTION in text
+            or re.search(APPROVAL_LIMIT, text)
+            or (APPROVAL.search(text) and (APPROVAL_AMOUNT.search(text) or MONEY.search(text)))
+        )
+    # In the procurement policy endpoint, an unqualified approval threshold can refer
+    # to amount grading; neither "审批" nor "门槛" alone is enough.
+    return (
+        re.fullmatch(rf"{POLICY_PREAMBLE}{APPROVAL_LIMIT}\s*(?:是?多少|是什么|呢)?[?。!]*", text)
+        is not None
+    )
+
+
+def explicit_amount_approval_inquiry(text: str) -> str | None:
+    """Identify an independent, affirmative amount-policy ask in the current turn only."""
+    text = POLICY_QUOTE.sub("…", normalize(text))
+    for sentence in re.split(r"[。;!?]", text):
+        if NON_REQUESTED_POLICY.search(sentence):
+            continue
+        # Try the full sentence and comma-delimited tails; a separate ask can follow a write.
+        # Preserve commas inside amounts and the gap between a prompt and its question.
+        offsets = (0, *(m.end() for m in re.finditer(r"(?<![0-9]),|,(?![0-9])", sentence)))
+        for offset in offsets:
+            clause = sentence[offset:].strip()
+            question, prompted = POLICY_ASK.subn("", clause, count=1)
+            if (
+                (prompted or POLICY_QUESTION_END.search(question))
+                and not WRITE_INTENT.search(question)
+                and amount_approval_question(question)
+            ):
+                return BLOCKED_PROCUREMENT_POLICY_QUERY
+    return None
 
 
 def bounded_policy_history(text, context) -> str | None:
@@ -341,14 +406,15 @@ async def policy_result(body: Inquiry, request, subject, service, *, history=Non
     if not decision.allow:
         return result(body.topic, "denied")
     rewritten = rewrite_policy_query(body.text, history)
-    approval = approval_question(normalize(rewritten or body.text))
+    approval = amount_approval_question(normalize(rewritten or body.text))
+    extra = AMOUNT_SECTION if approval else rewritten
     try:
         items = await verified_excerpts(
             body.text,
             subject,
             request=request,
             doc_keys=["procurement-seat"],
-            extra_queries=(rewritten,) if rewritten else None,
+            extra_queries=(extra,) if extra else None,
         )
     except HTTPException as exc:
         if exc.status_code == 503:
@@ -356,6 +422,9 @@ async def policy_result(body: Inquiry, request, subject, service, *, history=Non
         if exc.status_code in (404, 409):
             return result(body.topic, "incomplete")
         raise
+    if approval:
+        # verified_excerpts checks the source span and only searches effective versions.
+        items = [item for item in items if AMOUNT_CITATION.search(item["citation"])]
     if not items:
         return result(body.topic, "empty")
     payload = {"items": items}
@@ -409,6 +478,13 @@ async def inquiry_result(
         raise
     except (httpx.TransportError, psycopg.Error):
         return result(body.topic, "unavailable")
+
+
+async def blocked_procurement_policy_inquiry(request, subject, service) -> dict:
+    """Read the same authorized policy regardless of the rejected recipient or proposed edits."""
+    return await inquiry_result(
+        Inquiry(topic="policy", text=BLOCKED_PROCUREMENT_POLICY_QUERY), request, subject, service
+    )
 
 
 @router.post("/inquiries")

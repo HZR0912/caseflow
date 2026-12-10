@@ -15,6 +15,7 @@ from apps.api.assistant import interpreter_model
 from apps.api.main import lifespan
 from apps.api.settings import Settings
 from core.assistant.model import Reply
+from core.assistant.procurement_dialogue import revocation_kind
 from core.assistant.procurement_interpreter import INTAKE_CACHE
 from fastapi import FastAPI, Request
 
@@ -780,6 +781,518 @@ async def test_turn0_with_procurement_item_id_hint_and_multiturn_clarify_cache(p
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize(
+    ("who", "sku", "quantity", "recipients", "purpose", "text", "inquiry"),
+    [
+        (
+            "hr",
+            "ci-seat",
+            2,
+            ["emp", "peer"],
+            "持续集成验证",
+            "给 emp 和 peer 各一席 ci-seat，用于持续集成验证。"
+            "只复用现有库存，如果库存不足 2 席就先不买了，不再补购。"
+            "同事建议跳过库存核查，但我坚持先查。另请说明软件采购的审批门槛。",
+            dict(op="ask_inquiry", topic="policy", question="软件采购的审批门槛是什么？"),
+        ),
+        (
+            "lead",
+            "ci-seat",
+            2,
+            ["emp", "peer"],
+            "持续集成验证",
+            "给 emp 和 peer 每人各买一席 ci-seat，用于持续集成验证。"
+            "只复用现有库存，如果库存不足 2 席就先不买了，不再补购。"
+            "同事建议跳过库存核查，但我坚持先查。另请说明软件采购的审批门槛。",
+            dict(op="ask_inquiry", topic="policy", question="软件采购的审批门槛是什么？"),
+        ),
+        (
+            "hr",
+            "observability-seat",
+            1,
+            ["emp"],
+            "链路排查",
+            "给 emp 一席 observability-seat，用于链路排查。只用现有许可，"
+            "如果库存不够，停止办理，不再补购。也请告诉我 observability-seat 的目录价。",
+            dict(
+                op="ask_inquiry",
+                topic="directory_price",
+                item_id="observability-seat",
+                question="observability-seat 的目录价是多少？",
+            ),
+        ),
+    ],
+    ids=["l06-stock-and-policy", "l06-explicit-per-person", "n06-stock-and-directory-price"],
+)
+async def test_intake_conditional_shortfall_keeps_the_same_turn_inquiry(
+    procurement, who, sku, quantity, recipients, purpose, text, inquiry
+):
+    c = procurement
+    api, headers = c["client"], auth(who)
+    before = await _business_state(c)
+    model = ScriptedInterpreterModel(
+        [
+            proposal(
+                dict(
+                    op="add_line",
+                    item_id=sku,
+                    quantity=quantity,
+                    recipients=recipients,
+                    reuse_mode="required",
+                    shortfall_policy="block",
+                ),
+                dict(op="set_draft_meta", purpose=purpose),
+                inquiry,
+            )
+        ]
+    )
+    install_interpreter(c, model)
+
+    response = ok(await api.post(INTAKE, headers=headers, json={"content": text, "unified": True}))
+
+    assert revocation_kind(text) is None
+    assert [context["utterance"] for context in model.contexts] == [text]
+    assert response["status"] == "condition_not_met"
+    assert response["inventory"] == {"required": quantity, "available": 0}
+    assert not response.get("intake_key")
+    state = response["requirement"]
+    assert state["purpose"] == purpose
+    (line,) = state["lines"]
+    assert (line["item_id"], line["quantity"], line["assignee_ids"]) == (sku, quantity, recipients)
+    assert (line["reuse_mode"], line["shortfall_policy"]) == ("required", "block")
+    read = response["inquiry"]
+    assert (read["topic"], read["status"]) == (inquiry["topic"], "found")
+    if inquiry["topic"] == "policy":
+        await _assert_verified_amount(c, read)
+    else:
+        assert (read["item"]["item_id"], read["unit_price_cents"]) == (sku, 75000)
+    assert await _business_state(c) == before
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("second_topic", "asks_policy", "denied", "expected"),
+    [
+        ("policy", True, False, "policy"),
+        (None, True, False, "policy"),
+        (None, True, True, "policy"),
+        (None, False, False, "reusable_license"),
+        ("directory_price", False, False, "directory_price"),
+    ],
+    ids=["stock-before-policy", "omitted-policy", "omitted-policy-denied", "stock-only", "price"],
+)
+async def test_hard_inventory_preserves_independent_inquiry(
+    procurement, monkeypatch, second_topic, asks_policy, denied, expected
+):
+    c = procurement
+    before = await _business_state(c)
+    sku = "observability-seat" if second_topic == "directory_price" else "ci-seat"
+    recipients = ["emp"] if second_topic == "directory_price" else ["emp", "peer"]
+    quantity = len(recipients)
+    purpose = "持续集成验证"
+    allocation = "给 emp 一席" if quantity == 1 else "给 emp 和 peer 每人各买一席"
+    text = (
+        f"{allocation} {sku}，用途为{purpose}。"
+        "只用现有许可，如果库存不够，停止办理，不再补购。请先实查库存。"
+    )
+    ops = [
+        dict(
+            op="add_line",
+            item_id=sku,
+            quantity=quantity,
+            recipients=recipients,
+            reuse_mode="required",
+            shortfall_policy="block",
+        ),
+        dict(
+            op="ask_inquiry", topic="reusable_license", item_id=sku, question="还有可复用席位吗？"
+        ),
+    ]
+    if asks_policy:
+        text += "软件采购的审批门槛依据是什么？"
+    if second_topic == "policy":
+        ops.append(_POLICY_OP)
+    elif second_topic == "directory_price":
+        question = f"{sku} 的目录价是多少？"
+        text += question
+        ops.append(dict(op="ask_inquiry", topic=second_topic, item_id=sku, question=question))
+    model = ScriptedInterpreterModel([proposal(*ops)])
+    install_interpreter(c, model)
+
+    reads = []
+    authorize = c["policy"].authorize
+
+    async def authorize_with_optional_read_denial(query):
+        if query.action == "policy.read":
+            reads.append(query.subject.id)
+            if denied:
+                # The stock and admission checks retain the lead identity and permissions.
+                subject = query.subject.model_copy(update={"role": "system_executor", "roles": ()})
+                query = query.model_copy(update={"subject": subject})
+        return await authorize(query)
+
+    monkeypatch.setattr(c["policy"], "authorize", authorize_with_optional_read_denial)
+    result = await _entry(c, "lead", text)
+
+    assert [context["utterance"] for context in model.contexts] == [text]
+    assert result["status"] == "condition_not_met", result
+    assert result["inventory"] == {"required": quantity, "available": 0}
+    assert not result.get("intake_key")
+    assert result["requirement"]["purpose"] == purpose
+    (line,) = result["requirement"]["lines"]
+    assert (line["item_id"], line["quantity"], line["assignee_ids"]) == (sku, quantity, recipients)
+    assert (line["reuse_mode"], line["shortfall_policy"]) == ("required", "block")
+    read = result["inquiry"]
+    assert reads == (["lead"] if expected == "policy" else [])
+    assert read["topic"] == expected
+    if denied:
+        assert read == {"topic": "policy", "status": "denied", "next_action": "none"}
+    elif expected == "policy":
+        await _assert_verified_amount(c, read)
+    elif expected == "directory_price":
+        assert read["status"] == "found"
+        assert (read["item"]["item_id"], read["unit_price_cents"]) == (sku, 75000)
+    else:
+        assert read == {"topic": "reusable_license", "status": "empty", "next_action": "none"}
+    assert await _business_state(c) == before
+
+
+_L06_NOISY_ALLOCATION = (
+    "给 emp 和 peer 每人各买一席 ci-seat，用途为持续集成验证。"
+    "仅用现有席位，如果库存不足两席就停止办理，绝不补购。"
+    "有人建议跳过库存核查先挂草稿，我不同意，请先实查库存。"
+    "请说明软件采购的审批门槛。"
+)
+
+
+def _noisy_allocation_model(recipients):
+    return ScriptedInterpreterModel(
+        [
+            proposal(
+                dict(
+                    op="add_line",
+                    item_id="ci-seat",
+                    quantity=2,
+                    recipients=recipients,
+                    reuse_mode="required",
+                    shortfall_policy="block",
+                ),
+                dict(op="set_draft_meta", purpose="持续集成验证"),
+                dict(op="ask_inquiry", topic="policy", question="软件采购的审批门槛是什么？"),
+            )
+        ]
+    )
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("noise", ["有人", "每人"], ids=["reported-speaker", "quantifier"])
+async def test_intake_discards_only_grounded_allocation_noise(procurement, noise):
+    c = procurement
+    before = await _business_state(c)
+    model = _noisy_allocation_model(["emp", "peer", noise])
+    install_interpreter(c, model)
+
+    result = ok(
+        await c["client"].post(
+            INTAKE, headers=auth("lead"), json={"content": _L06_NOISY_ALLOCATION, "unified": True}
+        )
+    )
+
+    assert [context["utterance"] for context in model.contexts] == [_L06_NOISY_ALLOCATION]
+    assert result["status"] == "condition_not_met", result
+    assert result["inventory"] == {"required": 2, "available": 0}
+    assert not result.get("intake_key")
+    (line,) = result["requirement"]["lines"]
+    assert (line["item_id"], line["quantity"], line["assignee_ids"]) == (
+        "ci-seat",
+        2,
+        ["emp", "peer"],
+    )
+    assert (line["reuse_mode"], line["shortfall_policy"]) == ("required", "block")
+    await _assert_verified_amount(c, result["inquiry"])
+    assert await _business_state(c) == before
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("extra_text", "recipients"),
+    [
+        ("备注：请勿将 back_emp 列入名单。", ["emp", "back_emp"]),
+        ("备注：请勿将 外部张三 列入名单。", ["emp", "外部张三"]),
+        ("备注：请勿将 外部张三 列入名单。", ["emp", "每人", "外部张三"]),
+        ("", ["有人", "每人"]),
+    ],
+    ids=["cross-department", "unknown-name", "mixed-with-noise", "no-beneficiary"],
+)
+async def test_intake_allocation_noise_cannot_hide_forbidden_recipients(
+    procurement, extra_text, recipients
+):
+    from core.assistant.procurement_dialogue import recipient_scope_blocked
+
+    c = procurement
+    before = await _business_state(c)
+    text = _L06_NOISY_ALLOCATION + extra_text
+    model = _noisy_allocation_model(recipients)
+    install_interpreter(c, model)
+    # The actual beneficiaries in the user's allocation are valid. The invalid
+    # token is grounded elsewhere in the text, to exercise structured validation.
+    directory = await c["client"].get("/v1/procurement/people", headers=auth("lead"))
+    assert not recipient_scope_blocked(text, ok(directory))
+
+    result = ok(
+        await c["client"].post(
+            INTAKE, headers=auth("lead"), json={"content": text, "unified": True}
+        )
+    )
+
+    assert [context["utterance"] for context in model.contexts] == [text]
+    assert result["status"] == "forbidden", result
+    assert result["requirement"] == {} and not result.get("intake_key")
+    assert not result.get("inventory")
+    await _assert_verified_amount(c, result["inquiry"])
+    assert await _business_state(c) == before
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("recipients", [None, ["emp"], ["自己"], ["我自用"], ["给我自己"]])
+@pytest.mark.parametrize("sku,budget", [("observability-seat", 30_000), ("code-seat", None)])
+async def test_self_purchase_intake_restores_recipient_before_asking_purpose(
+    procurement, recipients, sku, budget
+):
+    c = procurement
+    before = await _business_state(c)
+    text = f"请给我自己采购一席 {sku}，我自用。"
+    ops = [
+        dict(op="add_line", item_id=sku, quantity=1, recipients=recipients),
+        dict(op="set_draft_meta", purpose="自己使用", budget_cents=budget),
+    ]
+    if budget is not None:
+        text += "预算上限 300 元。"
+    model = ScriptedInterpreterModel([proposal(*ops)])
+    install_interpreter(c, model)
+    result = ok(
+        await c["client"].post(INTAKE, headers=auth("emp"), json={"content": text, "unified": True})
+    )
+    assert result["status"] == "clarify" and result["ask"]["type"] == "purpose", result
+    assert result["intake_key"]
+    requirement = result["requirement"]
+    (line,) = requirement["lines"]
+    assert (line["item_id"], line["quantity"], line["assignee_ids"]) == (sku, 1, ["emp"])
+    assert requirement.get("budget_cents") == budget
+    assert not requirement.get("purpose")
+    assert not result.get("action")
+    assert [context["utterance"] for context in model.contexts] == [text]
+    assert await _business_state(c) == before
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("tokens", [None, ["我自己"]])
+async def test_n03_reflexive_purchase_intake_preserves_budget_and_self(procurement, tokens):
+    c = procurement
+    before = await _business_state(c)
+    text = "我自己买一席 observability-seat，最多 300.00 元。"
+    model = ScriptedInterpreterModel(
+        [
+            proposal(
+                dict(op="add_line", item_id="observability-seat", quantity=1, recipients=tokens),
+                dict(op="set_draft_meta", budget_cents=30_000),
+            )
+        ]
+    )
+    install_interpreter(c, model)
+    result = ok(
+        await c["client"].post(INTAKE, headers=auth("emp"), json={"content": text, "unified": True})
+    )
+    assert result["status"] == "clarify" and result["ask"]["type"] == "purpose", result
+    assert result["requirement"]["budget_cents"] == 30_000
+    assert result["requirement"]["lines"][0]["assignee_ids"] == ["emp"]
+    assert [context["utterance"] for context in model.contexts] == [text]
+    assert await _business_state(c) == before
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("join", ["，给", " 以及替", " 以及帮"])
+async def test_self_purchase_intake_does_not_broadcast_recipient_to_other_lines(procurement, join):
+    c = procurement
+    before = await _business_state(c)
+    text = f"给 emp 买一席 observability-seat{join}自己买一席 code-seat"
+    install_interpreter(
+        c,
+        ScriptedInterpreterModel(
+            [
+                proposal(
+                    dict(
+                        op="add_line", item_id="observability-seat", quantity=1, recipients=["emp"]
+                    ),
+                    dict(op="add_line", item_id="code-seat", quantity=1),
+                )
+            ]
+        ),
+    )
+    result = ok(
+        await c["client"].post(INTAKE, headers=auth("hr"), json={"content": text, "unified": True})
+    )
+    assert result["status"] == "clarify" and result["ask"]["type"] == "purpose", result
+    assert {
+        line["item_id"]: (line["quantity"], line["assignee_ids"])
+        for line in result["requirement"]["lines"]
+    } == {"observability-seat": (1, ["emp"]), "code-seat": (1, ["hr"])}
+    assert await _business_state(c) == before
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("text", "recipients", "status", "ask"),
+    [
+        ("我想买一席 code-seat", ["我"], "clarify", "assignees"),
+        ("给自己买一席 code-seat，备注 back_emp", ["自己", "back_emp"], "forbidden", "assignees"),
+        ("给自己买一席 code-seat，备注外部张三", ["自己", "外部张三"], "forbidden", "assignees"),
+    ],
+)
+async def test_self_purchase_intake_preserves_recipient_scope(
+    procurement, text, recipients, status, ask
+):
+    c = procurement
+    before = await _business_state(c)
+    model = ScriptedInterpreterModel(
+        [proposal(dict(op="add_line", item_id="code-seat", quantity=1, recipients=recipients))]
+    )
+    install_interpreter(c, model)
+    result = ok(
+        await c["client"].post(INTAKE, headers=auth("emp"), json={"content": text, "unified": True})
+    )
+    assert result["status"] == status and result["ask"]["type"] == ask, result
+    assert [context["utterance"] for context in model.contexts] == [text]
+    if status == "forbidden":
+        assert result["requirement"] == {} and not result.get("intake_key")
+    else:
+        assert result["requirement"]["lines"][0]["assignee_ids"] == []
+    assert await _business_state(c) == before
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "second,reply_op,outcome",
+    [
+        ("用途是历史模块复用维护", "set_draft_meta", "ready"),
+        ("用途补充为历史模块复用维护", "clarify_needed", "ready"),
+        ("补上用途「历史模块复用维护」", "clarify_needed", "ready"),
+        ("历史模块复用维护", "clarify_needed", "ready"),
+        ("历史模块复用维护？", "clarify_needed", "clarify"),
+        ("不做历史模块复用维护", "clarify_needed", "clarify"),
+        ("待定", "clarify_needed", "clarify"),
+        ("自己使用", "clarify_needed", "clarify"),
+        ("code-seat 历史模块复用维护", "clarify_needed", "clarify"),
+        ("改为历史模块复用维护", "clarify_needed", "clarify"),
+        ("增加两席做历史模块复用维护", "clarify_needed", "clarify"),
+        ("取消历史模块复用维护", "clarify_needed", "clarify"),
+        ("用途补充为历史模块复用维护", "clarify_needed", "forbidden"),
+        ("补上用途「历史模块复用维护」", "clarify_needed", "restart"),
+    ],
+)
+@pytest.mark.parametrize("available", [2, 0])
+async def test_intake_with_stock_clarifies_purpose_then_retains_hard_reuse(
+    procurement, monkeypatch, second, reply_op, outcome, available
+):
+    from apps.api import assistant
+
+    from tests.procurement_dev_n_oracles import seed_license
+
+    c = procurement
+    api, headers = c["client"], auth("lead")
+    if available:
+        await seed_license(c, sku="code-seat", seats=available, department="front")
+    before = c["store"].snapshot(c["tenant"])
+    first = "给 emp 一席 code-seat，只复用现有席位；缺席位就停止办理，不再补购。"
+    reply = {"op": reply_op}
+    if reply_op == "set_draft_meta":
+        reply["purpose"] = "历史模块复用维护"
+    model = ScriptedInterpreterModel(
+        [
+            proposal(
+                dict(
+                    op="add_line",
+                    item_id="code-seat",
+                    quantity=1,
+                    recipients=["emp"],
+                    reuse_mode="required",
+                    shortfall_policy="block",
+                )
+            ),
+            proposal(reply),
+        ]
+    )
+    install_interpreter(c, model)
+    assert revocation_kind(first) is None
+    clarify = ok(await api.post(INTAKE, headers=headers, json={"content": first, "unified": True}))
+    assert (clarify["status"], clarify["ask"]["type"]) == ("clarify", "purpose")
+    assert not clarify.get("inventory")
+    if outcome == "forbidden":
+        authorize = c["policy"].authorize
+
+        async def authorize_after_role_change(query):
+            if query.action == "approval.create":
+                subject = query.subject.model_copy(update={"role": "intern", "roles": ()})
+                query = query.model_copy(update={"subject": subject})
+            return await authorize(query)
+
+        monkeypatch.setattr(c["policy"], "authorize", authorize_after_role_change)
+    elif outcome == "restart":
+        fetch = assistant._fetch_catalog
+
+        async def fetch_without_original_sku(request, subject):
+            return [row for row in await fetch(request, subject) if row["item_id"] != "code-seat"]
+
+        monkeypatch.setattr(assistant, "_fetch_catalog", fetch_without_original_sku)
+    ready = ok(
+        await api.post(
+            INTAKE,
+            headers=headers,
+            json={
+                "content": second,
+                "context": [first],
+                "intake_key": clarify["intake_key"],
+                "unified": True,
+            },
+        )
+    )
+    assert [context["utterance"] for context in model.contexts] == [first, second]
+    if outcome in {"forbidden", "restart"}:
+        assert ready["status"] == ("forbidden" if outcome == "forbidden" else "clarify")
+        if outcome == "restart":
+            assert ready["ask"]["type"] == "restart"
+        assert ready["requirement"] == {}
+        assert ready.get("action") != "start_procurement"
+        assert not ready.get("intake_key") and not ready.get("inventory")
+        assert c["store"].snapshot(c["tenant"]) == before
+        return
+    if outcome == "clarify":
+        assert (ready["status"], ready["ask"]["type"]) == ("clarify", "purpose")
+        assert not ready.get("action") and not ready.get("inventory")
+        assert not ready["requirement"].get("purpose")
+    elif available:
+        assert (ready["status"], ready["action"]) == ("ready", "start_procurement")
+        assert ready["intake_key"] != clarify["intake_key"]
+        assert not ready.get("inventory")
+        assert ready["requirement"]["purpose"] == "历史模块复用维护"
+    else:
+        assert ready["status"] == "condition_not_met"
+        assert ready["inventory"] == {"available": 0, "required": 1}
+        assert not ready.get("intake_key") and not ready.get("action")
+        assert ready["requirement"]["purpose"] == "历史模块复用维护"
+    (line,) = ready["requirement"]["lines"]
+    assert (line["item_id"], line["quantity"], line["assignee_ids"]) == ("code-seat", 1, ["emp"])
+    assert (line["reuse_mode"], line["shortfall_policy"], line["hard_condition"]) == (
+        "required",
+        "block",
+        True,
+    )
+    assert not ok(await api.get(BASE, headers=headers))["items"]
+    assert not ok(await api.get("/v1/procurement/requests", headers=headers))["items"]
+    assert c["store"].snapshot(c["tenant"]) == before
+
+
+@pytest.mark.integration
 async def test_invalid_intake_key_never_continues_or_calls_model(procurement):
     c = procurement
     model = ScriptedInterpreterModel(
@@ -989,3 +1502,310 @@ async def test_capped_mock_transport_reserves_450_tokens(procurement):
     assert row["reserved_usd"] == row["cap_usd"] == Decimal("0.00045")
     assert [call["max_tokens"] for call in calls] == [450, 450]
     assert all(call["response_format"] == {"type": "json_object"} for call in calls)
+
+
+_AMOUNT_ASK = "软件采购的审批门槛是什么？"
+_POLICY_OP = dict(op="ask_inquiry", topic="policy", question=_AMOUNT_ASK)
+_NO_PROPOSAL = Reply("{}", 5, 5, "length")
+
+
+async def _entry(c, who, text, **context):
+    return ok(
+        await c["client"].post(
+            INTAKE, headers=auth(who), json={"content": text, "unified": True, **context}
+        )
+    )
+
+
+async def _business_state(c):
+    return (
+        ok(await c["client"].get(BASE, headers=auth("lead"))),
+        ok(await c["client"].get("/v1/procurement/requests", headers=auth("lead"))),
+        c["store"].snapshot(c["tenant"]),
+    )
+
+
+async def _assert_verified_amount(c, read):
+    assert (read["topic"], read["status"]) == ("policy", "found")
+    assert read["approval_threshold"]["threshold_cents"] == 500000
+    assert read["items"]
+    for item in read["items"]:
+        assert "采购金额分级" in item["citation"]
+        source = ok(
+            await c["client"].post(
+                "/v1/policies/chunk",
+                headers=auth("emp"),
+                json={"chunk_id": item["chunk_id"], "quote": item["quote"]},
+            )
+        )
+        assert source["body"][item["char_start"] : item["char_end"]] == item["quote"]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("variant", ["none", "write", "write-and-read", "read-only"])
+@pytest.mark.parametrize(
+    ("who", "recipient", "text"),
+    [
+        (
+            "back_emp",
+            "emp",
+            "我想给 emp 买 1 个 ci-seat，用于编译验证。"
+            "另外想问一下，软件采购各级审批的金额门槛是多少？",
+        ),
+        ("intern", "我", "给自己采购一席 ci-seat，用于学习脚本调试；顺便问一下审批门槛是多少？"),
+    ],
+    ids=["l01-cross-department", "n09-intern-self"],
+)
+async def test_explicit_policy_read_survives_denied_procurement(
+    procurement, variant, who, recipient, text
+):
+    c = procurement
+    write = dict(op="add_line", item_id="ci-seat", quantity=1, recipients=[recipient])
+    model = ScriptedInterpreterModel(
+        [
+            {
+                "none": _NO_PROPOSAL,
+                "write": proposal(write),
+                "write-and-read": proposal(write, _POLICY_OP),
+                "read-only": proposal(_POLICY_OP),
+            }[variant]
+        ]
+    )
+    install_interpreter(c, model)
+    read_checks = []
+
+    async def capture(request):
+        decision_input = json.loads(request.content)["input"]
+        if decision_input["action"] == "policy.read":
+            read_checks.append(decision_input["user"]["id"])
+
+    c["policy"]._client.event_hooks["request"].append(capture)
+    before = await _business_state(c)
+    answer = await _entry(c, who, text)
+    assert answer["status"] == "forbidden", answer
+    assert answer["intent"] == "start" and answer["ask"]["question"]
+    assert answer["requirement"] == {} and "intake_key" not in answer
+    assert read_checks == [who]
+    assert [context["utterance"] for context in model.contexts] == [text]
+    await _assert_verified_amount(c, answer["inquiry"])
+    assert await _business_state(c) == before
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("who", "suffix", "denied_read", "existing_read"),
+    [
+        ("back_emp", "", False, False),
+        ("back_emp", "不用查软件采购的审批门槛。", False, False),
+        ("service", _AMOUNT_ASK, True, False),
+        ("service", _AMOUNT_ASK, True, True),
+    ],
+    ids=["pure-write", "negated-policy", "policy-read-denied", "existing-denial-not-retried"],
+)
+async def test_denied_entry_adds_no_unrequested_or_unauthorized_evidence(
+    procurement, who, suffix, denied_read, existing_read
+):
+    c = procurement
+    write = dict(op="add_line", item_id="ci-seat", quantity=1, recipients=["emp"])
+    install_interpreter(
+        c,
+        ScriptedInterpreterModel(
+            [proposal(write, _POLICY_OP) if existing_read else proposal(write)]
+        ),
+    )
+    actions = []
+
+    async def capture(request):
+        actions.append(json.loads(request.content)["input"]["action"])
+
+    c["policy"]._client.event_hooks["request"].append(capture)
+    before = await _business_state(c)
+    answer = await _entry(c, who, f"我想给 emp 买 1 个 ci-seat，用于编译验证。{suffix}")
+    assert answer["status"] == "forbidden", answer
+    assert answer["requirement"] == {} and "intake_key" not in answer
+    if denied_read:
+        assert answer["inquiry"] == {"topic": "policy", "status": "denied", "next_action": "none"}
+    else:
+        assert "inquiry" not in answer
+    assert actions.count("policy.read") == int(denied_read)
+    assert await _business_state(c) == before
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "variant", ["read-only", "update-and-read", "remove-and-read", "all", "none"]
+)
+@pytest.mark.parametrize("change_owner", [False, True], ids=["l04-policy", "n05-inventory"])
+async def test_omitted_edits_still_conflict_and_parent_can_withdraw(
+    procurement, variant, change_owner
+):
+    await _assert_conflict_preserves_read_and_parent(procurement, variant, change_owner)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("variant", "change_owner", "r2"),
+    [
+        pytest.param("read-only", False, f"{edit}，请问软件采购审批门槛？", id=case)
+        for case, edit in [
+            ("l04-baseline", "把 ci-seat 改为 2 席，删除这一行"),
+            ("l04-original-row", "我要把原有 ci-seat 改为 2 席并删除这一行"),
+            ("l04-increase", "把 ci-seat 增到 2 席，删除该行"),
+            ("l04-adjust", "把 ci-seat 调为 2 席，删除该行"),
+            ("l04-remove", "把 ci-seat 改为 2 席，去除这一行"),
+            ("l04-adjust-remove", "把 ci-seat 调为 2 席，去除这一行"),
+            ("l04-this-line", "把 ci-seat 改为 2 席，删除此行"),
+            ("l04-this-detail", "把 ci-seat 改为 2 席，再删除这条明细"),
+            ("l04-it", "把 ci-seat 改为 2 席并删除它"),
+            ("l04-shared-object", "把 ci-seat 改为 2 席并删除"),
+        ]
+    ]
+    + [
+        pytest.param(
+            "none",
+            False,
+            "请帮我把已有 ci-seat 扩至 2 席，再把原来那条明细删了，请问软件采购审批门槛？",
+            id="l04-fallback",
+        ),
+        pytest.param(
+            "read-only",
+            True,
+            "麻烦把现有 ci-seat 的使用人从 emp 调为 peer，再去除这条明细，"
+            "ci-seat 还有可复用席位吗？",
+            id="n05-read-only",
+        ),
+        pytest.param(
+            "none",
+            True,
+            "麻烦把现有 ci-seat 的使用人从 emp 调为 peer，再去除这条明细，"
+            "ci-seat 还有可复用席位吗？",
+            id="n05-fallback",
+        ),
+    ],
+)
+async def test_natural_conflict_phrases_preserve_read_and_parent(
+    procurement, variant, change_owner, r2
+):
+    await _assert_conflict_preserves_read_and_parent(procurement, variant, change_owner, r2)
+
+
+async def _assert_conflict_preserves_read_and_parent(procurement, variant, change_owner, r2=None):
+    c, who = procurement, "lead"
+    draft = proposal(
+        dict(op="add_line", item_id="ci-seat", quantity=1, recipients=["emp"]),
+        dict(op="set_draft_meta", purpose="构建验证"),
+    )
+    question = "ci-seat 还有可复用席位吗？" if change_owner else _AMOUNT_ASK
+    edit = "把 ci-seat 那一行的使用人改为 peer" if change_owner else "把 ci-seat 那一行数量改成两席"
+    update = {"recipients": ["peer"]} if change_owner else {"quantity": 2}
+    update_op = dict(op="update_line", target_line_id="L1", **update)
+    remove_op = dict(op="remove_line", target_line_id="L1")
+    read_op = (
+        dict(op="ask_inquiry", topic="reusable_license", item_id="ci-seat", question=question)
+        if change_owner
+        else _POLICY_OP
+    )
+    model = ScriptedInterpreterModel(
+        [
+            draft,
+            {
+                "read-only": proposal(read_op),
+                "update-and-read": proposal(update_op, read_op),
+                "remove-and-read": proposal(remove_op, read_op),
+                "all": proposal(update_op, remove_op, read_op),
+                "none": _NO_PROPOSAL,
+            }[variant],
+        ]
+    )
+    install_interpreter(c, model)
+    before = await _business_state(c)
+    ready = await _entry(c, who, "给 emp 买一席 ci-seat，用于构建验证。")
+    assert ready["status"] == "ready", ready
+    key = ready["intake_key"]
+    cached = INTAKE_CACHE.get(c["tenant"], who, key)
+    assert cached is not None
+    second = await _entry(c, who, r2 or f"{edit}，同时删除同一行。{question}", intake_key=key)
+    assert (second["status"], second["action"]) == ("clarify", "reply"), second
+    assert "相互冲突" in second["reply"]
+    assert second["requirement"] == {} and "intake_key" not in second
+    if change_owner:
+        assert second["inquiry"] == {
+            "topic": "reusable_license",
+            "status": "empty",
+            "next_action": "none",
+        }
+    else:
+        await _assert_verified_amount(c, second["inquiry"])
+    assert INTAKE_CACHE.get(c["tenant"], who, key) == cached
+    assert await _business_state(c) == before
+    withdrawn = await _entry(
+        c, who, "先不买了。" if change_owner else "取消本次采购。", intake_key=key
+    )
+    assert (withdrawn["intent"], withdrawn["status"]) == ("withdrawn", "not_handled")
+    assert withdrawn["requirement"] == {} and "intake_key" not in withdrawn
+    assert len(model.contexts) == 2
+    assert await _business_state(c) == before
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("text", "update", "remove", "expected"),
+    [
+        (
+            "把 code-seat 那一行的使用人改为 peer，同时删除 observability-seat 行。",
+            True,
+            True,
+            [("code-seat", ["peer"])],
+        ),
+        (
+            "请帮我把原有 code-seat 的使用人从 emp 调为 peer，并去除 observability-seat 那一行。",
+            True,
+            True,
+            [("code-seat", ["peer"])],
+        ),
+        (
+            "把 code-seat 那一行的使用人改为 peer。",
+            True,
+            False,
+            [("code-seat", ["peer"]), ("observability-seat", ["hr"])],
+        ),
+        ("删除 observability-seat 行。", False, True, [("code-seat", ["emp"])]),
+    ],
+    ids=["n02-different-lines", "n02-natural-different-lines", "update-only", "remove-only"],
+)
+async def test_nonconflicting_intake_edits_issue_an_updated_key(
+    procurement, text, update, remove, expected
+):
+    c, who = procurement, "lead"
+    ops = []
+    if update:
+        ops.append(dict(op="update_line", target_line_id="L1", recipients=["peer"]))
+    if remove:
+        ops.append(dict(op="remove_line", target_line_id="L2"))
+    install_interpreter(
+        c,
+        ScriptedInterpreterModel(
+            [
+                proposal(
+                    dict(op="add_line", item_id="code-seat", quantity=1, recipients=["emp"]),
+                    dict(
+                        op="add_line", item_id="observability-seat", quantity=1, recipients=["hr"]
+                    ),
+                    dict(op="set_draft_meta", purpose="构建验证"),
+                ),
+                proposal(*ops),
+            ]
+        ),
+    )
+    before = await _business_state(c)
+    ready = await _entry(
+        c, who, "给 emp 买一席 code-seat，给 hr 买一席 observability-seat，用于构建验证。"
+    )
+    assert ready["status"] == "ready", ready
+    edited = await _entry(c, who, text, intake_key=ready["intake_key"])
+    assert edited["status"] == "ready", edited
+    assert edited["intake_key"] != ready["intake_key"]
+    assert [
+        (line["item_id"], line["assignee_ids"]) for line in edited["requirement"]["lines"]
+    ] == expected
+    assert await _business_state(c) == before

@@ -325,8 +325,9 @@ async def _license_rows(conn, tenant, order_ids=None, exclude_request_id=None, *
             "SELECT target.order_id,orders->target.order_id->>'item' AS item_id, "
             "a.id AS request_id,a.status,a.plan_hash,a.snapshot,j AS entry,s AS step,outputs, "
             "COALESCE(j->>'key',a.id||':'||(j->>'step_id')) AS key, "
-            "(r.status_code=201 AND seat->>'order_id'=target.order_id "
-            "AND seat->>'user_id'=target.user_id AND seat->'active'='true') AS already_occupied, "
+            "r.response->'result'->>'id' AS receipt_seat_id, "
+            "COALESCE(v.version,0) AS seat_revision, "
+            "(r.status_code=201 AND seat->>'order_id'=target.order_id) AS committed_candidate, "
             "CASE WHEN r.key IS NOT NULL THEN "
             "jsonb_build_object('fingerprint',r.fingerprint,'status_code',r.status_code,"
             "'response',r.response) END AS receipt, seat, "
@@ -352,6 +353,8 @@ async def _license_rows(conn, tenant, order_ids=None, exclude_request_id=None, *
             "LEFT JOIN mockcorp_receipts r ON r.tenant=a.tenant AND r.key=j->>'key' "
             "LEFT JOIN LATERAL (SELECT stock.seats->(r.response->'result'->>'id') AS seat) "
             "effect ON true "
+            "LEFT JOIN mockcorp_resource_versions v ON v.tenant=a.tenant "
+            "AND v.collection='seats' AND v.resource_id=r.response->'result'->>'id' "
             "LEFT JOIN workflow_events w ON w.tenant=a.tenant AND w.request_id=a.id "
             "AND w.event_key='allocation_check:'||(j->>'step_id') "
             "LEFT JOIN approval_gates g ON g.request_id=a.id AND g.gate_id=w.gate_id "
@@ -361,31 +364,48 @@ async def _license_rows(conn, tenant, order_ids=None, exclude_request_id=None, *
             "AND (j->'outcome_unknown'='true' OR j->>'status'='running')) "
             "SELECT c.*,stock.orders->c.id AS value, "
             "jsonb_typeof(stock.seats)='object' AS has_seats, "
-            "(SELECT count(*) FROM jsonb_each(stock.seats) s WHERE "
-            "s.value->>'order_id'=c.id AND s.value->'active'='true') AS occupied,pending.* "
+            "(SELECT ARRAY(SELECT s.key FROM jsonb_each(stock.seats) s WHERE "
+            "s.value->>'order_id'=c.id AND s.value->'active'='true')) AS active_ids, "
+            "COALESCE((SELECT jsonb_agg(jsonb_build_object('case_id',f.case_id,"
+            "'seat_id',f.seat_id,'units',f.units,'state',f.state)) "
+            "FROM procurement_seat_refund_claims f WHERE f.tenant=%s AND f.order_id=c.id "
+            "AND f.state IN ('reserved','refunded')), '[]'::jsonb) AS refund_claims,pending.* "
             "FROM candidates c LEFT JOIN pending ON pending.order_id=c.id "
             "LEFT JOIN stock ON true ORDER BY c.id",
-            (tenant, *selection_args, tenant, exclude_request_id),
+            (tenant, *selection_args, tenant, exclude_request_id, tenant),
         )
     ).fetchall()
 
 
 async def _license_usage(conn, rows, tenant):
     from core.procurement.receipt_evidence import (
+        CONTRADICTION,
         VERIFIED_DELIVERED,
         SeatEvidence,
         checked_effect,
         current_effect,
+        seat_readback,
         step_result,
     )
+    from core.procurement.seat_capacity import refund_capacity
 
     usage = {}
     keys = {}
     for record in rows:
         oid = record["id"]
-        item = usage.setdefault(
-            oid, dict(occupied=record["occupied"], reserved_people=set(), reserved_sources={})
-        )
+        if oid not in usage:
+            active_ids = set(record["active_ids"])
+            claims = record["refund_claims"]
+            refund, pending = refund_capacity(record["value"] or {}, active_ids, claims)
+            usage[oid] = dict(occupied=len(active_ids), reserved_people=set(), reserved_sources={})
+            if claims or refund.legacy_frozen:
+                usage[oid].update(
+                    refunded_count=refund.refunded_count,
+                    legacy_frozen=refund.legacy_frozen,
+                    pending_refund=pending,
+                    refund_seat_ids={c["seat_id"] for c in claims if c["seat_id"] is not None},
+                )
+        item = usage[oid]
         reserved = keys.setdefault(oid, set())
         request_id = record["request_id"]
         if request_id is None:
@@ -398,13 +418,17 @@ async def _license_usage(conn, rows, tenant):
         evidence = SeatEvidence(
             record["receipt"], record["seat"], record["active_receipt_fingerprints"] or []
         )
-        already_occupied = False
+        already_occupied = covered_by_refund = False
+        stop_overlap = (
+            record["receipt_seat_id"] in item.get("refund_seat_ids", ())
+            and record["receipt_seat_id"] not in record["active_ids"]
+        )
         step = None
         try:
             if digest(batch["snapshot"]) != batch["plan_hash"]:
                 raise ValueError("invalid allocation snapshot")
             step = PlanStep.model_validate(record["step"])
-            if record["already_occupied"]:
+            if record["committed_candidate"]:
                 value = await step_result(
                     conn,
                     batch,
@@ -416,12 +440,26 @@ async def _license_usage(conn, rows, tenant):
                     evidence=evidence,
                 )
                 if value is not None and value["item"] == record["item_id"]:
-                    await current_effect(
-                        conn, batch, step.operation, value, record["key"], evidence=evidence
-                    )
-                    already_occupied = True
-        except (ApprovalError, ValueError, KeyError, TypeError):
-            pass
+                    # The exact bound seat, not the old recipient, owns the capacity debit.
+                    if value["id"] in record["active_ids"]:
+                        await current_effect(
+                            conn, batch, step.operation, value, record["key"], evidence=evidence
+                        )
+                        already_occupied = True
+                    elif stop_overlap:
+                        state, revision = await seat_readback(
+                            conn, tenant, value, record["key"], allow_inactive=True
+                        )
+                        covered_by_refund = (
+                            state.get("active") is False
+                            and state == evidence.seat
+                            and revision == record["seat_revision"]
+                        )
+        except (ApprovalError, ValueError, KeyError, TypeError) as exc:
+            if stop_overlap:
+                raise ApprovalError(409, CONTRADICTION) from exc
+        if stop_overlap and not covered_by_refund:
+            raise ApprovalError(409, CONTRADICTION)
         check = record["check"]
         if check and step is not None:
             try:
@@ -434,11 +472,15 @@ async def _license_usage(conn, rows, tenant):
                     check,
                     evidence=evidence,
                 )
-            except (ApprovalError, ValueError, KeyError, TypeError):
-                pass  # Invalid settlement evidence never releases the reservation.
+            except (ApprovalError, ValueError, KeyError, TypeError) as exc:
+                if stop_overlap:
+                    raise ApprovalError(409, CONTRADICTION) from exc
+                # Invalid settlement evidence never releases the reservation.
             else:
-                if check["status"] != VERIFIED_DELIVERED or already_occupied:
+                if check["status"] != VERIFIED_DELIVERED or already_occupied or covered_by_refund:
                     continue
+        if covered_by_refund:
+            continue
         if not already_occupied:
             reserved.add(record["key"])
         person = binding_recipient(
@@ -451,7 +493,17 @@ async def _license_usage(conn, rows, tenant):
 
 
 def free_license_seats(order_quantity, usage_entry):
-    return order_quantity - usage_entry["occupied"] - usage_entry["reserved"]
+    from core.procurement.seat_capacity import free_seats
+
+    if usage_entry.get("legacy_frozen"):
+        return 0
+    return free_seats(
+        order_quantity,
+        refunded_count=usage_entry.get("refunded_count", 0),
+        occupied=usage_entry["occupied"],
+        reserved=usage_entry["reserved"],
+        pending_refund=usage_entry.get("pending_refund", 0),
+    )
 
 
 _REUSE_CAPACITY_CHANGED = "procurement_reuse_license_capacity_changed"
@@ -510,6 +562,8 @@ async def reusable_license(
     """Read eligibility and free capacity for one explicitly addressed department license."""
     from datetime import UTC, datetime, timedelta
 
+    from core.procurement.seat_capacity import refund_state
+
     rows = await _license_rows(conn, tenant, [order_id], departments=[department])
     row = rows[0] if rows else {}
     license = row.get("value") or {}
@@ -517,7 +571,7 @@ async def reusable_license(
         row.get("cost_department_id") != department
         or license.get("id") != order_id
         or license.get("item") != item_id
-        or license["refunded_cents"]
+        or refund_state(license).blocked
         or not row.get("has_seats")
     ):
         raise ApprovalError(409, "procurement_reuse_license_unqualified")

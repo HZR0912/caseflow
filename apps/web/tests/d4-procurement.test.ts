@@ -97,7 +97,7 @@ it("binds the revision proposal to the payment shown in the employee draft", asy
   const api = vi.fn(async (url: string, init?: RequestInit): Promise<any> => {
     if (url.endsWith("/procurement-options")) return {people: [{id:"emp"}], catalog:[{item_id:"ci-seat"}], licenses:[], requests:[]};
     if (url.endsWith("/turns")) return {version: 2};
-    if (url.endsWith("/parent")) return {snapshot:{procurement:{}}, revision_scope:{payment_proof:"b".repeat(64)}};
+    if (url.endsWith("/parent")) return {can_revise:true, snapshot:{procurement:{}}, revision_scope:{payment_proof:"b".repeat(64)}};
     if (url.endsWith("/quote")) return {quote:"quote",total_cents:5500};
     return {};
   });
@@ -116,7 +116,7 @@ it("keeps an over-capacity revision blocked after preview is rejected", async ()
   const api = vi.fn(async (url: string): Promise<any> => {
     if (url.endsWith("/procurement-options")) return {people:[{id:"emp"}], catalog:[{item_id:"ci-seat"}], licenses:[], requests:[]};
     if (url.endsWith("/turns")) return {version:2};
-    if (url.endsWith("/parent")) return {snapshot:{procurement:{}}};
+    if (url.endsWith("/parent")) return {can_revise:true, snapshot:{procurement:{}}};
     if (url.endsWith("/quote")) return {quote:"q",total_cents:5500};
     if (url.endsWith("/proposals")) throw Object.assign(new Error("冲突"), {status:409, code:"procurement_revision_target_exceeds_paid_license"});
     return {};

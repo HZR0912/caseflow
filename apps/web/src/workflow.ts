@@ -150,6 +150,10 @@ export type Approval = ManualClosureFields & {
   candidate_ids?: string[];
   can_decide?: boolean;
   can_return_correction?: boolean;
+  seat_refund_todo?: {
+    pending_stops: number;
+    pending_reviews: number;
+  };
   waiting_reason?: string;
   related_rollbacks?: {
     request_id: string | null;
@@ -407,9 +411,25 @@ export function statusKey(item: Approval) {
     (item.expired && !item.decision ? "expired" : item.status)
   );
 }
-export const displayStatus = (item: Approval) =>
-  isProcurementClosed(item) ? manualClosureLabel : labels[statusKey(item)] ?? statusKey(item);
+export function hasSeatRefundTodo(item: Approval) {
+  return (
+    !isProcurementClosed(item) &&
+    ((item.seat_refund_todo?.pending_stops ?? 0) > 0 ||
+      (item.seat_refund_todo?.pending_reviews ?? 0) > 0)
+  );
+}
+export function displayStatus(item: Approval) {
+  if (isProcurementClosed(item)) return manualClosureLabel;
+  if (hasSeatRefundTodo(item)) {
+    const stops = item.seat_refund_todo?.pending_stops ?? 0;
+    const reviews = item.seat_refund_todo?.pending_reviews ?? 0;
+    if (stops > 0 && reviews > 0) return "待退席核对与核定";
+    return stops > 0 ? "待核对停用席位" : "待财务核定退款";
+  }
+  return labels[statusKey(item)] ?? statusKey(item);
+}
 export function statusTone(item: Approval) {
+  if (hasSeatRefundTodo(item)) return "waiting";
   const status = statusKey(item);
   if (status === "succeeded") return "success";
   if (["rejected", "expired", ...attentionStatuses].includes(status))
@@ -493,6 +513,15 @@ export function stageName(item: Approval, id?: string | null) {
 export function nextAction(item: Approval, identity?: Identity | null) {
   const status = statusKey(item);
   if (status === 'manually_closed') return '原办理结果保留，后续办理已停止。';
+  if (hasSeatRefundTodo(item)) {
+    const stops = item.seat_refund_todo?.pending_stops ?? 0;
+    const reviews = item.seat_refund_todo?.pending_reviews ?? 0;
+    if (stops > 0 && reviews > 0)
+      return `打开详情核对停用席位（${stops} 席）并在线核定退款金额（${reviews} 笔）。`;
+    return stops > 0
+      ? `打开详情核对停用席位（${stops} 席）并提交停用审批。`
+      : `打开详情在线核定退款金额（${reviews} 笔）。`;
+  }
   if (item.workflow_version === 2) {
     if (status === "pending_assignment")
       return "当前关口没有合格审批人，流程保持阻塞，请联系组织管理员指派。";

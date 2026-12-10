@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+from copy import copy
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from time import perf_counter
@@ -12,14 +13,16 @@ import httpx
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from core.assistant import procurement_conversation
+from core.assistant import draft_history, procurement_conversation
 from core.assistant.evidence import SCHEMA_VERSION, EvidenceError
 from core.assistant.explain import REASON_KINDS, describe
+from core.assistant.model import bind_thinking_mode, model_output_cap
 from core.assistant.model_diagnostics import (
     ModelResponseError,
     protocol_diagnostic,
     response_metadata,
 )
+from core.assistant.procurement_readiness import REASONS
 from core.assistant.protocol import (
     MAX_MODEL_CALLS,
     MAX_OUTPUT_TOKENS,
@@ -51,7 +54,7 @@ class Runs:
         ).fetchone()
 
     async def get(self, subject, sid, key):
-        view = await self.c.get(subject, sid)
+        await self.c.get(subject, sid)
         async with self.c.approvals.connection() as conn, conn.transaction():
             row = await self.row(conn, sid, key)
             if not row:
@@ -65,7 +68,8 @@ class Runs:
                     (sid, key),
                 )
                 row = await self.row(conn, sid, key)
-        current = view["version"] == row["source_version"]
+            session = await self.c.row(conn, subject, sid)
+        current = session["version"] == row["source_version"]
         payload = self.c.open(subject, sid, row["payload"]) if row["payload"] and current else None
         if payload and payload.get("decision") and payload.get("schema_version") != SCHEMA_VERSION:
             payload = {
@@ -109,6 +113,12 @@ class Runs:
                     "message": "原查证依据已过期、变化或当前无法读取，请保存新轮次重新查证。",
                 }
                 row = {**row, "status": "waiting"}
+        if current and payload and payload.get("recovery_diagnostic"):
+            async with self.c.approvals.connection() as conn:
+                session = await self.c.row(conn, subject, sid)
+            current = session["version"] == row["source_version"]
+            if not current:
+                payload = None
         return {
             "turn_key": key,
             "source_version": row["source_version"],
@@ -214,7 +224,10 @@ class Runs:
         if reply is None:
             return
         if self.model.paid and (
-            not known or cost > reserved or reply.output_tokens > MAX_OUTPUT_TOKENS
+            not known
+            or cost is None
+            or cost > reserved
+            or reply.output_tokens > model_output_cap(self.model, MAX_OUTPUT_TOKENS)
         ):
             raise ApprovalError(409, "assistant_usage_unverifiable_stop")
 
@@ -280,18 +293,17 @@ class Runs:
             )
 
     async def requested_quote(self, subject, sid, key, version, state, observations):
-        from core.assistant.procurement_draft import plan
+        from core.assistant.procurement_draft import check_preconditions, plan
 
-        _, _, _, allocation = await plan(self.c.approvals, subject, state, read_only=True)
+        await self.c.approvals.require(subject, "approval.create")
+        try:
+            _, _, _, allocation = await plan(self.c.approvals, subject, state, read_only=True)
+        except ApprovalError as exc:
+            if exc.detail != "assistant_procurement_condition_not_met":
+                raise
+            return REASONS["condition_not_met"] + "本轮未取正式报价，申请未提交。"
         if allocation["status"] != "ready":
-            reason = {
-                "topup_required": "可复用席位不足，补买数量尚未获得授权。",
-                "condition_not_met": "现有许可不满足你设的条件。",
-                "assignees_pending": "请先补齐使用人名单。",
-                "deferred_assignment": "使用人尚未确定。",
-                "purpose_pending": "请先说明采购用途。",
-            }[allocation["status"]]
-            return reason + "本轮未取正式报价，申请未提交。"
+            return allocation["reason"] + "本轮未取正式报价，申请未提交。"
 
         async def observe(query):
             await self.tool_event(subject, sid, key, query)
@@ -307,20 +319,16 @@ class Runs:
             return value["items"]
 
         lines = allocation["lines"]
-        catalog = (
-            await observe(Search(tool="catalog", query=""))
-            if any(line["purchase"] for line in lines)
-            else []
-        )
+        catalog = await observe(Search(tool="catalog", query=""))
         refs = {
             item["data"]["item_id"]: item["ref"]
             for item in catalog
             if item["data"]["currency"] == "CNY"
         }
-        if any(line["purchase"] and line["item_id"] not in refs for line in lines):
+        if any(line["item_id"] not in refs for line in lines):
             raise ApprovalError(409, "assistant_catalog_changed")
         total, details = 0, []
-        for line in lines:
+        for line, assignment in zip(lines, allocation["assignment_lines"], strict=True):
             item, quantity = line["item_id"], line["purchase"]
             if not quantity:
                 details.append(f"{item} 复用 {line['reuse']} 席，无需取价")
@@ -333,11 +341,22 @@ class Runs:
             details.append(
                 f"{item} 新购 {quantity} 席 ¥{cents / 100:,.2f}"
                 + (f"，复用 {line['reuse']} 席" if line["reuse"] else "")
+                + f"，拟指定 {assignment['assigned']} 席，暂不指定 {assignment['pending']} 席"
                 + f"，报价有效至北京时间 {until:%Y-%m-%d %H:%M}"
             )
+        try:
+            await check_preconditions(self.c.approvals, subject, state, total=total)
+        except ApprovalError as exc:
+            if exc.detail != "assistant_procurement_condition_not_met":
+                raise
+            return REASONS["condition_not_met"] + "未生成可提交方案，申请未提交。"
         cap = state.get("budget_cents")
         over = f"，超过预算 ¥{(total - cap) / 100:,.2f}" if cap is not None and total > cap else ""
-        label = "供应商正式报价：" if catalog else "无需向供应商取正式报价："
+        label = (
+            "供应商正式报价："
+            if any(line["purchase"] for line in lines)
+            else "无需向供应商取正式报价："
+        )
         return label + "；".join(details) + f"。新增合计 ¥{total / 100:,.2f}{over}。申请未提交。"
 
     @staticmethod
@@ -357,9 +376,15 @@ class Runs:
         return result
 
     async def start(self, subject, sid, body):
+        local = copy(self)
+        local.model = bind_thinking_mode(self.model, body.thinking_mode)
+        return await local._start(subject, sid, body)
+
+    async def _start(self, subject, sid, body):
         view = await self.c.get(subject, sid, business_context=True)
         key = str(body.turn_key)
-        fingerprint = digest(body.model_dump(mode="json"))
+        # First execution fixes the preference. Replays still address the saved turn.
+        fingerprint = digest(body.model_dump(mode="json", exclude={"thinking_mode"}))
         async with (
             self.c.approvals.session("assistant:" + sid, wait_for_lock=True) as (conn, _),
             conn.transaction(),
@@ -382,6 +407,8 @@ class Runs:
                 if not turn or turn["version"] != body.expected_version:
                     raise ApprovalError(409, "assistant_run_requires_current_saved_turn")
                 user = self.c.open(subject, sid, turn["content"])
+                if user.get("operation_kind") == draft_history.RESTORE:
+                    raise ApprovalError(409, "assistant_run_requires_current_saved_turn")
                 await conn.execute(
                     "INSERT INTO assistant_runs(session_id,turn_key,source_version,input_hash,"
                     "status,mode,provider,model,lease_until) "
@@ -416,7 +443,7 @@ class Runs:
                 user["content"] = user.pop("selected_content")
 
             history_bytes = 0
-            for previous in reversed(view["turns"]):
+            for previous in reversed(view["active_turns"]):
                 if (
                     previous["version"] >= body.expected_version
                     or previous.get("facts")
@@ -439,10 +466,17 @@ class Runs:
             structured_procurement = view["business_type"] == "procurement" and bool(
                 requirement.get("intent")
             )
-            if view["business_type"] == "procurement" and requirement.get("ask"):
+            explicitly_requested_quote = view["business_type"] == "procurement" and user.get(
+                "requested_draft_quote"
+            )
+            if (
+                view["business_type"] == "procurement"
+                and requirement.get("ask")
+                and not explicitly_requested_quote
+            ):
                 raise ApprovalError(409, "assistant_procurement_clarification_required")
             reason = self.model.readiness()
-            if user.get("requested_draft_quote") and view["business_type"] == "procurement":
+            if explicitly_requested_quote:
                 async with asyncio.timeout(RUN_SECONDS):
                     direct_answer = await self.requested_quote(
                         subject, sid, key, body.expected_version, requirement, observations
@@ -523,6 +557,11 @@ class Runs:
                             parsed = json.loads(reply.content)
                         except (json.JSONDecodeError, TypeError):
                             parsed = None
+                        # Invalid JSON still goes through the existing parse diagnostics.
+                        # Even valid JSON cannot be accepted if the provider hit its cap.
+                        if reply.finish_reason == "length" and parsed is not None:
+                            model_responses[-1].update(protocol="rejected")
+                            raise ValueError("model_output_truncated")
                         if (
                             view["business_type"] == "procurement"
                             and isinstance(parsed, dict)

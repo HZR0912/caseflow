@@ -134,6 +134,38 @@ def procurement_contracts(row, plan, procurement):
     groups = [("procurement", [] if needs_finance else payment_steps, "team_lead.approve")]
     if needs_finance:
         groups.append(("finance", payment_steps, "finance.approve"))
+    refund = procurement.get("refund") or {}
+    excluded = []
+    if refund.get("policy") in {"seat_refund_b1", "seat_refund_b2"}:
+        from core.tools.grant import arguments_digest
+
+        proof = refund.get("proof") or {}
+        args = {
+            "order_id": refund["order_id"],
+            "amount_cents": refund["amount_cents"],
+            "case_id": proof.get("case_id"),
+            "proof_digest": refund.get("proof_digest"),
+        }
+        if refund["policy"] == "seat_refund_b2":
+            args["review_id"] = proof.get("review_id")
+        if (
+            len(plan.steps) != 1
+            or plan.steps[0].operation != "money.refund"
+            or plan.steps[0].arguments != args
+            or refund.get("proof_digest") != digest(proof)
+        ):
+            raise ApprovalError(409, "seat_refund_frozen_proof_mismatch")
+        bindings[plan.steps[0].id]["seat_refund"] = {
+            "policy": refund["policy"],
+            "proof_digest": refund["proof_digest"],
+            "case_id": proof["case_id"],
+            **(
+                {"review_id": proof["review_id"], "decision_actor": proof["decision_actor"]}
+                if refund["policy"] == "seat_refund_b2"
+                else {}
+            ),
+            "arguments_digest": arguments_digest("money.refund", args),
+        }
     result = []
     for ordinal, (name, ids, capability) in enumerate(groups, 1):
         result.append(
@@ -152,6 +184,7 @@ def procurement_contracts(row, plan, procurement):
                     "department_id": department,
                     "exclude_requester": True,
                     "exclude_prior_approvers": True,
+                    **({"excluded_actor_ids": excluded} if excluded else {}),
                     "amount_cents": total,
                     "threshold_cents": context.threshold_cents,
                     "business_type": "procurement",
@@ -169,7 +202,75 @@ def procurement_contracts(row, plan, procurement):
 
 
 def frozen_contracts(row, plan, department):
-    from core.assets.operations import ASSET_SCHEMAS, FOUNDATION_ACTIONS
+    from core.assets.operations import (
+        ASSET_SCHEMAS,
+        FOUNDATION_ACTIONS,
+        SEAT_REBIND,
+        SingleSeatCondition,
+        SingleSeatRebind,
+    )
+
+    if case := row["snapshot"].get("seat_aftercare"):
+        if (
+            not department
+            or row["snapshot"].get("asset_mode") != "asset_operations_v1"
+            or any(row["snapshot"].get(k) for k in ("procurement", "onboarding_p5", "lifecycle"))
+            or len(plan.steps) != 1
+        ):
+            raise ApprovalError(409, "seat_aftercare_contract_invalid")
+        step = plan.steps[0]
+        stop = case.get("kind") == "refund_stop"
+        try:
+            p = (SingleSeatCondition if stop else SingleSeatRebind).model_validate(step.arguments)
+            asset_bindings = row["snapshot"]["asset_bindings"]
+            resource = ResourceVersionBinding.model_validate(asset_bindings[step.id])
+        except (ValueError, KeyError) as exc:
+            raise ApprovalError(409, "seat_aftercare_contract_invalid") from exc
+        if (
+            step.operation != ("money.unbind_seat" if stop else SEAT_REBIND)
+            or (stop and step.reversibility != "irreversible")
+            or step.depends_on
+            or step.risk != "high"
+            or p.case_digest != digest(case)
+            or case["handler"] != row["requester"]
+            or set(asset_bindings) != {step.id}
+            or resource.system != "money"
+            or resource.resource_id != p.resource_id
+            or resource.snapshot_id != p.snapshot_id
+            or resource.expected_version != p.expected_version
+            or resource.version != p.expected_version
+            or p.resource_id != "user_binding:" + case["selection"]["seat_id"]
+            or p.person_id != case["selection"]["holder_person_id"]
+            or department != case["selection"]["department_id"]
+        ):
+            raise ApprovalError(409, "seat_aftercare_contract_invalid")
+        return [
+            {
+                "tenant": row["tenant"],
+                "request_id": row["id"],
+                "plan_version": 2,
+                "plan_hash": row["plan_hash"],
+                "gate_id": "access",
+                "stage_id": "access",
+                "ordinal": 1,
+                "steps": step_bindings(plan),
+                "required_capabilities": (
+                    ["team_lead.approve"] if stop else ["finance.approve"]
+                ),
+                "candidate_scope": {
+                    "department_id": department,
+                    "exclude_requester": True,
+                    "exclude_prior_approvers": True,
+                    "excluded_actor_ids": sorted(
+                        {row["requester"], case["selection"]["requester"]}
+                    ),
+                },
+                "pass_condition": "one_current_qualified_independent_approver",
+                "expires_at": row["expires_at"].isoformat(),
+                "resource_bindings": asset_bindings,
+                "quote_bindings": {},
+            }
+        ]
 
     procurement = row["snapshot"].get("procurement")
     if procurement:
@@ -390,7 +491,7 @@ async def context(service, conn, row, gate, subject, *, replay=False):
     ]
     eligible = bool(member and department in depts)
     is_target = subject.id in set(contract["candidate_scope"].get("target_person_ids", []))
-    if is_target:
+    if is_target or subject.id in contract["candidate_scope"].get("excluded_actor_ids", []):
         eligible = False
     if gate["gate_id"] == "foundation":
         eligible = eligible and bool(member and member["is_lead"])
@@ -412,6 +513,8 @@ async def context(service, conn, row, gate, subject, *, replay=False):
             and g["gate_id"] in {"procurement", "finance"}
             and g["decision"]
         ]
+        if subject.id in contract["candidate_scope"].get("excluded_actor_ids", []):
+            eligible = False
         return _procurement_context(row, gate, depts, prior, eligible, replay=replay)
     return PolicyContext(
         gate_id=gate["gate_id"],
@@ -974,8 +1077,16 @@ async def decide(service, conn, graph, row, choice, subject):
     if choice.decision == "approve":
         plan = service.cipher.open(row["execution_payload"], row["tenant"], row["id"])
         from core.assets.evidence import frozen_restoration
+        from core.assets.workflow import verify_seat_rebind
         from core.tools.grant import GrantError
 
+        if row["snapshot"].get("seat_aftercare"):
+            if row["snapshot"]["seat_aftercare"].get("kind") == "refund_stop":
+                from core.assets.workflow import verify_seat_stop
+
+                await verify_seat_stop(service, conn, row, plan)
+            else:
+                await verify_seat_rebind(service, conn, row, plan)
         for step in plan.steps:
             if step.id in gate["contract"]["steps"] and step.operation.endswith("restore_asset"):
                 try:
@@ -1234,6 +1345,29 @@ async def verify_runtime(service, conn, row, gate, grant, *, supplier_validation
         service.current_subject(grant.approved_by, row["tenant"]),
         replay=True,
     )
+    if row["snapshot"].get("seat_aftercare"):
+        from core.assets.workflow import verify_seat_rebind
+
+        plan = service.cipher.open(row["execution_payload"], row["tenant"], row["id"])
+        step = plan.steps[0]
+        from core.tools.execution import idempotency_key
+
+        key = idempotency_key(row["tenant"], row["id"], row["plan_hash"], step, step.arguments)
+        committed = await (
+            await conn.execute(
+                "SELECT 1 FROM mockcorp_asset_effects e JOIN mockcorp_receipts r "
+                "ON r.tenant=e.tenant AND r.key=e.receipt_key "
+                "WHERE e.tenant=%s AND e.request_id=%s AND e.receipt_key=%s AND e.operation=%s "
+                "AND r.status_code=200 AND r.response->'dry_run'='false'::jsonb",
+                (row["tenant"], row["id"], key, step.operation),
+            )
+        ).fetchone()
+        if row["snapshot"]["seat_aftercare"].get("kind") == "refund_stop":
+            from core.assets.workflow import verify_seat_stop
+
+            await verify_seat_stop(service, conn, row, plan, committed=bool(committed))
+        else:
+            await verify_seat_rebind(service, conn, row, plan, committed=bool(committed))
     if row["snapshot"].get("procurement"):
         from core.procurement.delivery import verify_assignments
         from core.procurement.revisions import verify as verify_revision

@@ -47,8 +47,8 @@ let timer: ReturnType<typeof setInterval> | undefined;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 let generation = 0;
 function scheduleRefresh(version: number) {
-  clearTimeout(refreshTimer);
   if (version !== generation || !token.value) return;
+  clearTimeout(refreshTimer);
   refreshTimer = setTimeout(async () => {
     const id = detail.value?.trace_id;
     try {
@@ -67,6 +67,7 @@ function scheduleRefresh(version: number) {
       if (version !== generation) return;
       pause();
       error.value = (e as Error).message;
+      if (id && await recoverMissingTrace(e, version)) return;
       if (!detail.value && !items.value.length) return;
     }
     scheduleRefresh(version);
@@ -91,6 +92,11 @@ function logout() {
   credential.value = "";
   busy.value = false;
 }
+class TraceReadError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
 async function read(path: string) {
   const current = generation;
   const requestToken = token.value;
@@ -102,17 +108,20 @@ async function read(path: string) {
     throw new Error("会话已变化");
   if (!response.ok) {
     const failure = await response.json().catch(() => ({}));
-    if ([401, 403, 404].includes(response.status)) {
+    if (current !== generation || requestToken !== token.value)
+      throw new Error("会话已变化");
+    const revoked = response.status === 401 || failure?.detail === "subject_inactive";
+    if (revoked || [403, 404].includes(response.status)) {
       pause();
       detail.value = null;
       items.value = [];
       index.value = 0;
-      if (response.status === 401 || failure.detail === "subject_inactive") {
+      if (revoked) {
         token.value = "";
         credential.value = "";
       }
     }
-    throw new Error(
+    throw new TraceReadError(
       response.status === 401
         ? "凭据无效，请重新连接"
         : response.status === 403
@@ -120,28 +129,46 @@ async function read(path: string) {
           : response.status === 404
             ? "记录不存在或不属于当前身份"
             : "记录暂时不可用，请稍后重试",
+      response.status,
     );
   }
   return response.json();
 }
-async function connect() {
+async function recoverMissingTrace(e: unknown, version: number) {
+  if (!(e instanceof TraceReadError) || e.status !== 404 || !token.value)
+    return false;
+  await reloadList(version);
+  return true;
+}
+async function reloadList(version: number) {
+  try {
+    const result = await read("");
+    if (version !== generation) return;
+    items.value = result.items;
+    if (!result.enabled) error.value = "追踪采集未开启；已有记录仍可查看";
+    else error.value = "";
+    scheduleRefresh(version);
+  } catch (e) {
+    if (version === generation) error.value = (e as Error).message;
+  }
+}
+async function retryList() {
+  if (busy.value || !token.value) return;
   reset();
-  token.value = credential.value.trim();
-  credential.value = "";
   const version = generation;
   busy.value = true;
   try {
-    const result = await read("");
-    if (version === generation) {
-      items.value = result.items;
-      if (!result.enabled) error.value = "追踪采集未开启；已有记录仍可查看";
-      scheduleRefresh(version);
-    }
-  } catch (e) {
-    if (version === generation) error.value = (e as Error).message;
+    await reloadList(version);
   } finally {
     if (version === generation) busy.value = false;
   }
+}
+async function connect() {
+  const requestToken = credential.value.trim();
+  if (busy.value || !requestToken) return;
+  token.value = requestToken;
+  credential.value = "";
+  await retryList();
 }
 async function open(id: string) {
   pause();
@@ -158,7 +185,10 @@ async function open(id: string) {
       scheduleRefresh(version);
     }
   } catch (e) {
-    if (version === generation) error.value = (e as Error).message;
+    if (version === generation) {
+      error.value = (e as Error).message;
+      await recoverMissingTrace(e, version);
+    }
   } finally {
     if (version === generation) busy.value = false;
   }
@@ -226,6 +256,9 @@ onBeforeUnmount(logout);
         <h2>最近的办事记录</h2>
         <p class="muted">最多显示 100 条可访问记录</p>
         <p v-if="!items.length && !busy">暂无记录</p>
+        <button v-if="!items.length && error && !busy" @click="retryList">
+          重新读取记录列表
+        </button>
         <button
           v-for="item in items"
           :key="item.trace_id"

@@ -65,7 +65,7 @@ async def prepare_company_directory(c) -> list[AuthCredential]:
                 else []
             ),
             capabilities=(
-                ["procurement.approve_high_amount", "inventory.finance"]
+                ["procurement.approve_high_amount", "inventory.finance", "finance.preview_balance"]
                 if group == "finance"
                 else []
             ),
@@ -143,6 +143,8 @@ async def prepare_company_directory(c) -> list[AuthCredential]:
                 department_id=department,
                 kind="personnel",
                 protected=False,
+                # Known ineligible, preserving the previous receiver restrictions.
+                receive_eligible=False,
                 expected_version=0,
             ),
         )

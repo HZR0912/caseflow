@@ -102,9 +102,23 @@ const canSubmit = computed(
         evidence.value.can_accept_observed_state)),
 );
 
+async function readView(isCurrent: () => boolean) {
+  const result = await props.api(`/${props.requestId}/reconciliation`);
+  if (!isCurrent()) return;
+  view.value = result;
+  emit("state", result.status);
+}
+
+function currentView() {
+  const version = generation;
+  const credential = token.value;
+  const permissions = capabilities.value;
+  return () => version === generation && credential === token.value && permissions === capabilities.value;
+}
+
 async function perform(action: string, body?: object) {
   if (busy.value) return;
-  const version = generation;
+  const isCurrent = currentView();
   busy.value = true;
   error.value = "";
   try {
@@ -112,20 +126,47 @@ async function perform(action: string, body?: object) {
       method: "POST",
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
-    if (version !== generation) return;
+    if (!isCurrent()) return;
     view.value = result;
     emit("state", result.status);
     if (result.status === "closed") emit("closed");
-    reason.value = "";
+    if (action === "resolve") reason.value = "";
     decision.value = "keep_open";
   } catch (e) {
-    if (version !== generation) return;
-    if (e instanceof ApiError && [401, 403, 404].includes(e.status))
-      view.value = null;
+    if (!isCurrent()) return;
+    if (e instanceof ApiError) {
+      if ([401, 403, 404].includes(e.status)) view.value = null;
+      if (e.status === 409 && e.code === "reconciliation_already_closed") {
+        view.value = null;
+        error.value = errors[e.code];
+        try {
+          await readView(isCurrent);
+          if (isCurrent()) error.value = "";
+        } catch (readError) {
+          if (isCurrent())
+            error.value = `无法重新读取对账记录：${readError instanceof Error ? readError.message : "请稍后重试"}`;
+        }
+        return;
+      }
+      if (
+        e.status === 409 &&
+        [
+          "reconciliation_stale_evidence",
+          "reconciliation_evidence_expired",
+          "reconciliation_evidence_changed",
+        ].includes(e.code ?? "")
+      ) {
+        if (view.value) view.value.latest_evidence = null;
+        decision.value = "keep_open";
+      }
+    }
     const message = e instanceof Error ? e.message : "请求失败";
-    error.value = errors[message] ?? message;
+    const code = e instanceof ApiError ? e.code : undefined;
+    // Older callers can supply this legacy message for display only.
+    const displayCode = code ?? (message === "reconciliation_evidence_expired" ? message : undefined);
+    error.value = (displayCode && errors[displayCode]) || message;
   } finally {
-    if (version === generation) busy.value = false;
+    if (isCurrent()) busy.value = false;
   }
 }
 function resolve() {
@@ -147,20 +188,17 @@ watch(
     JSON.stringify(capabilities.value),
   ],
   async () => {
-    const version = ++generation;
+    generation++;
+    const isCurrent = currentView();
     view.value = null;
     error.value = "";
     busy.value = false;
     reason.value = "";
     decision.value = "keep_open";
     try {
-      const result = await props.api(`/${props.requestId}/reconciliation`);
-      if (version === generation) {
-        view.value = result;
-        emit("state", result.status);
-      }
+      await readView(isCurrent);
     } catch (e) {
-      if (version === generation)
+      if (isCurrent())
         error.value = e instanceof Error ? e.message : "无法读取对账记录";
     }
   },

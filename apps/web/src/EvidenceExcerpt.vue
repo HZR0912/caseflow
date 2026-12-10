@@ -87,7 +87,7 @@ function parts(item: Evidence) {
           item.superseded_by.join("、")
         }}），本计划按现行版本执行。
       </p>
-      <button class="text-button evidence-toggle" @click="toggle(item)">
+      <button type="button" class="text-button evidence-toggle" @click="toggle(item)">
         {{ open[item.chunk_id] ? "收起原文" : "查看原文段落" }}
         <UiIcon name="arrow" :size="14" />
       </button>

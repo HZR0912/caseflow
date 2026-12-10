@@ -1,9 +1,15 @@
 """Apply ordinary procurement dialogue using only the visible catalog and directory."""
 
 import re
+from itertools import pairwise
 from typing import Literal
 
 from core.assistant.procurement_goal import (
+    _DEFERRED_NEGATION,
+    _PURPOSE_REPLACE,
+    _PURPOSE_REPLACE_FALLBACK,
+    _SPOKEN_DEFER,
+    _STOCK,
     BUDGET,
     CONDITIONAL,
     FILL,
@@ -14,28 +20,41 @@ from core.assistant.procurement_goal import (
     NEGATED,
     NO_NEW_PURCHASE,
     NUMBER,
+    PREFER_REUSE,
     QUANTITY,
+    RESTORED,
     SELF_NAMES,
     START,
     UNITS,
     _recipient_tokens,
     budget_cents,
     is_draft_request,
+    is_hypothetical_draft_question,
     named_recipients,
     number,
     requirement_ask,
     requirement_update,
+    reuse_with_preference,
 )
+from core.assistant.restore_rules import assign_line_ids, reuse_mode
 
 _ASCII_CLAUSE = (
     r",\s*(?=(?:分别给|分配给|给|为|用途|用于|用来|预算|改|人员|名单|使用人|去掉|再|换成|第|以及))"
 )
 _CLAUSES = re.compile(r"[，。；！？;!?]|" + _ASCII_CLAUSE)
 _PRODUCT_JOIN = re.compile(rf"(?<=[\w])\s*(?=(?:以及|和|及)\s*(?:{NUMBER})\s*{UNITS})")
+_WHOLE_PURCHASE = (
+    r"(?:(?:本次|这次|这笔|当前|整个|该)\s*(?:采购|申请|需求|订单|办理)|本单|这单|整单)"
+)
+_CANCEL_PURCHASE = r"(?:取消|撤回|放弃)(?:掉)?"
 _WITHDRAW = re.compile(
+    rf"^(?:我\s*)?(?:先\s*)?(?:{_CANCEL_PURCHASE}\s*{_WHOLE_PURCHASE}(?:了)?|"
+    rf"{_WHOLE_PURCHASE}\s*(?:就\s*)?(?:我\s*(?:决定\s*)?)?(?:先\s*)?"
+    rf"(?:{_CANCEL_PURCHASE}(?:了)?|不要了|不继续(?:办理|采购)?了))\s*(?:吧)?$|"
     r"(?:暂缓|暂停|取消|撤回|停止|终止|放弃)(?:本次|这次|当前|这笔|该)?(?:办理|采购|购买|申请|订单)"
     r"|(?:先|暂时)?(?:别|不再|不要|不用|暂不|先不|不想|不打算|不考虑)"
     r"(?:再|先|继续)?(?:买|采购|办理?)(?:了(?!会|后)|(?=\s*[,，。；;！!？?]|$))"
+    r"|(?:先\s*取消\s*)?不买了(?!会|后)"
 )
 _RESUME = re.compile(r"(?:继续|恢复)(?:办理)?采购|继续办理|继续买")
 _APPEND = re.compile(r"顺便|追加|另买|另外|再(?:加|买|购买|采购|订购)|加购|同时(?:买|采购)")
@@ -53,13 +72,42 @@ _REVOKE_TOPUP = re.compile(
 _REPLACE_SKU = re.compile(r"(?:换成|换为|替换为|改买|改订|改购|改用|改成|改为)\s*$")
 _ORDINAL = re.compile(rf"第\s*({NUMBER})\s*(?:个(?:商品)?|项|行|款|种)")
 _PURPOSE = re.compile(
-    r"(?:用途\s*(?:都|统一|一起)?\s*(?:改[成为]|调整[为到]|是|为|[：:])"
+    rf"{_PURPOSE_REPLACE}\s*[：:]?\s*|"
+    r"(?:(?:用途|用处)\s*(?:都|统一|一起)?\s*(?:改[成为]|调整[为到]|补充(?:为|成|上)?|补[为成上]|"
+    r"设为|定为|填写为|修改为|写成|填为|是|为|[：:])\s*[：:]?"
     r"|用途\s*(?=[“‘「『《\"'])|用于|(?<!不)(?<!不是)(?<!并非)用来)\s*"
 )
 _PURPOSE_QUOTES = dict(zip("“‘「『《\"'", "”’」』》\"'", strict=True))
 _BUDGET = re.compile(rf"(?:金额|费用|支出|价格)上限|{BUDGET.pattern}")
 _ROSTER_SET = re.compile(r"(?:名单|使用人|接收人|人员)\s*(?:改[成为]|换成|调整为|是|为|[：:])")
-_GIVE_LIST = re.compile(r"(?:分配给|分别给|给)\s*(?!\s)")
+_SPOKEN_ROSTER_HEAD = re.compile(r"^名单\s*(?:定了|确定了|没定|未定|还没定|不定了)\s*[，,]")
+_SPOKEN_ROSTER = re.compile(
+    r"^名单\s*(?:定了|确定了)\s*[，,]\s*(?P<names>[^。；;！？!?\n]+?)\s*各(?:自)?\s*(?:一|1)\s*席(?:位)?"
+    r"\s*[。！!]?\s*$"
+)
+
+
+def is_spoken_roster_turn(text):
+    return bool(_SPOKEN_ROSTER_HEAD.match(text.strip()))
+
+
+def uses_spoken_draft_edit(text):
+    return (
+        is_spoken_roster_turn(text)
+        or bool(re.search(_PURPOSE_REPLACE, text))
+        or bool(_DEFERRED_NEGATION.search(text))
+    )
+
+
+def _spoken_roster_names(text):
+    if match := _SPOKEN_ROSTER.fullmatch(text.strip()):
+        raw = match["names"]
+        if not re.search(r"不要|别给|不给|不选|不是|待定|没定|未定|(?:换|改|替)成", raw):
+            return raw
+    return None
+
+
+_GIVE_LIST = re.compile(r"(?:分配给|分别给|分给|给)\s*(?!\s)")
 _ROSTER_EDIT = re.compile(
     r"(?P<replace>把|将)\s*(?P<old>.+?)\s*(?:换成|换为|替换为|替换成|改成)\s*(?P<new>.+)"
     r"|(?P<remove>去掉|删掉|删除|移除|撤掉|不要给|(?<!分)别给|不再给)\s*(?P<removed>.+)"
@@ -69,14 +117,38 @@ _NEGATED_EDIT = re.compile(
     r"(?:别|不要|不用|无须|无需|不必|不再|不|不能|并非)(?:再|先|直接|帮我)?\s*"
     r"(?:把|将|去掉|删掉|删除|移除|撤掉|换成|换为|替换|改成|改为|增加|追加|加上)"
 )
-_SELF_NAME = "|".join(SELF_NAMES)
-_SELF_HOLD = re.compile(rf"(?P<recipient>{_SELF_NAME})\s*(?:预留|留)\s*(?:{NUMBER})\s*{UNITS}")
+_SELF_RECIPIENTS = (*SELF_NAMES, "自己")
+_SELF_NAME = "|".join(_SELF_RECIPIENTS)
 _PRONOUN = rf"(?:他们|她们|这两位|这几位|两人|他|她|这位|那位|此人|{_SELF_NAME})"
-_BUY_FOR = re.compile(
-    r"^(?:请|麻烦|帮忙|我要|我想|帮我|先|就|只|这次|直接|\s)*"
-    r"(?:给|为|替|帮)\s*(?P<recipient>.+?)\s*(?:申请(?:采购)?|办理|购买|订购|采购|买|办|开|来|预留|留)"
-    rf"\s*(?=(?:{NUMBER})\s*{UNITS}|[`“‘「『《\"']?[A-Za-z0-9_-]+-seat(?![A-Za-z0-9_-])|$)"
+_ALLOCATION_MARKER = re.compile(
+    r"分配给|分别给|分给|给|(?<!改)(?<!换)(?<!调整)为(?!了)|替(?!换)|帮(?!忙)"
 )
+_ALLOCATION_QUANTITY = rf"(?!(?<=[A-Za-z0-9_-])[0-9])(?:{NUMBER})\s*{UNITS}"
+_ALLOCATION_SKU = r"[`“‘「『《\"']?[A-Za-z0-9_-]+-seat(?![A-Za-z0-9_-])"
+_ALLOCATION_PRODUCT_NAME = (
+    rf"[`“‘「『《\"']?[\u3400-\u9fff]{{1,24}}(?:席位|许可)[`”’」』》\"']?"
+    rf"(?=\s*(?:{_ALLOCATION_QUANTITY}|$))"
+)
+_EACH_WORDS = r"每(?:个)?人(?:\s*(?:分别|各自|各))?|各自|各|分别"
+_DISTRIBUTIVE_REFERENCE = re.compile(r"每(?:个)?人|各自")
+_DISTRIBUTIVE_ANTECEDENT = re.compile(
+    rf"(?P<names>.+?)\s*(?P<count>{NUMBER})\s*(?:个?人|位)\s*都(?:要|需要)\s*"
+    r"(?:跑|运行)\s*(?:CI\s*|持续集成)?(?:流水线|构建|测试)", re.I
+)
+_ALLOCATION_EACH = rf"(?:(?P<each>{_EACH_WORDS})\s*)?"
+_RECIPIENT_JOIN_TAIL = re.compile(r"(?:以及|还有|和|与|及|跟|[、,/+])\s*$")
+_OBJECT_BACKED_PURCHASE = re.compile(
+    rf"{_ALLOCATION_EACH}(?:申请(?:采购)?|办理|购买|订(?:购)?|采购|买|办|开|来|预留|留|分配|配置|配|复用)"
+    rf"\s*(?={_ALLOCATION_QUANTITY}|{_ALLOCATION_SKU}|{_ALLOCATION_PRODUCT_NAME})",
+    re.IGNORECASE,
+)
+_DIRECT_ALLOCATION_OBJECT = re.compile(
+    rf"{_ALLOCATION_EACH}(?:{_ALLOCATION_QUANTITY}"
+    rf"(?=\s*(?:{_ALLOCATION_SKU}|{_ALLOCATION_PRODUCT_NAME}|(?:来使用|来用|使用|用)?$))|"
+    rf"(?<![A-Za-z0-9_-]){_ALLOCATION_SKU})",
+    re.IGNORECASE,
+)
+_RECIPIENT_BRIDGE = re.compile(r"(?:(?P<link>然后|另外|以及|并且|再|并)|[和与及])?[\s、,]*$")
 _REQUESTER = re.compile(rf"(?:{_SELF_NAME})\s*(?:办理?|购买|订购|采购|申请|买|预留|留)")
 _RECIPIENT_USE = re.compile(r"\s*(?:来使用|来用|使用|用)$")
 _DEPT_RECIPIENT = re.compile(r"(?P<department>[\w -]{1,24}(?:部门|部|组|团队))\s*的\s*(?P<name>.+)")
@@ -86,7 +158,7 @@ _DEPARTMENT_ROSTER = re.compile(
 _ANNOTATED_RECIPIENT_ID = re.compile(r"[^()（）]+\s*[(（]\s*([A-Za-z0-9_-]{1,64})\s*[)）]")
 _EXPLICIT_RECIPIENT = re.compile(r"[A-Za-z0-9_-]{1,64}|[\u3400-\u9fff·]{2,5}")
 _UNSPECIFIED_RECIPIENT = re.compile(r"[一几某][位个名].*|(?:这|那)?(?:同事|员工|新人)")
-_RECIPIENT_JOIN = re.compile(r"\s*(?:和|与|及|跟|、|[,/+])\s*|\s+")
+_RECIPIENT_JOIN = re.compile(r"\s*(?:和|与|及|跟|还有|、|[，,/+])\s*|\s+(?![\s(（])")
 _OVERVIEW = re.compile(
     r"采购(?:政策|规则|流程|进度)|(?:查|问|看|告诉我).{0,12}(?:库存|价格|进度|状态|草稿)"
     r"|(?:库存|价格|进度|状态|草稿).{0,8}(?:怎么样|怎样|如何|多少|哪|什么)"
@@ -110,18 +182,177 @@ _MAX_LINES = 5
 
 def _question_cue(text):
     text = text.rstrip(" \t\r\n。！!")
-    return INQUIRY.search(text) or _OVERVIEW.search(text) or text.endswith(("？", "?"))
+    return (
+        is_hypothetical_draft_question(text)
+        or INQUIRY.search(text)
+        or _OVERVIEW.search(text)
+        or text.endswith(("？", "?"))
+    )
+
+
+_DIRECTIVE_CLAUSE = re.compile(r"([^，,。；！？;!?\n]+)([，,。；！？;!?\n]*)")
+_DIRECTIVE_QUOTE = re.compile(r'“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"\n]*"')
+_REPORTED_DIRECTIVE = re.compile(
+    r"我听说|(?:同事|对方|别人|有人|他们|她们|他|她).{0,8}(?:建议|提议|说|要求|主张)"
+)
+_REPORTED_TAIL = re.compile(rf"{_REPORTED_DIRECTIVE.pattern}\s*[:：]?\s*$")
+_NON_DIRECTIVE_PREFIX = re.compile(
+    r"(?:不|别|不要|不用|无需|无须|没有|并非|不是)(?:说|考虑|打算)?(?:想|要)?\s*$"
+    r"|(?:如果|要是|若)\s*$"
+)
+_AVAILABLE_STOCK = r"(?:(?:现有|已有|可用|可复用|闲置)(?:的)?\s*){1,2}(?:席位|库存|许可|存量)"
+_STOCK_REFERENCE = rf"(?:{_AVAILABLE_STOCK}|{_STOCK}|存量|余量)"
+_SEAT_SHORTFALL = (
+    r"不足以覆盖|达不到|(?:无法满足|不满足)(?:(?:本次|这次|采购)?需求|要求)?|"
+    r"不足|不够用?|凑不齐|不满|少于|缺"
+)
+_STOCK_SHORTFALL = re.compile(rf"{_SEAT_SHORTFALL}|没有|无(?=\s*{_AVAILABLE_STOCK})")
+_SEAT_COUNT = rf"(?:{NUMBER})\s*席(?:位)?"
+_STOCK_TEST = re.compile(
+    rf"(?:没有|无)\s*{_AVAILABLE_STOCK}|"
+    rf"(?:{_STOCK_REFERENCE}|席位(?=\s*(?:数量)?\s*(?:{_STOCK_SHORTFALL.pattern}|够|充足|达到)))"
+    rf".{{0,16}}?(?:{_STOCK_SHORTFALL.pattern}|足够|够|充足|达到)|"
+    rf"(?:缺|没有|不足|不够|足够(?:的)?).{{0,8}}{_STOCK_REFERENCE}|"
+    r"(?:缺(?:少)?|没有|不足|不够|足够(?:的)?)\s*(?:现有)?席位|"
+    rf"没有\s*{_SEAT_COUNT}\s*可用|(?:{_SEAT_SHORTFALL})\s*{_SEAT_COUNT}"
+)
+_CONDITION_LEAD = re.compile(r"如果|要是|倘若|若|一旦|只有|除非|(?:^|\s)如")
+_STOP_MODIFIER = r"(?:直接|立即|马上|一律|先)"
+_STOCK_TIMING = rf"时(?=\s*(?:$|请|就|则|{_STOP_MODIFIER}))"
+_STOCK_BRANCH = re.compile(
+    rf"\s*(?:否则|不然|的话|{_STOCK_TIMING}|(?:那(?:么)?)?(?:才|就|则|便|即(?=\s*$)))"
+)
+_STOCK_TEST_TAIL = rf"\s*(?:(?:{NUMBER})\s*(?:席位|[席位套份]))?\s*"
+_STOCK_TEST_BRANCH = re.compile(_STOCK_TEST_TAIL + _STOCK_BRANCH.pattern)
+_STOCK_TEST_END = re.compile(_STOCK_TEST_TAIL + r"(?:的话|时)?\s*$")
+_STOCK_POLITE_STOP = re.compile(
+    _STOCK_TEST_TAIL + rf"(?:请(?:\s*{_STOP_MODIFIER})?|{_STOP_MODIFIER})\s*$"
+)
+_STOCK_CONCESSION = re.compile(r"不管|无论|即使|即便|哪怕")
+_OWN_DIRECTIVE = re.compile(
+    r"算了|还是决定|另外|另行|另(?=\s*$)|顺便|但(?:是)?(?:我(?:决定|要求)?|还是)|我决定"
+)
+_EXPLICIT_TOPUP_RECALL = re.compile(r"(?:撤回|取消|收回)")
+_HARD_REUSE = re.compile(
+    r"(?:(?:本次|这次|请|明确)\s*)*"
+    r"(?:(?:只能|只可(?:以)?|只允许|仅限|必须|务必)\s*(?:复用|使用|用)|(?:只|仅)(?:复用|使用|用))"
+    rf"\s*(?:{_AVAILABLE_STOCK}|现有(?:的)?(?:库存|席位|许可)?|存量(?:库存|席位|许可)?|"
+    r"库存|(?:空闲|空余)(?:席位|许可))"
+)
+_SHORTFALL_POLICY_LINK = re.compile(r"(?:并且|并|而且|且|也|同时)?\s*绝?")
+_UNMATCHED_SHORTFALL_POLICY = re.compile(
+    _SHORTFALL_POLICY_LINK.pattern + r"\s*不(?:再|要|用|必)?(?:补购|补买|新购|追加采购)"
+)
+
+
+def _conditional_revocation(action, match, previous, *, topup, previous_consequent=False):
+    prefix = _OWN_DIRECTIVE.split(action[: match.start()])
+    local = prefix[-1]
+    previous = previous if len(prefix) == 1 else ""
+    previous_consequent = previous_consequent and len(prefix) == 1
+    if topup and _EXPLICIT_TOPUP_RECALL.match(match[0]):
+        return False
+    shortfall_policy = topup and bool(_SHORTFALL_POLICY_LINK.fullmatch(local))
+    if _STOCK_CONCESSION.search(local):
+        return False
+    if topup:
+        hard_reuse = _HARD_REUSE.match(local)
+        if (shortfall_policy and _HARD_REUSE.fullmatch(previous)) or (
+            hard_reuse and _SHORTFALL_POLICY_LINK.fullmatch(local, hard_reuse.end())
+        ):
+            return True
+    stock = _STOCK_TEST.search(local)
+    if stock and (
+        _STOCK_TEST_BRANCH.match(local, stock.end())
+        or (
+            match[0] == "停止办理"
+            and _STOCK_SHORTFALL.search(stock[0])
+            and _STOCK_POLITE_STOP.match(local, stock.end())
+        )
+        or (
+            _CONDITION_LEAD.search(local[: stock.start()])
+            and _STOCK_TEST_END.match(local, stock.end())
+        )
+    ):
+        return True
+    if _STOCK_CONCESSION.search(previous):
+        return False
+    previous_stock = _STOCK_TEST.search(previous)
+    previous_condition = previous_stock or CONDITIONAL.search(previous)
+    # A second branch can omit the stock noun already named before the comma.
+    shortfall = _STOCK_SHORTFALL.search(local)
+    if (
+        shortfall
+        and _STOCK_TEST_BRANCH.match(local, shortfall.end())
+        and (previous_condition or re.search(_STOCK_REFERENCE, previous))
+    ):
+        return True
+    if not previous_condition:
+        return previous_consequent and shortfall_policy
+    if _STOCK_BRANCH.match(local):
+        return True
+    if previous_stock and _STOCK_TEST_END.match(previous, previous_stock.end()):
+        return bool(_STOCK_SHORTFALL.search(previous_stock[0]) or _CONDITION_LEAD.search(previous))
+    return shortfall_policy
 
 
 def _directive_parts(text, pattern):
-    # Keep punctuation so "要取消采购吗？" cannot become an affirmative directive.
-    return [
-        part.strip()
-        for part in re.findall(r"[^，。；！？;!?]+[！？!?]?", text)
-        if (match := pattern.search(action := _action_part(part)))
-        and not _question_cue(part.strip())
-        and not re.search(r"(?:不|别|无需|没有|并非|如果|要是)\s*$", action[: match.start()])
-    ]
+    # Mask quoted language without shifting offsets; only a comma can link adjacent clauses.
+    visible = _DIRECTIVE_QUOTE.sub(lambda match: " " * len(match[0]), text)
+    parts = []
+    previous = ""
+    previous_consequent = False
+    topup = pattern is _REVOKE_TOPUP
+    for clause in _DIRECTIVE_CLAUSE.finditer(visible):
+        body, punctuation = clause.groups()
+        action = _action_part(body)
+        # Keep comma-linked shortfall policies with their consequent, even if the
+        # policy wording is not itself a revocation candidate.
+        consequent = (
+            topup
+            and (previous_consequent or _HARD_REUSE.fullmatch(previous))
+            and bool(_UNMATCHED_SHORTFALL_POLICY.fullmatch(action))
+        )
+        if not _question_cue(body + punctuation):
+            for match in pattern.finditer(action):
+                prefix = _OWN_DIRECTIVE.split(action[: match.start()])
+                if (
+                    _NON_DIRECTIVE_PREFIX.search(prefix[-1])
+                    or _REPORTED_DIRECTIVE.search(prefix[-1])
+                    or (
+                        len(prefix) == 1
+                        and not prefix[0].strip()
+                        and _REPORTED_TAIL.search(previous)
+                    )
+                ):
+                    continue
+                if _conditional_revocation(
+                    action,
+                    match,
+                    previous,
+                    topup=topup,
+                    previous_consequent=previous_consequent,
+                ):
+                    consequent = consequent or topup
+                    continue
+                parts.append(text[clause.start() : clause.end()].strip())
+                consequent = False
+                break
+            else:
+                if topup and not consequent:
+                    consequent = any(
+                        _conditional_revocation(action, match, previous, topup=False)
+                        for match in _WITHDRAW.finditer(action)
+                    )
+            previous = action
+        else:
+            previous = ""
+            consequent = False
+        if punctuation.strip() not in {"，", ","}:
+            previous = ""
+            consequent = False
+        previous_consequent = consequent
+    return parts
 
 
 def revocation_kind(text) -> Literal["purchase", "topup"] | None:
@@ -166,7 +397,8 @@ def _mentions(text, catalog):
     candidates = {}
     for item in catalog:
         item_id, name = item["item_id"], item["name"]
-        for alias in {item_id, name, name.removesuffix("席位")} - {""}:
+        aliases = {item_id, name, name.removesuffix("席位")}
+        for alias in aliases - {""}:
             pattern = re.escape(alias)
             if re.fullmatch(r"[A-Za-z0-9_-]+", alias):
                 pattern = rf"(?<![A-Za-z0-9_-]){pattern}(?![A-Za-z0-9_-])"
@@ -215,6 +447,14 @@ def _product_clauses(text, catalog):
             yield part
 
 
+def _sync_reuse_mode(line):
+    if reuse_mode(line) == "required":
+        line["reuse"] = "required"
+    if "reuse_mode" in line:
+        reuse = line.get("reuse")
+        line["reuse_mode"] = "preferred" if reuse is True else reuse or "none"
+
+
 def _sync_draft(state, lines):
     draft = _ordinary_draft(state)
     if not draft:
@@ -228,7 +468,10 @@ def _sync_draft(state, lines):
             return
         draft_lines.append(
             dict(
-                item_id=item_id, quantity=quantity, assignee_ids=ids, reuse=bool(line.get("reuse"))
+                item_id=item_id,
+                quantity=quantity,
+                assignee_ids=ids,
+                reuse=line.get("reuse") not in (None, False, "none"),
             )
         )
     if draft_lines:
@@ -241,6 +484,7 @@ def _project_lines(state, lines):
     if lines:
         for item_id, line in lines.items():
             line.update(item_id=item_id)
+            _sync_reuse_mode(line)
             for key in ("quantity", "reuse", "topup_limit"):
                 line.setdefault(key, None)
             line.setdefault("assignee_ids", [])
@@ -256,8 +500,12 @@ def _project_lines(state, lines):
         else:
             for key in ("condition_pending", "quantity_pending"):
                 state[key] = any(line.get(key) for line in lines.values())
+    if state.get(RESTORED):
+        state["next_line_seq"] = assign_line_ids(list(lines.values()), state["next_line_seq"])
     if resolved := [line for key, line in lines.items() if key is not None]:
         state["lines"] = resolved
+    elif state.get(RESTORED):
+        state["lines"] = []
     else:
         state.pop("lines", None)
     if None in lines:
@@ -281,10 +529,12 @@ def _roster(text, line, directory, subject_id, *, bare=False):
     person = rf"(?:{token_pattern}|{_PRONOUN})"
 
     def resolve(raw):
-        names = re.split(r"\s*(?:和|与|及|跟|还有|、|[，,/+])\s*|\s+", raw.strip())
+        return resolve_names(re.split(r"\s*(?:和|与|及|跟|还有|、|[，,/+])\s*|\s+", raw.strip()))
+
+    def resolve_names(names):
         result = []
         for name in names:
-            if name in SELF_NAMES:
+            if name in _SELF_RECIPIENTS:
                 if subject_id not in visible:
                     return []
                 result.append(subject_id)
@@ -328,25 +578,17 @@ def _roster(text, line, directory, subject_id, *, bare=False):
     if match := _ROSTER_SET.search(text):
         known = resolve(text[match.end() :].lstrip(" ：:"))
         return (known, known, False) if known else (ids, [], True)
-    matches = list(_GIVE_LIST.finditer(text))
-    if matches:
-        fragment = text[matches[-1].end() :].strip()
-        if hold := _SELF_HOLD.match(fragment):
-            fragment = hold["recipient"]
-        if not re.match(r"(?:我|本人|自己)(?:办理?|买|采购|申请)", fragment):
-            fragment = re.split(r"\s*(?:办理|购买|采购|申请|使用|来用|用$)", fragment, maxsplit=1)[
-                0
-            ]
-            if fragment and not re.search(r"(?:部门|团队|组)$", fragment):
-                known = resolve(fragment)
-                if (
-                    known
-                    or matches[-1][0].strip() != "给"
-                    or re.search(r"和|与|及|、|[,/]", fragment)
-                ):
-                    return list(dict.fromkeys([*ids, *known])), known, not known
-                if re.fullmatch(r"[\w-]{1,64}", fragment):
-                    return ids, [], True
+    slots = list(_allocation_slots(text))
+    if slots:
+        known = []
+        for raw in slots:
+            names = _scoped_recipient_names(raw, tokens, directory["department_id"])
+            resolved = resolve_names(names) if names else []
+            if not resolved:
+                return ids, [], True
+            known.extend(resolved)
+        known = list(dict.fromkeys(known))
+        return list(dict.fromkeys([*ids, *known])), known, False
     known = named_recipients(text, directory)
     if not re.search(r"不要给|(?<!分)别给|不再给", text):
         if match := re.search(rf"(?:分配给|给)\s*({_PRONOUN})(?![自己们])", text):
@@ -384,17 +626,19 @@ def _department_roster_update(local, match, directory):
 
 
 def _line_update(text, prior, directory, subject_id, *, bare_roster=False):
-    slots = (
-        [text]
-        if bare_roster
-        else (list(_explicit_recipient_slots(text)) if _DEPARTMENT_ROSTER.search(text) else [])
-    )
+    slots = [text] if bare_roster else list(_explicit_recipient_slots(text))
     has_group = any(_DEPARTMENT_ROSTER.search(raw) for raw in slots)
     quantity_text = _DEPARTMENT_ROSTER.sub(" ", text) if has_group else text
     parse_base = prior
     if prior and prior.get("quantity") is None and _BARE_QUANTITY.fullmatch(text):
         parse_base = {**prior, "quantity_pending": True}
-    parsed = prior if bare_roster else requirement_update(quantity_text, parse_base, started=True)
+    parsed = (
+        prior
+        if bare_roster
+        else requirement_update(
+            _normalize_distributive_purchase(quantity_text), parse_base, started=True
+        )
+    )
     local = {**prior, **{key: parsed[key] for key in _LINE_FIELDS if key in parsed}}
     if (
         prior.get("quantity")
@@ -411,7 +655,8 @@ def _line_update(text, prior, directory, subject_id, *, bare_roster=False):
             topup_limit=None,
         )
     if _REVOKE_TOPUP.search(text):
-        local.update(reuse=local.get("reuse") or "preferred", topup="none", topup_limit=None)
+        local.update(reuse=reuse_with_preference(local), topup="none", topup_limit=None)
+    _sync_reuse_mode(local)
     if local.get("topup") == "fixed" and not 1 <= (local.get("topup_limit") or 0) <= 10:
         local.update(topup="none", topup_limit=None)
     if has_group:
@@ -421,10 +666,11 @@ def _line_update(text, prior, directory, subject_id, *, bare_roster=False):
         return local
     if not bare_roster:
         tokens, _ = _recipient_tokens(directory)
-        for raw in _explicit_recipient_slots(text):
-            parts = [
-                part for name in _RECIPIENT_JOIN.split(raw) if (part := _clean_recipient(name))
-            ]
+        for raw in slots:
+            parts = _scoped_recipient_names(raw, tokens, directory["department_id"])
+            if parts is None:
+                local["assignees_unmatched"] = True
+                return local
             known = [p for p in parts if p in tokens or re.fullmatch(_PRONOUN, p)]
             unspecified = any(_UNSPECIFIED_RECIPIENT.fullmatch(p) for p in parts)
             if unspecified or (known and len(parts) > len(known) and raw not in tokens):
@@ -435,7 +681,40 @@ def _line_update(text, prior, directory, subject_id, *, bare_roster=False):
         local["assignee_ids"] = ids
     if named:
         local["last_assignee_id"] = named[0] if len(named) == 1 else None
+    # A trailing per-person allocation can confirm a separately stated total.
+    if (
+        named
+        and len(slots) == 1
+        and not bare_roster
+        and not _ROSTER_EDIT.search(text)
+        and (amounts := _post_allocation_amounts(quantity_text))
+    ):
+        total, each = amounts
+        certain = total == each * len(named) and 1 <= total <= 10
+        local.update(quantity=total if certain else None, quantity_pending=not certain)
+    # Scale only an unambiguous per-person amount and only after the whole list resolves.
+    if (
+        len(named) > 1
+        and len(slots) == 1
+        and not bare_roster
+        and not _ROSTER_EDIT.search(text)
+        and not _ROSTER_SET.search(text)
+        and not _ADD_QUANTITY.search(quantity_text)
+        and _has_per_recipient_quantity(text)
+        and not local.get("quantity_pending")
+        and len(units := QUANTITY.findall(quantity_text)) == 1
+        and local.get("quantity") == number(units[0])
+    ):
+        total = number(units[0]) * len(named)
+        local.update(
+            quantity=total if total <= 10 else None,
+            quantity_pending=total > 10,
+            topup="none",
+            topup_limit=None,
+        )
     if unmatched is not None or named:
+        if not (unmatched or local.get("quantity") != len(ids)):
+            local.pop("restore_assignees_pending", None)
         if unmatched:
             local["assignees_unmatched"] = True
         else:
@@ -464,11 +743,42 @@ def _action_part(clause):
     return clause.strip()
 
 
-def _explicit_recipient_slots(text):
+def _distributive_antecedent(clause, tokens):
+    match = _DISTRIBUTIVE_ANTECEDENT.fullmatch(clause.strip())
+    if not match:
+        return None
+    names = _RECIPIENT_JOIN.split(match["names"].strip())
+    if (
+        len(names) >= 2
+        and len(names) == number(match["count"])
+        and all(name in tokens for name in names)
+        and len({tokens[name] for name in names}) == len(names)
+    ):
+        return "、".join(names)
+    return None
+
+
+def _explicit_recipient_slots(text, *, tokens=None):
+    if is_spoken_roster_turn(text):
+        if names := _spoken_roster_names(text):
+            yield names
+        return
+    text = _SPOKEN_DEFER.sub("", text)
     group_end = None
+    previous = None
     for match in re.finditer(r"[^，。；！？;!?]+[？?]?", text):
         chunk = match[0].strip()
         slots = [] if _question_cue(chunk) else list(_clause_recipient_slots(chunk))
+        if (
+            tokens is not None
+            and len(slots) == 1
+            and _DISTRIBUTIVE_REFERENCE.fullmatch(slots[0])
+            and previous is not None
+            and text[previous.end() : match.start()] == "，"
+            and (roster := _distributive_antecedent(previous[0], tokens))
+        ):
+            slots = [roster]
+        previous = match
         if (
             group_end is not None
             and text[group_end : match.start()] == "，"
@@ -487,10 +797,116 @@ def _explicit_recipient_slots(text):
             )
 
 
+def _normalize_distributive_purchase(action):
+    # The shared negation grammar must not read the 别 in 分别采购 as a directive.
+    def normalize(match):
+        each = match["each"]
+        return match[0].replace("分别", "各", 1) if each and each.endswith("分别") else match[0]
+
+    return _OBJECT_BACKED_PURCHASE.sub(normalize, action)
+
+
+def _allocation_fragments(action):
+    """Bound each allocation marker before looking for a purchase verb in its own span."""
+    markers = []
+    for marker in _ALLOCATION_MARKER.finditer(action):
+        if markers and marker[0] in {"为", "替", "帮"}:
+            previous = markers[-1]
+            between = action[previous.end() : marker.start()]
+            # A soft marker inside a name (e.g. 王为民) isn't a new allocation.
+            if not (
+                _RECIPIENT_BRIDGE.search(between)["link"]
+                or _OBJECT_BACKED_PURCHASE.search(between)
+                or (_GIVE_LIST.fullmatch(previous[0]) and _DIRECT_ALLOCATION_OBJECT.search(between))
+                or (previous[0] in {"帮", "替"} and between.strip() == "我")
+            ):
+                continue
+        markers.append(marker)
+    for index, marker in enumerate(markers):
+        following = index + 1 < len(markers)
+        end = markers[index + 1].start() if following else len(action)
+        raw = action[marker.end() : end].strip()
+        if following:
+            raw = _RECIPIENT_BRIDGE.sub("", raw).rstrip()
+        verb = _OBJECT_BACKED_PURCHASE.search(raw)
+        direct = (
+            _DIRECT_ALLOCATION_OBJECT.search(raw)
+            if not verb and _GIVE_LIST.fullmatch(marker[0])
+            else None
+        )
+        yield marker, raw, verb, direct
+
+
+def _allocation_head(raw, boundary):
+    head = raw[: boundary.start()].rstrip()
+    each = boundary["each"]
+    if each and (not head or _RECIPIENT_JOIN_TAIL.search(head)):
+        # A quantifier cannot replace a missing beneficiary or an unfinished list.
+        return raw[: boundary.end("each")].strip()
+    return head
+
+
+def _allocation_slots(action):
+    """Extract literal names before consulting any directory."""
+    for marker, raw, verb, direct in _allocation_fragments(action):
+        if re.search(r"(?:不要|别|不再)\s*$", action[: marker.start()]):
+            continue
+        if verb:
+            raw = _allocation_head(raw, verb)
+            if marker[0] in {"帮", "替"} and raw == "我":
+                # “帮我采购” asks for help, not necessarily a seat for the speaker.
+                continue
+        elif draft := re.fullmatch(r"(.+?)\s*(?:草拟|起草)(?:\s*采购(?:草稿|申请|单)?)?", raw):
+            raw = draft[1].strip()
+            if raw == "我":
+                continue
+        elif not _GIVE_LIST.fullmatch(marker[0]) or _REQUESTER.match(raw):
+            continue
+        elif direct:
+            raw = _allocation_head(raw, direct)
+        if raw := _RECIPIENT_USE.sub("", raw).strip():
+            yield raw
+
+
+def _post_allocation_amounts(action):
+    if len(QUANTITY.findall(action)) != 2:
+        return None
+    for marker, raw, _, direct in _allocation_fragments(action):
+        if not direct or not direct["each"] or _allocation_head(raw, direct) == raw:
+            continue
+        totals = QUANTITY.findall(action[: marker.start()])
+        if len(totals) == 1 and (each := QUANTITY.search(direct[0])):
+            return number(totals[0]), number(each[1])
+    return None
+
+
+def _has_per_recipient_quantity(action):
+    return any(
+        (boundary := verb or direct) and boundary.start() > 0 and boundary["each"]
+        for _, _, verb, direct in _allocation_fragments(action)
+    )
+
+
+def _negated_beneficiary_purchase(action):
+    # A beneficiary list may sit between the negative directive and the purchase verb.
+    # Use the same negation grammar for this position, regardless of the backed verb's spelling.
+    return any(
+        verb
+        and marker[0] in {"给", "为", "替", "帮"}
+        and NEGATED.search(action[: marker.end()] + "采购")
+        for marker, _, verb, _ in _allocation_fragments(action)
+    )
+
+
 def _clause_recipient_slots(text):
     for clause in re.split(_ASCII_CLAUSE, text):
         action = _action_part(clause)
-        if not action or _question_cue(clause) or NEGATED.search(action):
+        if (
+            not action
+            or _question_cue(clause)
+            or NEGATED.search(_normalize_distributive_purchase(action))
+            or _negated_beneficiary_purchase(action)
+        ):
             continue
         group = _DEPARTMENT_ROSTER.search(action)
         if match := (_ROSTER_SET.search(action) if group else _ROSTER_SET.match(action)):
@@ -498,20 +914,7 @@ def _clause_recipient_slots(text):
             if not group:
                 continue
             action = action[: match.start()].rstrip()
-        if match := _BUY_FOR.match(action):
-            yield match["recipient"].strip()
-            action = action[match.end() :]
-        matches = list(_GIVE_LIST.finditer(action))
-        for index in range(0 if group else max(0, len(matches) - 1), len(matches)):
-            match = matches[index]
-            end = matches[index + 1].start() if index + 1 < len(matches) else len(action)
-            raw = action[match.end() : end]
-            if end != len(action):
-                raw = re.sub(r"(?:再|并|然后|另外|以及|和|与|及)?[\s、，,]*$", "", raw.rstrip())
-            if not _REQUESTER.match(raw) and not re.search(
-                r"(?:不要|别|不再)\s*$", action[: match.start()]
-            ):
-                yield _RECIPIENT_USE.sub("", raw).strip()
+        yield from _allocation_slots(action)
 
 
 def _mixed_department_scope_blocked(raw, tokens):
@@ -543,7 +946,34 @@ def _bare_department_roster(text):
 
 
 def _clean_recipient(raw):
-    return raw.strip(" \t\r\n，。；！!\"'“”‘’")
+    return raw.strip(" \t\r\n，。；！!\"'“”‘’「」『』《》`")
+
+
+def _scoped_recipient_names(raw, tokens, department_id):
+    raw = _clean_recipient(raw)
+    if raw in tokens or re.fullmatch(_PRONOUN, raw):
+        return [raw]
+    names = []
+    for part in _RECIPIENT_JOIN.split(raw):
+        name = _clean_recipient(part)
+        if name in tokens:
+            names.append(name)
+            continue
+        if qualified := _DEPT_RECIPIENT.fullmatch(name):
+            if qualified["department"] not in {
+                department_id,
+                "本部门",
+                "我们部门",
+                "同部门",
+                "我同部门",
+            }:
+                return None
+            name = qualified["name"]
+        if annotated := _ANNOTATED_RECIPIENT_ID.fullmatch(name):
+            name = annotated[1]
+        if name:
+            names.append(_clean_recipient(name))
+    return names
 
 
 def _recipient_noise(raw):
@@ -570,46 +1000,192 @@ def _explicit_unknown_person(raw, tokens):
 
 def recipient_scope_blocked(text, directory, *, bare=False):
     """Only the selectable directory can verify an explicit person, never a hidden lookup."""
-    tokens, _ = _recipient_tokens(directory)
     label = text.strip(" ，。；！!")
     if _bare_department_roster(label):
+        tokens, _ = _recipient_tokens(directory)
         return _mixed_department_scope_blocked(label, tokens)
-    slots = (
-        [label]
-        if bare
+    tokens, _ = _recipient_tokens(directory)
+    slots = list(_explicit_recipient_slots(text, tokens=tokens))
+    if (
+        bare
         and _BARE_ROSTER.fullmatch(label)
         and not QUANTITY.search(label)
         and _action_part(label) == label
-        else []
-    )
-    for raw in [*_explicit_recipient_slots(text), *slots]:
+    ):
+        slots.append(label)
+    for raw in slots:
         if _DEPARTMENT_ROSTER.search(raw):
             if _mixed_department_scope_blocked(raw, tokens):
                 return True
             continue
-        if raw in tokens or re.search(r"(?:部门|部|组|团队)$", raw):
-            continue
-        department = None
-        if qualified := _DEPT_RECIPIENT.fullmatch(raw):
-            department, raw = qualified["department"], qualified["name"]
-        if annotated := _ANNOTATED_RECIPIENT_ID.fullmatch(raw):
-            raw = annotated[1]
-        names = (
-            [_clean_recipient(raw)]
-            if raw in tokens
-            else [_clean_recipient(name) for name in _RECIPIENT_JOIN.split(raw)]
-        )
-        if department and department not in {
-            directory["department_id"],
-            "本部门",
-            "我们部门",
-            "同部门",
-            "我同部门",
-        }:
-            return True
-        if any(_explicit_unknown_person(name, tokens) for name in names):
+        names = _scoped_recipient_names(raw, tokens, directory["department_id"])
+        if names is None or any(
+            _explicit_unknown_person(name, tokens) and not re.search(r"(?:部门|部|组|团队)$", name)
+            for name in names
+        ):
             return True
     return False
+
+
+_REPORTED_ALLOCATION_SUBJECT = re.compile(
+    r"(?:^|[，,。；;！!？?\n])\s*(同事|有人)\s*(?:提议|建议|说|主张|提出)"
+)
+
+
+def allocation_recipient_noise(utterance: str, directory: dict) -> frozenset[str]:
+    """Return literal non-beneficiaries proved by this turn's allocation or report syntax."""
+    tokens, _ = _recipient_tokens(directory)
+    slots = list(_explicit_recipient_slots(utterance))
+    if not slots or recipient_scope_blocked(utterance, directory):
+        return frozenset()
+    grounded = {
+        raw
+        for raw in slots
+        if (names := _scoped_recipient_names(raw, tokens, directory["department_id"]))
+        and all(name in tokens or name in _SELF_RECIPIENTS for name in names)
+    }
+    if not grounded:
+        return frozenset()
+
+    noise = set(_REPORTED_ALLOCATION_SUBJECT.findall(utterance))
+    for clause in _CLAUSES.split(utterance):
+        for _, raw, verb, direct in _allocation_fragments(_action_part(clause)):
+            if (boundary := verb or direct) and (each := boundary["each"]):
+                head = _RECIPIENT_USE.sub("", _allocation_head(raw, boundary)).strip()
+                if head in grounded:
+                    noise.add(each)
+                    noise.update(re.findall(r"每人|各自|各|分别", each))
+    return frozenset(
+        word for word in noise if word not in tokens and not any(word in raw for raw in slots)
+    )
+
+
+_SELF_BENEFICIARY = r"(?:我自己|我本人|自己|本人)"
+_SELF_USE = r"(?:我自用|我自己(?:使)?用|由我(?:本人)?使用|自购)"
+_SELF_GIVE = rf"(?:给|为|替|帮)\s*{_SELF_BENEFICIARY}"
+_SELF_GIVE_USE = rf"{_SELF_GIVE}(?:\s*(?:来)?(?:使)?用)?"
+_SELF_USE_SUPPLEMENT = (
+    r"给\s*我\s*(?:来)?(?:使)?用|使用人\s*(?:是|为|[：:])?\s*我(?:本人|自己)?|"
+    r"(?:(?:供|留给)?自己|本人)(?:使)?用"
+)
+_SELF_ALLOCATION_ALIAS = re.compile(
+    rf"(?:我|{_SELF_BENEFICIARY}|{_SELF_GIVE_USE}|{_SELF_USE}|{_SELF_USE_SUPPLEMENT})"
+)
+_SELF_ALLOCATION_SUFFIX = re.compile(
+    rf"(?:就|只|仅)?\s*(?:(?:由)?我(?:本人)?使用|{_SELF_USE}|{_SELF_GIVE_USE}|{_SELF_USE_SUPPLEMENT})"
+)
+_SELF_BUDGET_AMOUNT = rf"\s*(?:本次|我的)?\s*预算(?:上限)?\s*(?:为|是|[：:])?\s*{MONEY.pattern}\s*"
+_SELF_BUDGET_ONLY = re.compile(_SELF_BUDGET_AMOUNT)
+_SELF_BUDGET_PREFIX = re.compile(
+    _SELF_BUDGET_AMOUNT + r"(?:并且|并|以及|同时|然后)\s*(?=(?:给|为|替|帮))"
+)
+_SELF_NEED = re.compile(
+    rf"(?:请\s*)?我?\s*(?:需要|想要)\s*(?={_ALLOCATION_QUANTITY}|{_ALLOCATION_SKU})", re.I
+)
+_SELF_LINE_JOIN = re.compile(r"(?:以及|并且|同时|然后|和)\s*(?=(?:给|为|替|帮))")
+_SELF_SKU = re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]+-seat(?![A-Za-z0-9_-])", re.I)
+_SHARED_SELF_OBJECT = re.compile(rf"[`\s]*(?:和|与|及|以及|、)\s*{_ALLOCATION_QUANTITY}[`\s]*")
+_REFLEXIVE_BUYER = re.compile(r"(?:请\s*)?我(?:自己|本人)\s*")
+_FIRST_PERSON_PURCHASE = re.compile(
+    rf"我\s*(?:(?:想要|想|要|打算|计划|准备|需要)\s*)?"
+    rf"(?:申请(?:采购)?|办理|购买|订购|采购|买|办)\s*(?:{_ALLOCATION_QUANTITY}\s*)?`?\s*"
+)
+_SELF_USE_OBJECT_SUFFIX = re.compile(rf"`?\s*(?:{_ALLOCATION_QUANTITY}\s*)?自用\s*")
+_SELF_REPORT = re.compile(
+    r"我听说|(?:他|她|同事|对方|别人|有人).{0,8}(?:建议|提议|说|要求|主张|提出)"
+)
+_SELF_METADATA = re.compile(r"经办人|备注|说明")
+
+
+def _self_allocation_evidence(utterance):
+    """Return separately the SKUs eligible for filling and for retaining a self token."""
+    visible = _DIRECTIVE_QUOTE.sub(
+        lambda m: m[0][1:-1] if _SELF_SKU.fullmatch(m[0][1:-1]) else " " * len(m[0]), utterance
+    )
+    repairable, stated, seen = set(), set(), set()
+    previous_item, guarded = None, False
+    for clause in _DIRECTIVE_CLAUSE.finditer(visible):
+        body, punctuation = clause.groups()
+        linked = punctuation in {"，", ","}
+        parts = _SELF_LINE_JOIN.split(body)
+        if not all(_SELF_SKU.search(part) for part in parts):
+            parts = [body]
+        inherited_guard = guarded
+        guarded = linked and bool(_question_cue(body + punctuation) or _SELF_REPORT.search(body))
+        if (
+            inherited_guard
+            or guarded
+            or _question_cue(body + punctuation)
+            or _SELF_REPORT.search(body)
+        ):
+            previous_item = None
+            continue
+        for part in parts:
+            # Only a completed leading budget slot can expose a connected new allocation.
+            budget = _SELF_BUDGET_PREFIX.match(part)
+            action = _action_part(part[budget.end() :] if budget else part)
+            if not action and linked and _SELF_BUDGET_ONLY.fullmatch(part):
+                # A comma-linked metadata-only clause does not introduce a new beneficiary.
+                continue
+            if metadata := _SELF_METADATA.search(action):
+                action = action[: metadata.start()].strip()
+            if (
+                not action
+                or NEGATED.search(_normalize_distributive_purchase(action))
+                or _negated_beneficiary_purchase(action)
+                or re.search(r"不要|不想|不打算|并非|不是|(?<!分)别", action)
+            ):
+                previous_item = None
+                continue
+            skus = list(_SELF_SKU.finditer(action))
+            if not skus and previous_item and _SELF_ALLOCATION_SUFFIX.fullmatch(action):
+                repairable.add(previous_item)
+                stated.add(previous_item)
+            previous_item = None
+            if not skus or any(
+                not _SHARED_SELF_OBJECT.fullmatch(action, left.end(), right.start())
+                for left, right in pairwise(skus)
+            ):
+                continue
+            items = [sku[0].casefold() for sku in skus]
+            repeated = seen.intersection(items)
+            repairable.difference_update(repeated)
+            stated.difference_update(repeated)
+            seen.update(items)
+            if repeated or len(set(items)) != len(items):
+                continue
+            end = skus[-1].end()
+            after = bool(_SELF_ALLOCATION_SUFFIX.fullmatch(action[end:].lstrip("` \t")))
+            prefix = action[:end] if after else action
+            slots = [
+                name for raw in _allocation_slots(prefix) for name in _RECIPIENT_JOIN.split(raw)
+            ]
+            self_slots = [name for name in slots if re.fullmatch(rf"{_SELF_BENEFICIARY}|我", name)]
+            purchase = _OBJECT_BACKED_PURCHASE.search(prefix)
+            if not (
+                purchase
+                or slots
+                or re.search(r"(?:^|\s)自购", prefix)
+                or (after and _SELF_NEED.match(prefix))
+            ):
+                continue
+            reflexive = purchase and _REFLEXIVE_BUYER.fullmatch(prefix, 0, purchase.start())
+            explicit_use = after or re.match(rf"(?:请\s*)?{_SELF_USE}", prefix)
+            # A bare 自用 is not an adjacent allocation supplement. It needs a
+            # direct first-person purchase and one SKU in the very same clause.
+            own_purchase = (
+                not metadata
+                and len(items) == 1
+                and _FIRST_PERSON_PURCHASE.fullmatch(action, 0, skus[0].start())
+                and _SELF_USE_OBJECT_SUFFIX.fullmatch(action, end)
+            )
+            if self_slots or (not slots and (reflexive or explicit_use or own_purchase)):
+                stated.update(items)
+                if len(items) == 1 and len(self_slots) == len(slots):
+                    repairable.add(items[0])
+            elif not slots and len(items) == 1 and linked:
+                previous_item = items[0]
+    return frozenset(repairable), frozenset(stated)
 
 
 def resolve_interpreted_recipients(recipients, directory, subject_id) -> tuple[list[str], bool]:
@@ -763,8 +1339,8 @@ def merge_interpreted_procurement(
                 )
             line.pop("assignees_unmatched", None)
             line.pop("department_roster_issue", None)
-        if interpreted.prefer_reuse is True and not line.get("reuse"):
-            line["reuse"] = "preferred"
+        if interpreted.prefer_reuse is True and line.get("reuse") in (None, False, "none"):
+            line["reuse"] = reuse_with_preference(line)
             line.setdefault("topup", "none")
         lines[target] = line
         if target is not None:
@@ -787,11 +1363,84 @@ def merge_interpreted_procurement(
     return state
 
 
+_PURPOSE_VALUE_MARKERS = re.compile(r"^(?:(?:用于|用来)\s*)+")
+
+
+def _purpose_value(clause, match):
+    purpose = _PURPOSE_VALUE_MARKERS.sub("", clause[match.end() :].strip()).strip()
+    if len(purpose) >= 2 and _PURPOSE_QUOTES.get(purpose[0]) == purpose[-1]:
+        purpose = purpose[1:-1].strip()
+    return purpose
+
+
+_PURPOSE_NONASSERTION = re.compile(
+    r"什么|啥|哪(?:个|种|些)|是否|能否|可否|待定|未填|未定|暂无|不详|未知|无$|"
+    r"(?:暂时|暂|先)?不(?:说|填|提供|透露|用于|用来)|不是|并非|稍后补充|以后再说|一下$"
+)
+_PURPOSE_QUESTION = re.compile(r"请问|想问|(?:吗|么|呢)\s*$")
+
+
+_SELF_USE_ONLY_PURPOSE = re.compile(
+    r"我?自用|(?:由我(?:本人)?|(?:(?:给|为|供|留给)\s*)?我?自己|我?本人|个人|给我)\s*(?:使)?用"
+)
+
+
+def is_self_use_only_purpose(value: str) -> bool:
+    """Recognize a beneficiary-only value, not a description of business use."""
+    value = _PURPOSE_VALUE_MARKERS.sub("", value.strip().rstrip("。！!；;").rstrip())
+    if len(value) >= 2 and _PURPOSE_QUOTES.get(value[0]) == value[-1]:
+        value = value[1:-1].strip().rstrip("。！!；;").rstrip()
+        value = _PURPOSE_VALUE_MARKERS.sub("", value)
+    return bool(_SELF_USE_ONLY_PURPOSE.fullmatch(value))
+
+
+def explicit_purpose(text: str) -> str | None:
+    """Return the last explicit, affirmative purpose in the current text."""
+    if match := re.fullmatch(
+        rf"\s*(?:请|麻烦)?\s*{_PURPOSE_REPLACE_FALLBACK}\s*([^，,。；;！？!?]+)[。！!]?", text
+    ):
+        value = match[1].strip().removesuffix("吧").strip()
+        if (
+            value
+            and not _PURPOSE_NONASSERTION.match(value)
+            and not _PURPOSE_QUESTION.search(value)
+        ):
+            return value[:200] if not is_self_use_only_purpose(value) else None
+    parts = re.split(rf"({_CLAUSES.pattern})", text)
+    purpose = None
+    for clause, separator in zip(parts[::2], [*parts[1::2], ""], strict=True):
+        if separator in {"？", "?"} or _PURPOSE_QUESTION.search(clause):
+            continue
+        if not (match := _PURPOSE.search(clause)):
+            continue
+        prefix = clause[: match.start()]
+        if (
+            _NON_DIRECTIVE_PREFIX.search(prefix)
+            or _NEGATED_EDIT.search(prefix)
+            or re.search(r"(?:不能|不应(?:该)?|不允许|禁止|能否|是否)\s*$", prefix)
+        ):
+            continue
+        candidate = _purpose_value(clause, match)
+        if (
+            candidate
+            and not _PURPOSE_NONASSERTION.match(candidate)
+            and not is_self_use_only_purpose(candidate)
+        ):
+            purpose = candidate[:200]
+    return purpose
+
+
 def _shared_update(state, text, action):
     shared = requirement_update(action, state, started=True)
     for key in ("intent", "deferred_assignment"):
         if key in shared:
             state[key] = shared[key]
+    if _SPOKEN_DEFER.search(text) and shared.get("purpose"):
+        state["purpose"] = shared["purpose"]
+    if re.search(rf"{_PURPOSE_REPLACE}|{_PURPOSE_REPLACE_FALLBACK}", text) and (
+        replacement := explicit_purpose(text)
+    ):
+        state["purpose"] = replacement
     for clause in _CLAUSES.split(text):
         match = _PURPOSE.search(clause)
         budget_text = clause[: match.start()] if match else clause
@@ -799,12 +1448,11 @@ def _shared_update(state, text, action):
             has_budget, cents = budget_cents(budget_text)
             if has_budget:
                 state.update(budget_cents=cents, budget_pending=cents is None)
-        if match:
-            purpose = re.sub(r"^(?:(?:用于|用来)\s*)+", "", clause[match.end() :].strip()).strip()
-            if len(purpose) >= 2 and _PURPOSE_QUOTES.get(purpose[0]) == purpose[-1]:
-                purpose = purpose[1:-1].strip()
-            if purpose:
-                state["purpose"] = purpose[:500]
+        if re.search(_PURPOSE_REPLACE, clause):
+            if purpose := explicit_purpose(clause):
+                state["purpose"] = purpose
+        elif match and (purpose := _purpose_value(clause, match)):
+            state["purpose"] = purpose[:500]
     normalized = text.strip(" ，。；！")
     raw = re.sub(r"^(?:改[成为]|调整为|上限)\s*", "", normalized)
     if (state.get("budget_pending") or raw != normalized) and MONEY.fullmatch(raw):
@@ -876,6 +1524,7 @@ def _bare_purpose(text, mentions, directory):
     return (
         not mentions
         and not FILL.search(text)
+        and not PREFER_REUSE.search(text)
         and not _ROSTER_EDIT.search(text)
         and not _ROSTER_SET.search(text)
         and not re.search(tokens, text)
@@ -917,6 +1566,30 @@ def _pending_purpose(state, lines):
         state.pop("pending_question")
 
 
+def _apply_spoken_roster(text, state, lines, directory):
+    if len(lines) != 1 or None in lines:
+        return state
+    item_id, line = next(iter(lines.items()))
+    tokens, _ = _recipient_tokens(directory)
+    raw = _spoken_roster_names(text)
+    names = _scoped_recipient_names(raw, tokens, directory["department_id"]) if raw else None
+    ids = (
+        [tokens[name] for name in names] if names and all(name in tokens for name in names) else []
+    )
+    if not (ids and len(set(ids)) == len(ids) <= (line.get("quantity") or 0)):
+        line["assignees_unmatched"] = True
+    else:
+        line.update(assignee_ids=ids, last_assignee_id=ids[0] if len(ids) == 1 else None)
+        line.pop("assignees_unmatched", None)
+        line.pop("department_roster_issue", None)
+        if len(ids) == line["quantity"]:
+            line.pop("restore_assignees_pending", None)
+    state["active_item_id"] = item_id
+    _project_lines(state, lines)
+    _pending_purpose(state, lines)
+    return state
+
+
 def apply_procurement_turn(
     text, previous, *, catalog, directory, subject_id, started=False
 ) -> dict:
@@ -927,7 +1600,13 @@ def apply_procurement_turn(
         return state
     revoked = revocation_kind(text)
     if revoked == "purchase":
-        if started or state.get("intent") or state.get("draft") or _load_lines(state):
+        if (
+            started
+            or state.get(RESTORED)
+            or state.get("intent")
+            or state.get("draft")
+            or _load_lines(state)
+        ):
             state["intent"] = "withdrawn"
             if state.get("topup") in {"fixed", "fill"}:
                 state.update(topup="none", topup_limit=None)
@@ -950,7 +1629,11 @@ def apply_procurement_turn(
         text = "；".join(_directive_parts(text, _REVOKE_TOPUP))
     if _DEPARTMENT_ROSTER.search(text) and recipient_scope_blocked(text, directory):
         return state
-    action = "，".join(part for clause in _CLAUSES.split(text) if (part := _action_part(clause)))
+    action = "，".join(
+        part
+        for clause in _CLAUSES.split(text)
+        if (part := _action_part(clause)) and not _negated_beneficiary_purchase(part)
+    )
     new_order = re.match(r"^(?:请\s*)?(?:新建|创建)", action) and is_draft_request(action)
     if new_order and any(key != "item_id" for key in state):
         return state
@@ -960,17 +1643,25 @@ def apply_procurement_turn(
         or CONDITIONAL.search(action)
         or NAMED_PURCHASE_APPLICATION.search(action)
         or (
-            START.search("，".join(part for part in action.split("，") if not NEGATED.search(part)))
+            START.search(
+                "，".join(
+                    part
+                    for part in action.split("，")
+                    if not NEGATED.search(_normalize_distributive_purchase(part))
+                )
+            )
         )
     )
     if state.get("intent") == "withdrawn":
-        if not explicit or NEGATED.search(text):
+        if not explicit or NEGATED.search(_normalize_distributive_purchase(text)):
             return state
         state["intent"] = "start"
     elif not (started or state or explicit):
         return state
 
     lines = _load_lines(state)
+    if is_spoken_roster_turn(text):
+        return _apply_spoken_roster(text, state, lines, directory)
     mentions = list(_mentions(text, catalog))
     bare = text.strip(" ，。；！!")
     bare_department = _bare_department_roster(bare)
@@ -986,6 +1677,7 @@ def apply_procurement_turn(
                 START,
                 _RESUME,
                 FILL,
+                PREFER_REUSE,
                 _PURPOSE,
                 _BUDGET,
                 _ROSTER_EDIT,
@@ -1020,14 +1712,16 @@ def apply_procurement_turn(
     cold_order = not any(item_id is not None for item_id in lines)
     appended = False
     selected_this_turn = False
+    text = _SPOKEN_DEFER.sub("", text) if state.get("deferred_assignment") else text
     for clause in _product_clauses(text, catalog):
         clause = _action_part(clause)
         if not clause or _NEGATED_EDIT.search(clause):
             continue
         matches = list(dict.fromkeys(item for _, _, item in _mentions(clause, catalog)))
-        if NEGATED.search(clause) and not (
-            _REVOKE_TOPUP.search(clause) or NO_NEW_PURCHASE.search(clause)
-        ):
+        if (
+            NEGATED.search(_normalize_distributive_purchase(clause))
+            or _negated_beneficiary_purchase(clause)
+        ) and not (_REVOKE_TOPUP.search(clause) or NO_NEW_PURCHASE.search(clause)):
             continue
         parallel = QUANTITY.search(clause) and (
             cold_order or START.search(clause) or clause.startswith(("以及", "和", "及"))

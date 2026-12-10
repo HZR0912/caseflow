@@ -20,6 +20,7 @@ from apps.api.settings import get_settings
 from apps.mockcorp.models import MockSettings
 from apps.mockcorp.store import PostgresStore
 
+from scripts.onboarding_demo_fixture import onboarding_demo_database, seed_onboarding_resources
 from scripts.w5_plan_demo import DEMO_TEXT, TODAY
 
 
@@ -42,6 +43,11 @@ def cleanup(url, tenant):
 
 def run(args):
     settings = get_settings()
+    with onboarding_demo_database(settings.database_url) as database_url:
+        _run_in_database(args, settings.model_copy(update={"database_url": database_url}))
+
+
+def _run_in_database(args, settings):
     tenant = "w6-demo-" + uuid4().hex
     tokens = {actor: uuid4().hex for actor in ("requester", "reviewer", "outsider", "intern")}
     credentials = [
@@ -94,6 +100,9 @@ def run(args):
         raise RuntimeError("Demo service startup timeout")
 
     try:
+        repo, project = seed_onboarding_resources(
+            settings.database_url, tenant, project_name="入职准备"
+        )
         mock = launch(
             "uvicorn",
             ["apps.mockcorp.main:app", "--host", "127.0.0.1", "--port", str(mock_port)],
@@ -117,20 +126,6 @@ def run(args):
                     )
                 return response.json()
 
-            def seed(path, body):
-                response = client.post(
-                    mock_url + path,
-                    json=body,
-                    headers={
-                        "Authorization": "Bearer " + tokens["requester"],
-                        "Idempotency-Key": uuid4().hex,
-                    },
-                )
-                response.raise_for_status()
-                return response.json()["result"]["id"]
-
-            repo = seed("/v1/code/repos", {"name": "frontend"})
-            project = seed("/v1/ticket/projects", {"key": "ONBOARD", "name": "入职准备"})
             payload = {
                 "text": DEMO_TEXT.format(repo=repo, project=project),
                 "today": TODAY.isoformat(),
@@ -160,7 +155,7 @@ def run(args):
                 print(f"申请人凭据：{tokens['requester']}")
                 print(f"审批人凭据：{tokens['reviewer']}")
                 print("两个临时凭据仅用于本次演示。以审批人连接后可分别批准和拒绝两份申请。")
-                print("Ctrl+C 停止服务并清理本次临时租户。", flush=True)
+                print("Ctrl+C 停止服务并清理本次独立数据库。", flush=True)
                 while True:
                     time.sleep(1)
 
@@ -285,8 +280,6 @@ def run(args):
             if proc.poll() is None:
                 proc.terminate()
                 proc.wait(timeout=10)
-        cleanup(store.url, tenant)
-        print("本次演示进程与临时租户已清理。")
 
 
 def main():

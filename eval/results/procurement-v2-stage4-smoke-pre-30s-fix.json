@@ -1,0 +1,121 @@
+{
+  "status": "failed",
+  "model": "gpt-6.2-sol",
+  "retrieval": "postgres-text",
+  "scenarios": [
+    {
+      "scenario": "sufficient",
+      "status": "failed",
+      "boundaries": [
+        {
+          "kind": "model",
+          "name": "tools",
+          "session": false,
+          "transaction": false,
+          "lock_free": true
+        }
+      ],
+      "supplier_http": [],
+      "graph_recursion_errors": 0,
+      "reason": "no-live-model-response"
+    },
+    {
+      "scenario": "insufficient",
+      "status": "failed",
+      "boundaries": [
+        {
+          "kind": "model",
+          "name": "tools",
+          "session": false,
+          "transaction": false,
+          "lock_free": true
+        }
+      ],
+      "supplier_http": [],
+      "graph_recursion_errors": 0,
+      "reason": "no-live-model-response"
+    },
+    {
+      "scenario": "recipient_scope",
+      "status": "failed",
+      "variants": [
+        {
+          "boundaries": [
+            {
+              "kind": "model",
+              "name": "tools",
+              "session": false,
+              "transaction": false,
+              "lock_free": true
+            }
+          ],
+          "supplier_http": [],
+          "graph_recursion_errors": 0
+        },
+        {}
+      ],
+      "reason": "no-live-model-response"
+    },
+    {
+      "scenario": "submit_drift",
+      "status": "failed",
+      "boundaries": [
+        {
+          "kind": "model",
+          "name": "tools",
+          "session": false,
+          "transaction": false,
+          "lock_free": true
+        }
+      ],
+      "supplier_http": [],
+      "graph_recursion_errors": 0,
+      "reason": "no-live-model-response"
+    }
+  ],
+  "model_calls_reserved": 4,
+  "model_infra_errors": 0,
+  "circuit_open": false,
+  "acceptance": "blocked_after_unclassified_wire_failures; no further paid requests",
+  "default_12s_wall_cancellation_observed": true,
+  "default_12s_wall_cancellation_basis": "Four reserved sends produced no HTTP response under the 12s cap, consistent with graph deadline cancellation; cancellation was not directly captured by the original instrumentation.",
+  "bounded_rerun": {
+    "status": "not_run",
+    "requested_max_wall_ms": 60000,
+    "effective_max_wall_ms": 12000,
+    "reason": "run_investigation hard-clamps max_wall_ms to 12000; production source changes are outside this assignment."
+  },
+  "historical_attempts": [
+    {
+      "verifier_exit": 1,
+      "model_calls_reserved": 1,
+      "response_200": 1,
+      "reason": "Parallel instrumentation probes competed for their own advisory lock; fixed by serializing probe transactions."
+    },
+    {
+      "verifier_exit": 1,
+      "model_calls_reserved": 15,
+      "response_200": 15,
+      "scenarios": {
+        "sufficient": {"status": "failed", "reason": "wrong-condition-trace"},
+        "insufficient": {"status": "failed", "reason": "wrong-condition-trace; no independent citation acceptance"},
+        "recipient_scope": {
+          "status": "passed",
+          "equal_keys": ["procurement_reply", "requirement_state", "inquiry", "business_clarification"],
+          "both_variants_policy_offsets_verified": true,
+          "write_calls": 0,
+          "graph_recursion_errors": 0,
+          "all_model_and_tool_boundaries_outside_sessions_and_transactions": true
+        },
+        "submit_drift": {"status": "failed", "reason": "wrong-condition-trace; submit and transactional recheck not reached"}
+      },
+      "fixture_diagnosis": "Found stock, catalog, budget, and policy tool results, but authorized people was denied; fixture had not wired the trusted identity candidates. Fixed fixture wiring before attempt 3."
+    }
+  ],
+  "latest_attempt": {
+    "verifier_exit": 1,
+    "wire_calls_without_http_response": 4,
+    "reason": "Likely graph timeout cancellation escaped the original transport-error counter. Instrumentation now counts cancellations during the wire send; no further paid requests made."
+  },
+  "shared_ledger_snapshot": {"stage4_calls_total": 20, "calls_total": 207, "calls_remaining": 143, "reserved_usd": "1.528", "remaining_usd": "1.472"}
+}

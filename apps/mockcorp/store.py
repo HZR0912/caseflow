@@ -23,6 +23,25 @@ from apps.mockcorp.domain import initial_state
 from apps.mockcorp.models import MockSettings
 
 
+def locked_refund_capacity(conn, tenant, state, order):
+    from core.errors import ApprovalError
+    from core.procurement.seat_capacity import REFUND_CLAIMS_SQL, refund_capacity
+    from psycopg.rows import dict_row
+
+    from apps.mockcorp.domain import BusinessError
+
+    with conn.cursor(row_factory=dict_row) as cursor:
+        claims = cursor.execute(REFUND_CLAIMS_SQL, (tenant, [order["id"]])).fetchall()
+    active = {
+        s["id"] for s in state["seats"].values() if s["order_id"] == order["id"] and s["active"]
+    }
+    try:
+        refund, pending = refund_capacity(order, active, claims)
+    except ApprovalError as exc:
+        raise BusinessError(exc.status, exc.detail) from exc
+    return refund, pending, active, claims
+
+
 @dataclass
 class Reply:
     status: int
@@ -348,14 +367,15 @@ class PostgresStore:
                 if row:
                     receipt = {"fingerprint": row[0], "status": row[1], "body": row[2]}
             try:
-                if transaction_context:
-                    outcome = handler(state, receipt, conn)
-                elif source_key is not None:
+                if source_key is not None:
                     source = conn.execute(
                         "SELECT response FROM mockcorp_receipts WHERE tenant=%s AND key=%s",
                         (tenant, source_key),
                     ).fetchone()
-                    outcome = handler(state, receipt, source[0] if source else None)
+                    args = (state, receipt, source[0] if source else None)
+                    outcome = handler(*args, conn) if transaction_context else handler(*args)
+                elif transaction_context:
+                    outcome = handler(state, receipt, conn)
                 else:
                     outcome = handler(state, receipt)
             except Exception:

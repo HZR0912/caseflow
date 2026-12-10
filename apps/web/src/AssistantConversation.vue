@@ -1,20 +1,62 @@
+<script lang="ts">
+import { nextTick, watch } from 'vue';
+import type { ProcurementInquiryResult } from './procurement-inquiry';
+import { token } from './session';
+import { routeHash } from './workspace-route';
+
+// App remounts the assistant while revalidating navigation. Pass only this saved
+// turn's read-only result to the destination, never through persistent storage.
+type ReadyConsultation = {
+  sid: string;
+  turnKey: string;
+  inquiry: ProcurementInquiryResult;
+  message?: string;
+};
+let pendingConsultation: { value: ReadyConsultation; api: unknown; clear: () => void } | undefined;
+
+function offerConsultation(value: ReadyConsultation, api: unknown) {
+  pendingConsultation?.clear();
+  const intendedHash = routeHash('assistant/' + value.sid);
+  const checkRoute = () => {
+    if (location.hash !== intendedHash) clear();
+  };
+  const clear = () => {
+    if (pendingConsultation?.clear !== clear) return;
+    pendingConsultation = undefined;
+    clearTimeout(timeout);
+    stopIdentityWatch();
+    window.removeEventListener('hashchange', checkRoute);
+  };
+  const stopIdentityWatch = watch(token, clear, { flush: 'sync' });
+  const timeout = setTimeout(clear, 30_000);
+  window.addEventListener('hashchange', checkRoute);
+  pendingConsultation = { value, api, clear };
+  // An in-place prop update can take the result by the next tick; a remount
+  // can take it later, but only if its route actually changed to this sid.
+  void nextTick(checkRoute);
+}
+</script>
+
 <script setup lang="ts">
 import BusinessSummary from './BusinessSummary.vue';
 import FollowupPanel from './FollowupPanel.vue';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, h, onBeforeUnmount, onMounted, ref, type FunctionalComponent } from "vue";
 import EvidenceExcerpt from "./EvidenceExcerpt.vue";
 import ProcurementAssistant from "./ProcurementAssistant.vue";
-import { requestProcurementInquiry, requestProcurementIntake, type ProcurementInquiryResult, type ProcurementInquiryTopic, type ProcurementIntakeInput, type ProcurementIntakeRouting } from './procurement-inquiry';
-import { procurementWorkspacePath, type ProcurementWorkspaceState } from './procurement-workspace-draft';
+import { requestProcurementInquiry, requestProcurementIntake, type ProcurementInquiryTopic, type ProcurementIntakeInput, type ProcurementIntakeRouting } from './procurement-inquiry';
+import { procurementWorkspacePath, readWorkspaceAttempt, workspaceAttemptSlot, type ProcurementWorkspaceState } from './procurement-workspace-draft';
 import ProcurementOutcome from "./ProcurementOutcome.vue";
 import OnboardingAssistant from "./OnboardingAssistant.vue";
 import PersonnelAssistant from "./PersonnelAssistant.vue";
 import { money } from "./money";
 import { ApiError } from "./session";
+import { assistantErrorMessage, classifyAssistantError, type AssistantErrorContext } from "./assistantErrors";
 import type { BusinessType } from "./workflow";
+import { readThinkingMode, thinkingModeFields, writeThinkingMode, type ThinkingMode } from './thinking-mode';
 import type { WorkspaceCapabilities } from "./workspace-capabilities";
 const props = defineProps<{
   api: (path: string, init?: RequestInit) => Promise<any>;
+  entryApi?: (path: string, init?: RequestInit) => Promise<any>;
   conversationId?: string;
   capabilities: Partial<WorkspaceCapabilities>;
   // 外壳侧栏里的挂载点；单独挂载（测试）时为空，会话列表就地渲染。
@@ -65,6 +107,7 @@ function undoHint(type: BusinessType) {
   return "";
 }
 function resumeUnfinished(item: any) {
+  if (activeSuccessor.value || successorBoundary.value > 0) return;
   selectedUnfinished.value = {
     requestId: item.request_ref.id,
     correctionId: item.correction_id || "",
@@ -88,8 +131,23 @@ function updateOnboardingCorrection(id: string) {
     : null;
 }
 const assistantRun = ref<any>(null);
-const procurementRunFailed = computed(() => {
+const activeSinceVersion = computed(() => current.value?.active_since_version ?? 0);
+const successorBoundary = computed(() => current.value?.successor_discarded_since_version ?? 0);
+const hasSuccessorProjection = computed(() => current.value?.business_type === 'procurement' &&
+  !!current.value.submissions?.length && Object.hasOwn(current.value, 'active_successor'));
+const activeSuccessor = computed(() => {
+  const draft = hasSuccessorProjection.value ? current.value.active_successor : null;
+  return draft && draft.draft_version > successorBoundary.value ? draft : null;
+});
+const successorReadOnly = computed(() => (hasSuccessorProjection.value || successorBoundary.value > 0) && !activeSuccessor.value);
+const activeRun = computed(() => {
   const run = assistantRun.value;
+  if (current.value?.business_type !== 'procurement') return run;
+  if (run?.status === 'stale' || (activeSinceVersion.value > 0 && run?.source_version !== current.value.version)) return null;
+  return run;
+});
+const procurementRunFailed = computed(() => {
+  const run = activeRun.value;
   return (
     !!run &&
     run.status !== "stale" &&
@@ -99,22 +157,29 @@ const procurementRunFailed = computed(() => {
   );
 });
 const procurementExplanation = computed(() => {
-  const payload = assistantRun.value?.result;
+  const payload = activeRun.value?.result;
   if (payload?.explanation || !payload?.decision?.choices?.length) return payload?.explanation;
   return { ask: { question: "为谁办理？", type: "person", options: payload.decision.choices.map((p: any) => ({
     value: p.person_id, label: `${p.display_name || p.person_id}（${p.department_id} / ${p.person_id}）`,
   })) } };
 });
-const explanationAsk = computed(() => assistantRun.value?.result?.explanation?.ask);
-// The timeline retains the user's whole message; sheets and retry text use the routed clause.
+const explanationAsk = computed(() => activeRun.value?.result?.explanation?.ask);
+const activeTurns = computed(() => {
+  const view = current.value;
+  if (!view) return [];
+  if (view.business_type !== 'procurement') return view.turns;
+  return view.active_turns ?? (activeSinceVersion.value > 0
+    ? view.turns.filter((turn: any) => turn.version >= activeSinceVersion.value) : view.turns);
+});
+// The timeline retains the whole history; only the active branch reaches the editor.
 const businessConversation = computed(() => current.value && {
   ...current.value,
-  turns: current.value.turns.map(({ selected_content, ...turn }: any) => ({
+  turns: activeTurns.value.map(({ selected_content, ...turn }: any) => ({
     ...turn, content: selected_content ?? turn.content,
   })),
 });
 const runOriginal = computed(() => businessConversation.value?.turns.find(
-  (turn: any) => turn.turn_key === assistantRun.value?.turn_key,
+  (turn: any) => turn.turn_key === activeRun.value?.turn_key,
 )?.content ?? "");
 const conversationAsk = computed(() => {
   const ask = explanationAsk.value;
@@ -139,39 +204,94 @@ const modelState = ref<{ available: boolean; reason: string | null } | null>(
   null,
 );
 const modelAvailable = computed(() => modelState.value?.available);
+const supportsThinkingMode = ref<boolean>();
+const thinkingPreference = ref(readThinkingMode());
+const thinkingUnavailable = computed(() => modelAvailable.value === false || supportsThinkingMode.value === false);
+const thinkingMode = computed<ThinkingMode>(() => thinkingUnavailable.value ? 'fast' : thinkingPreference.value);
+const thinkingToggleDisabled = computed(() => busy.value || thinkingUnavailable.value);
+function toggleThinkingMode() {
+  if (thinkingToggleDisabled.value) return;
+  thinkingPreference.value = thinkingPreference.value === 'fast' ? 'deep' : 'fast';
+  writeThinkingMode(thinkingPreference.value);
+}
+const ThinkingModeToggle: FunctionalComponent = () => h('button', {
+  type: 'button', class: 'composer-mode', disabled: thinkingToggleDisabled.value,
+  'aria-label': '深度思考', 'aria-pressed': thinkingMode.value === 'deep',
+  title: thinkingUnavailable.value ? '当前不支持深度思考' : undefined,
+  onClick: toggleThinkingMode,
+}, [h('span', { class: 'composer-mode-icon', 'aria-hidden': 'true' }, '✦'),
+  thinkingMode.value === 'deep' ? '深度思考' : '快速思考']);
+function submitComposerShortcut(event: KeyboardEvent) {
+  if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  const form = (event.currentTarget as HTMLTextAreaElement).form;
+  const submit = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
+  if (submit && !submit.disabled) form?.requestSubmit(submit);
+}
 const entryText = ref("");
 const entryNotice = ref("");
 type EntryAnswer =
-  | ProcurementInquiryResult
-  | {
-      status: 'intake_reply';
-      message: string;
-      options?: Array<{ value: string; label: string }>;
-    }
-  | {
-      status: 'other_business';
-      routing: ProcurementIntakeRouting;
-      message: string;
-    };
-const inquiryHistory = ref<{text: string; answer: EntryAnswer}[]>([]);
+  | { status: 'intake_reply'; message: string; options?: Array<{ value: string; label: string }> }
+  | { status: 'other_business'; routing: ProcurementIntakeRouting; message: string };
+type EntryTurn = Readonly<{ text: string; intakeKey?: string; mode: ThinkingMode }>;
+type EntryHistoryTurn = {
+  text: string;
+  mode?: ThinkingMode;
+  answer?: EntryAnswer;
+  inquiry?: ProcurementInquiryResult;
+};
+const inquiryHistory = ref<EntryHistoryTurn[]>([]);
 const latestInquiry = computed(() => {
-  const answer = inquiryHistory.value.at(-1)?.answer;
-  return !answer || answer.status === 'intake_reply' || answer.status === 'other_business' ? undefined : answer;
+  const turn = inquiryHistory.value.at(-1);
+  return turn?.answer ? undefined : turn?.inquiry;
 });
+const readyConsultation = ref<ReadyConsultation>();
+function takeConsultation(sid?: string) {
+  const pending = pendingConsultation;
+  readyConsultation.value = undefined;
+  if (!pending || pending.api !== props.api) return;
+  if (sid && pending.value.sid === sid) readyConsultation.value = pending.value;
+  pending.clear();
+}
 const inquiryItem = ref('');
-type EntryTurn = Readonly<{ text: string; intakeKey?: string }>;
 const entryPending = ref<EntryTurn[]>([]);
 // Refusal history is only an interpretation hint, never a resumable intake or a draft turn.
 const refusedIntake = ref<string[]>([]);
 const MAX_ENTRY_ROUNDS = 8;
 let entryMode: 'unified' | 'rules' | undefined;
-let entryStart: { text: string; explicitButton: boolean; intake: IntakeStart } | null = null;
+let entryAskType: string | undefined;
+let entryStart: { text: string; explicitButton: boolean; intake: IntakeStart; consultation?: Pick<ReadyConsultation, 'inquiry' | 'message'> } | null = null;
 const savedWorkspace = ref<ProcurementWorkspaceState | null>(null);
 function inquiryPrices(answer: ProcurementInquiryResult) {
   if (answer.topic !== 'directory_price' || answer.status !== 'found') return [];
   return 'items' in answer ? answer.items : [answer];
 }
 const hasInquiryPrices = computed(() => !!latestInquiry.value && !!inquiryPrices(latestInquiry.value).length);
+
+const InquiryResult: FunctionalComponent<{ inquiry: ProcurementInquiryResult }> = ({ inquiry }, { slots }) => {
+  if (inquiry.status === 'found') {
+    if (inquiry.topic === 'directory_price') return inquiryPrices(inquiry).map(row => h('p', { key: row.item.item_id }, [
+      `${row.item.name}（${row.item.item_id}）目录单价 ${money(row.unit_price_cents)}；${row.quantity} 席估算 ${money(row.estimate_cents)}（按目录价估算，仅供参考，不构成正式报价）。`,
+      ...(slots.default?.(row.item) ?? []),
+    ]));
+    if (inquiry.topic === 'reusable_license') return inquiry.items.map(row =>
+      h('p', { key: row.item_id }, `${row.item_id}：可复用 ${row.available} 席`));
+    return [
+      h(EvidenceExcerpt, { evidence: inquiry.items }),
+      inquiry.approval_threshold && h('p',
+        `当前生效的采购审批门槛：${money(inquiry.approval_threshold.threshold_cents)}（${inquiry.approval_threshold.policy_version}）`),
+    ];
+  }
+  if (inquiry.status === 'empty') return h('p', {
+    policy: '没有检索到相关的制度原文。',
+    reusable_license: '当前可见范围内没有可复用席位。',
+    directory_price: '没有查到匹配的目录商品。',
+  }[inquiry.topic]);
+  if (inquiry.status === 'denied') return h('p', '当前身份没有查询权限。');
+  if (inquiry.status === 'incomplete') return h('p', '查询结果不完整，暂不能确认。请补充商品或数量。');
+  return h('p', '查询服务暂不可用，尚未取得结果。');
+};
 
 function requestsFormalQuote(text: string) {
   return text.split(/[，。；！？,;!?\n]/).some(clause => {
@@ -226,7 +346,7 @@ watch(entryText, () => {
   routingResult.value = null;
   routingClarification.value = null;
 }, { flush: "sync" });
-let routingAttempt: { text: string; key: string } | null = null;
+let routingAttempt: { text: string; key: string; mode: ThinkingMode; complete: boolean } | null = null;
 const routingChoices = computed<BusinessType[]>(() => {
   const result = routingResult.value;
   const choices = result?.second ? [result.business, result.second] : result?.candidates || [];
@@ -257,28 +377,56 @@ let loadGeneration = 0;
 let activeLoadToken = 0;
 const reloadEpoch = ref(0);
 let childRequestedReload = false;
-let turnAttempt: { signature: string; body: any } | null = null;
+let turnAttempt: { signature: string; mode: ThinkingMode; body: any } | null = null;
+let runAttempt: { sid: string; turnKey: string; version: number; mode: ThinkingMode } | null = null;
+const turnUncertain = ref(false);
+const proposalUncertain = ref(false);
+type ConfirmationAttempt = {
+  sid: string; digest: string;
+  body: { confirmation_key: string; expected_version: number; revision: number; proposal_digest: string };
+  cid?: string;
+};
+const pendingConfirmation = ref<ConfirmationAttempt>();
+const pendingActionReason = computed(() => pendingConfirmation.value ? '请先核对原确认的提交结果。'
+  : proposalUncertain.value ? '请先按原操作核对办理单结果。' : '');
+const pendingWriteReason = computed(() => pendingActionReason.value ||
+  (turnUncertain.value ? '请先核对上轮写入结果。' : '') ||
+  (restoreAttempt.value ? '请先核对上次还原结果。' : ''));
+const writeReason = computed(() => busy.value ? '当前操作正在处理，请稍候。'
+  : requiresReload.value ? '请先重新读取并核对当前会话。' : '');
+const turnReason = (text: string) => writeReason.value ||
+  (pendingConfirmation.value && !pendingConfirmation.value.cid ? '请先核对原确认结果。' : '') ||
+  (proposalUncertain.value ? '请先核对原办理单结果。' : '') ||
+  (restoreAttempt.value ? '请先按原目标核对上次还原结果。' : '') ||
+  (successorRecoveryPending.value ? '请先核对原提交或放弃结果。' : '') ||
+  (turnUncertain.value && turnAttempt?.signature !== JSON.stringify([current.value?.id, text]) ? '上轮写入结果未核实，请恢复原文字后按原操作核对。' : '') ||
+  (!text.trim() ? '请先输入本轮需求。' : '');
+const turnBlockedReason = computed(() => turnReason(content.value));
 let proposalAttempt: { signature: string; body: any } | null = null;
-let creationAttempt: { signature: string; createKey: string; turnKeys: string[]; initialVersion?: number } | null = null;
+let creationAttempt: {
+  signature: string; createKey: string; turnKeys: string[]; turns: readonly EntryTurn[];
+  sid?: string; initialVersion?: number;
+} | null = null;
+const entryRecovery = ref<{ sid?: string }>();
 let entryGeneration = 0;
-function clearProcurementEntryState({ item = '', refusal = [] as string[], preserveStart = false } = {}) {
+function clearProcurementEntryState({ item = '', refusal = [] as string[] } = {}) {
   entryGeneration++;
   entryPending.value = [];
   refusedIntake.value = refusal;
   inquiryItem.value = item;
   entryNotice.value = '';
   entryMode = undefined;
-  if (!preserveStart) {
-    entryStart = null;
-    creationAttempt = null;
-  }
+  entryAskType = undefined;
+  entryStart = null;
+  creationAttempt = null;
+  entryRecovery.value = undefined;
 }
 function selectInquiryItem(item: string) {
-  if (item !== inquiryItem.value) clearProcurementEntryState({ item });
+  if (!entryStart && item !== inquiryItem.value) clearProcurementEntryState({ item });
 }
 watch(modelAvailable, () => {
-  // A model change invalidates interpretation, not an already-dispatched create/turn replay.
-  clearProcurementEntryState({ preserveStart: !!entryStart });
+  // Model mode can invalidate interpretation, not a dispatched bootstrap.
+  if (!entryStart) clearProcurementEntryState();
 }, { flush: 'sync' });
 const root = "/v1/assistant/conversations";
 const fieldLabels: Record<string, string> = {
@@ -573,7 +721,190 @@ const title = computed(() => {
   if (current.value) return labels[current.value.business_type as BusinessType];
   return props.conversationId ? "办事助手" : "新办理";
 });
-const lastTurn = computed(() => current.value?.turns.at(-1));
+const lastTurn = computed(() => activeTurns.value.at(-1));
+const seatAftercareIntent = computed(() => {
+  if (current.value?.business_type !== 'procurement' || !current.value.submissions?.length) return undefined;
+  const intent = lastTurn.value?.seat_aftercare?.intent;
+  return intent === 'seat_rebind' || intent === 'seat_refund' ? intent : undefined;
+});
+watch(seatAftercareIntent, (intent) => {
+  if (intent === 'seat_refund' && paneView.value === 'draft' && paneOpen.value) {
+    paneOpen.value = false;
+  }
+});
+type RestoreTarget = { turn_key: string } | { initial: true };
+type RestoreOption = { target: RestoreTarget; version: number };
+const restoreOptions = computed<RestoreOption[]>(() => {
+  const view = current.value;
+  return view?.business_type === 'procurement' && !view.submissions.length &&
+    Array.isArray(view.restore_targets) ? view.restore_targets : [];
+});
+const historicalTargets = computed(() => restoreOptions.value.filter(row => 'turn_key' in row.target));
+const initialTarget = computed(() => restoreOptions.value.find(row => 'initial' in row.target)?.target);
+const undoTarget = computed<RestoreTarget | null>(() => restoreOptions.value.length ? current.value.undo_restore_target : null);
+const selectedRestoreKey = ref('');
+const selectedRestoreTarget = computed(() => historicalTargets.value.find(row => 'turn_key' in row.target && row.target.turn_key === selectedRestoreKey.value)?.target);
+const restoreNativeBlock = (target?: RestoreTarget | null) => writeReason.value || pendingActionReason.value ||
+  (turnUncertain.value || successorRecoveryPending.value ? '请先核对原操作结果。' : '') ||
+  (!target ? '请先选择要还原的历史版本。' : '');
+const restoreTargetBlocked = (target?: RestoreTarget | null) => !!restoreAttempt.value &&
+  JSON.stringify(restoreAttempt.value.body.target) !== JSON.stringify(target);
+const restoreBlock = (target?: RestoreTarget | null) => restoreNativeBlock(target) ||
+  (restoreTargetBlocked(target) ? '请先按原目标核对上次还原结果。' : '');
+const restoredNotice = ref(false);
+const restoreAttempt = ref<{ sid: string; key: string; body: { expected_version: number; target: RestoreTarget } }>();
+let restoreVersionFloor: number | undefined;
+async function restoreDraft(target?: RestoreTarget | null) {
+  if (restoreBlock(target) || !target || !restoreOptions.value.length) return;
+  await run(async () => {
+    const sid = current.value.id;
+    const convGen = conversationGeneration;
+    const version = current.value.version;
+    const stillHere = () => alive && convGen === conversationGeneration && props.conversationId === sid && current.value?.id === sid;
+    restoreAttempt.value ??= { sid, key: crypto.randomUUID(), body: { expected_version: version, target } };
+    const pending = restoreAttempt.value;
+    let receipt;
+    try {
+      receipt = await scopedWrite(root + '/' + sid + '/procurement-draft/restore', pending.body, 'conversation', pending.key);
+    } catch (e) {
+      if (stillHere() && e instanceof ScopedWriteError && classifyAssistantError(e.error, e.context).kind !== 'uncertain')
+        restoreAttempt.value = undefined;
+      throw e;
+    }
+    if (!stillHere() || pending !== restoreAttempt.value) return;
+    restoreAttempt.value = undefined;
+    // The receipt belongs to the operation, not necessarily to the current view.
+    restoreVersionFloor = Math.max(current.value.version, Number.isSafeInteger(receipt?.version) ? receipt.version : version + 1);
+    requiresReload.value = true;
+    selectedRestoreKey.value = '';
+    selectedUnfinished.value = null;
+    rejectedPreview.value = undefined;
+    rejectedRevision.value = null;
+    turnAttempt = null;
+    proposalAttempt = null;
+    content.value = '';
+    await load();
+    if (stillHere() && !requiresReload.value) restoredNotice.value = true;
+  });
+}
+const successorRequest = ref<{ kind: 'approval'; id: string }>();
+const successorNotice = ref('');
+const successorWorkspacePending = ref(false);
+const successorSubmissionUnknown = ref(false);
+const discardAttempt = ref<{ key: string; body: { expected_version: number; draft_turn_key: string } }>();
+const successorRecoveryPending = computed(() => !!discardAttempt.value || successorWorkspacePending.value || successorSubmissionUnknown.value);
+const successorRecoveryBlocked = computed(() => successorRecoveryPending.value || !!successorRequest.value);
+function approvalRef(value: any): { kind: 'approval'; id: string } | undefined {
+  return value?.kind === 'approval' && typeof value.id === 'string' && value.id.trim() ? value : undefined;
+}
+async function discardSuccessor() {
+  const draft = activeSuccessor.value;
+  const pendingDiscard = discardAttempt.value;
+  if (!draft && !pendingDiscard) return;
+  await run(async () => {
+    const sid: string = current.value.id, version: number = current.value.version;
+    const convGen = conversationGeneration, credential = token.value;
+    const base = root + '/' + sid;
+    const stillHere = () => alive && convGen === conversationGeneration && credential === token.value &&
+      current.value?.id === sid && props.conversationId === sid;
+    if (!pendingDiscard) {
+      successorNotice.value = '';
+      successorRequest.value = undefined;
+      successorWorkspacePending.value = false;
+      // Check the same persisted workbench attempt before any discard write.
+      const identity = await props.api('/v1/approval-requests/identity');
+      if (!stillHere()) return;
+      const slot = workspaceAttemptSlot(identity?.tenant, identity?.id, sid);
+      if (!slot) throw new Error('无法核对原提交所属的身份和会话。');
+      const pending = readWorkspaceAttempt(slot);
+      if (pending) {
+        successorWorkspacePending.value = true;
+        try {
+          const receipt = await write(procurementWorkspacePath(sid) + '/submit/lookup', pending.body, pending.key);
+          if (!stillHere()) return;
+          successorRequest.value = approvalRef(receipt?.request_ref);
+          successorNotice.value = successorRequest.value ? '已查到原提交，未放弃草稿。' : '原提交尚未核实，未放弃草稿。';
+        } catch (e) {
+          if (!stillHere()) return;
+          if (e instanceof ApiError && e.status === 404 && e.code === 'assistant_procurement_workspace_submit_not_committed') {
+            successorNotice.value = '尚未查到原提交。请到采购工作台处理原尝试；记录已保留。';
+            return;
+          }
+          throw e;
+        }
+        return;
+      }
+      // Only the proposal bound to this draft can establish its prior submission.
+      const revision = draft.proposal_revision;
+      const checkedProposal = revision == null ? null : proposal.value?.revision === revision ? proposal.value :
+        await props.api(base + '/proposals/' + revision);
+      if (!stillHere()) return;
+      const cid = checkedProposal?.confirmation_id;
+      if (cid) {
+        successorSubmissionUnknown.value = true;
+        try {
+          const receipt = await props.api(base + '/submissions/' + encodeURIComponent(cid));
+          if (!stillHere()) return;
+          successorRequest.value = approvalRef(receipt?.request_ref);
+          successorSubmissionUnknown.value = !successorRequest.value;
+          successorNotice.value = successorRequest.value ? '已查到原提交，未放弃草稿。' : '原提交尚未核实，未放弃草稿。';
+          return;
+        } catch (e) {
+          if (!stillHere()) return;
+          if (!(e instanceof ApiError && e.status === 404 && e.code === 'assistant_submission_not_committed')) throw e;
+        }
+      }
+      if (!stillHere() || current.value.version !== version || activeSuccessor.value?.draft_turn_key !== draft.draft_turn_key) return;
+      successorSubmissionUnknown.value = false;
+    }
+    const attempt = discardAttempt.value ??= {
+      key: crypto.randomUUID(), body: { expected_version: version, draft_turn_key: draft.draft_turn_key },
+    };
+    try {
+      const receipt = await write(base + '/procurement-successor-draft/discard', attempt.body, attempt.key);
+      if (!stillHere()) return;
+      if (!Number.isSafeInteger(receipt?.version) || receipt.version <= attempt.body.expected_version || !receipt.turn_key) {
+        successorNotice.value = '放弃结果待核对，可重试同一次操作。';
+        return;
+      }
+      discardAttempt.value = undefined;
+      restoreVersionFloor = Math.max(version, receipt.version);
+      current.value = { ...current.value, active_successor: null,
+        successor_discarded_since_version: Math.max(successorBoundary.value, receipt.version) };
+      clearSuccessorEditor();
+      requiresReload.value = true;
+      await load();
+      if (stillHere()) successorNotice.value = '已放弃本会话修订草稿，原申请未改动。';
+    } catch (e) {
+      if (!stillHere()) return;
+      if (e instanceof ConversationReadBehind) throw e;
+      const context = { scope: 'conversation', expectedVersion: attempt.body.expected_version } as const;
+      const kind = classifyAssistantError(e, context).kind;
+      if (kind !== 'uncertain') discardAttempt.value = undefined;
+      if (e instanceof ApiError && e.code === 'assistant_successor_already_submitted') {
+        successorRequest.value = approvalRef(e.recovery?.request_ref);
+        successorNotice.value = '该修订已正式办理，未放弃草稿。';
+        clearSuccessorEditor();
+        requiresReload.value = true;
+        await load();
+        return;
+      }
+      throw new ScopedWriteError(e, context);
+    }
+  });
+}
+function clearSuccessorEditor() {
+  selectedUnfinished.value = null;
+  proposal.value = null;
+  savedWorkspace.value = null;
+  rejectedPreview.value = undefined;
+  rejectedRevision.value = null;
+  turnAttempt = null;
+  proposalAttempt = null;
+  assistantRun.value = null;
+  content.value = '';
+  resetPane();
+}
 function procurementReply(turn: any): string {
   return current.value?.business_type === 'procurement' && typeof turn?.procurement_reply === 'string'
     ? turn.procurement_reply : '';
@@ -584,8 +915,28 @@ const procurementAppendQuestion = computed(() => {
     ? procurementReply(turn) : '';
 });
 const revisionDraft = computed(() => {
-  return lastTurn.value?.revision_draft || null;
+  if (successorReadOnly.value) return null;
+  const draft = activeSuccessor.value;
+  if (!draft) return lastTurn.value?.revision_draft || null;
+  const anchor = activeTurns.value.find((turn: any) => turn.turn_key === draft.draft_turn_key);
+  return anchor?.revision_draft?.parent_id === draft.source_request_id ? anchor.revision_draft : null;
 });
+const restartQuantity = ref<number | ''>('');
+const restartSource = computed(() => {
+  const ids = new Set<string>();
+  for (const submission of current.value?.submissions ?? []) {
+    const ref = approvalRef(submission.request_ref);
+    if (ref) ids.add(ref.id);
+  }
+  return ids.size === 1 ? ids.values().next().value : undefined;
+});
+function restartSuccessor() {
+  const quantity = restartQuantity.value;
+  if (!successorReadOnly.value || !restartSource.value || typeof quantity !== 'number' ||
+      !Number.isInteger(quantity) || quantity < 1 || quantity > 10) return;
+  return send(`改成 ${quantity} 席`);
+}
+watch(() => [current.value?.id, successorBoundary.value], () => { restartQuantity.value = ''; });
 watch(() => revisionDraft.value && [lastTurn.value?.turn_key, revisionDraft.value.parent_id, revisionDraft.value.target_quantity].join(':'), (revision) => {
   if (revision) openPane('draft');
 });
@@ -594,8 +945,16 @@ watch([procurementRunFailed, () => assistantRun.value?.turn_key, reloadEpoch], (
 });
 // 与原“查证本轮需求”的可用条件一致：最新一轮就是当前会话版本。
 const canInvestigate = computed(
-  () => !!lastTurn.value && lastTurn.value.version === current.value.version && !procurementReply(lastTurn.value),
+  () => !successorReadOnly.value && !successorRecoveryBlocked.value &&
+    !!lastTurn.value && !seatAftercareIntent.value && lastTurn.value.version === current.value.version &&
+    lastTurn.value.version > activeSinceVersion.value && !procurementReply(lastTurn.value),
 );
+const investigateReason = computed(() => writeReason.value || pendingActionReason.value ||
+  (turnUncertain.value || successorRecoveryBlocked.value ? '请先核对原操作结果。' : '') ||
+  (successorReadOnly.value ? '当前修订分支只读。' : '') ||
+  (seatAftercareIntent.value ? '请在当前售后表单继续办理。' : '') ||
+  (lastTurn.value && procurementReply(lastTurn.value) ? '本轮已经答复。' : '') ||
+  (!canInvestigate.value ? '请先保存最新一轮需求。' : ''));
 const latestInvestigated = computed(
   () =>
     !!lastTurn.value &&
@@ -613,23 +972,31 @@ const thread = computed(() => {
     | { kind: "turn"; key: string; turn: any }
     | { kind: "run"; key: string }
     | { kind: "summary"; key: string; summary: string }
+    | { kind: "consultation"; key: string; inquiry: ProcurementInquiryResult; message?: string }
   )[] = [];
+  const consultation = current.value?.business_type === 'procurement' &&
+    current.value.id === props.conversationId && readyConsultation.value?.sid === current.value.id
+    ? readyConsultation.value : undefined;
   let placed = false;
   for (const turn of current.value?.turns ?? []) {
     entries.push({ kind: "turn", key: turn.turn_key, turn });
     const reply = procurementReply(turn);
-    if (reply) {
-      entries.push({ kind: 'summary', key: 'reply:' + turn.turn_key, summary: reply });
-      if (turn.turn_key === (key ?? assistantRun.value?.turn_key)) placed = true;
-    } else if (assistantRun.value && turn.turn_key === key) {
+    if (reply) entries.push({ kind: 'summary', key: 'reply:' + turn.turn_key, summary: reply });
+    if (assistantRun.value && turn.turn_key === key && (!reply || assistantRun.value.status === 'stale')) {
       entries.push({ kind: "run", key: "run:" + key });
       placed = true;
-    } else if (turn.turn_key !== key) {
+    } else if (reply && turn.turn_key === (key ?? assistantRun.value?.turn_key)) {
+      placed = true;
+    } else if (!reply && turn.turn_key !== key) {
       const summary = current.value?.summaries?.find(
         (s: any) => s.turn_key === turn.turn_key,
       );
       if (summary)
         entries.push({ kind: "summary", key: "summary:" + turn.turn_key, summary: summary.summary });
+    }
+    if (consultation && consultation.turnKey === turn.turn_key) {
+      entries.push({ kind: 'consultation', key: 'consultation:' + turn.turn_key,
+        inquiry: consultation.inquiry, message: consultation.message === reply ? undefined : consultation.message });
     }
   }
   if (assistantRun.value && !placed) entries.push({ kind: "run", key: "run" });
@@ -652,8 +1019,15 @@ const sheetState = computed(() => {
 const procurementConfirmation = computed(() =>
   current.value?.business_type === 'procurement' && proposal.value && !proposalSubmitted.value &&
   current.value.current_revision === proposal.value.revision && proposal.value.available ? proposal.value : null);
-const procurementConfirmationBlocked = computed(() =>
-  writeBlocked.value || !!proposalRejection.value || procurementDraftDirty.value || !!content.value.trim());
+const confirmReason = computed(() => writeReason.value ||
+  (pendingConfirmation.value ? '请先核对原确认的提交结果。' : '') ||
+  (turnUncertain.value || proposalUncertain.value || successorRecoveryBlocked.value ? '请先核对原操作结果。' : '') ||
+  (successorReadOnly.value ? '当前修订分支只读。' : '') ||
+  (seatAftercareIntent.value ? '请在当前售后表单继续办理。' : '') ||
+  (successorBoundary.value > 0 && activeSuccessor.value?.proposal_revision !== proposal.value?.revision ? '请重新预演当前修订。' : '') ||
+  (proposalRejection.value ? '请核对原单并生成新方案。' : '') ||
+  [content.value.trim() ? '有未发送文字，请先发送或清空输入。' : '',
+   procurementDraftDirty.value ? '右栏有未保存的改动，请保存或放弃改动，再重新预演。' : ''].filter(Boolean).join(''));
 // 采购的关口由预演结果里的高额标记决定；其他业务的关口不在方案里，只能如实写“沿原流程”。
 const gates = computed(() => {
   const manifest = proposal.value?.preview?.manifest;
@@ -677,8 +1051,8 @@ function requestHref(ref: { kind: string; id: string }) {
     ? "#/workspace/personnel/" + ref.id
     : "#/workspace/requests/" + ref.id;
 }
-function write(path: string, body: any, key?: string) {
-  return props.api(path, {
+function write(path: string, body: any, key?: string, api = props.api) {
+  return api(path, {
     method: "POST",
     headers: key ? { "Idempotency-Key": key } : {},
     body: JSON.stringify(body),
@@ -686,9 +1060,39 @@ function write(path: string, body: any, key?: string) {
 }
 const rejectedRevision = ref<{digest: string; message: string; target?: string} | null>(null);
 const rejectedPreview = ref<{target: string; reason: string}>();
-function previewConflict(blocked?: {target: string; reason: string}) {
-  requiresReload.value = true;
-  if (blocked) rejectedPreview.value = blocked;
+let conflictVersionFloor: number | undefined;
+function previewConflict(failure: unknown, context?: AssistantErrorContext) {
+  if (context) handleRunError(failure, conversationGeneration, context);
+  // New callers may report a classified version conflict; the old target
+  // rejection payload was only a local preview block, never version evidence.
+  else if (typeof failure === 'string') {
+    requiresReload.value = true;
+    error.value = assistantErrorMessage('assistant_version_conflict');
+  } else if (failure && typeof failure === 'object' && 'target' in failure && typeof failure.target === 'string') {
+    rejectedPreview.value = { target: failure.target, reason: assistantErrorMessage('procurement_revision_target_exceeds_paid_license') };
+    invalidateProposal();
+  }
+}
+function invalidateProposal() {
+  if (proposal.value && !proposalSubmitted.value) {
+    staleProposalDigest.value = proposal.value.proposal_digest;
+    proposal.value = { ...proposal.value, available: false };
+  }
+}
+const staleProposalDigest = ref<string>();
+class ConversationReadBehind extends Error {}
+class SavedTurnReadError {
+  constructor(readonly cause: unknown) {}
+}
+class ScopedWriteError {
+  constructor(readonly error: unknown, readonly context: AssistantErrorContext, readonly savedTurn = false) {}
+}
+async function scopedWrite(path: string, body: any, scope: AssistantErrorContext['scope'], key?: string, savedTurn = false) {
+  try {
+    return await write(path, body, key);
+  } catch (error) {
+    throw new ScopedWriteError(error, { scope, expectedVersion: body.expected_version }, savedTurn);
+  }
 }
 const proposalRejection = computed(() => proposal.value && rejectedRevision.value?.digest === proposal.value.proposal_digest ? rejectedRevision.value : null);
 function clearPrivateView() {
@@ -704,6 +1108,7 @@ function clearPrivateView() {
   resetPane();
   items.value = [];
   modelState.value = null;
+  supportsThinkingMode.value = undefined;
   resetEntryView();
 }
 function syncConversationVersion(
@@ -760,71 +1165,44 @@ function onChildVersionSynced(payload: {
     payload.revision,
   );
 }
-function handleRunError(e: unknown, convGen: number) {
+function handleRunError(failure: unknown, convGen: number, fallback: AssistantErrorContext = { scope: 'standalone' }) {
   if (!alive || convGen !== conversationGeneration) return;
-  const apiErr = e instanceof ApiError ? e : null;
-  const status =
-    apiErr?.status ??
-    (typeof (e as any)?.status === "number" ? (e as any).status : undefined);
-  const recovery = apiErr?.recovery ?? (e as any)?.recovery;
-  const syncedVersion =
-    apiErr?.currentVersion ??
-    (typeof (e as any)?.current_version === "number"
-      ? (e as any).current_version
-      : typeof recovery?.current_version === "number"
-        ? recovery.current_version
-        : undefined);
-  const syncedRevision =
-    apiErr?.currentRevision !== undefined
-      ? apiErr.currentRevision
-      : (e as any)?.current_revision !== undefined
-        ? (e as any).current_revision
-        : recovery?.current_revision;
-  const baseMessage = e instanceof Error ? e.message : String(e);
-  if (
-    (status !== undefined && [401, 403, 404, 410].includes(status)) ||
-    recovery?.action === "clear_private_view_and_revalidate_identity"
-  ) {
-    clearPrivateView();
-    error.value = baseMessage;
+  const scoped = failure instanceof ScopedWriteError ? failure : undefined;
+  const read = failure instanceof SavedTurnReadError ? failure : undefined;
+  const e = scoped ? scoped.error : read ? read.cause : failure;
+  if (e instanceof ConversationReadBehind) {
+    error.value = '尚未读取到最新会话，请重新读取。';
     return;
   }
-  const targetId = current.value?.id ?? props.conversationId;
-  if (targetId && typeof syncedVersion === "number") {
-    syncConversationVersion(
-      targetId,
-      syncedVersion,
-      syncedRevision,
-      convGen,
-    );
-  }
-  if (status === 409) {
+  const context = scoped?.context ?? fallback;
+  const result = classifyAssistantError(e, context);
+  const apiErr = e && typeof e === 'object' ? e as Partial<ApiError> & { current_version?: number } : undefined;
+  if (result.kind === 'private-view') {
+    clearPrivateView();
+  } else if (result.kind === 'version-conflict') {
+    const current = apiErr?.currentVersion ?? apiErr?.current_version ?? apiErr?.recovery?.current_version;
+    if (Number.isSafeInteger(current)) conflictVersionFloor = Math.max(current!, conflictVersionFloor ?? 0);
     requiresReload.value = true;
-    turnAttempt = null;
-    proposalAttempt = null;
+  } else if (result.kind === 'stale') {
     const request = proposal.value?.request;
-    const code = apiErr?.code ?? (e as any)?.code;
-    const reason = code === "procurement_payment_changed" ? "原单付款状态已变化"
-      : code === "procurement_revision_target_exceeds_paid_license" ? "目标超过原单已付许可数量"
-      : code === "procurement_paid_item_requires_original_license_reuse" ? "已付商品须复用原订单许可" : "";
-    if (request?.revision_of && reason) {
-      const targets = request.lines.map((line: {item_id: string; quantity: number}) => line.item_id + " " + line.quantity + " 席").join("、");
-      error.value = "修订未提交：" + reason + "。保留目标：" + targets + "。请重新核对原单后生成新方案。";
-      rejectedRevision.value = {digest: proposal.value.proposal_digest, message: error.value,
-        target: code === "procurement_revision_target_exceeds_paid_license" ? JSON.stringify([request.revision_of, request.lines.map((l: any) => [l.item_id, l.quantity])]) : undefined};
+    const code = apiErr?.code;
+    const reason = code === 'procurement_payment_changed' ? '原单付款状态已变化'
+      : code === 'procurement_revision_target_exceeds_paid_license' ? '目标超过原单已付许可数量'
+      : code === 'procurement_paid_item_requires_original_license_reuse' ? '已付商品须复用原订单许可' : '';
+    if (request?.revision_of && reason && context.scope !== 'standalone') {
+      const targets = request.lines.map((line: { item_id: string; quantity: number }) => line.item_id + ' ' + line.quantity + ' 席').join('、');
+      const message = '修订未提交：' + reason + '。保留目标：' + targets + '。请重新核对原单后生成新方案。';
+      rejectedRevision.value = { digest: proposal.value.proposal_digest, message,
+        target: code === 'procurement_revision_target_exceeds_paid_license' ? JSON.stringify([request.revision_of, request.lines.map((l: any) => [l.item_id, l.quantity])]) : undefined };
+      invalidateProposal();
+      error.value = message;
       return;
     }
-    error.value =
-      typeof syncedVersion === "number"
-        ? `${baseMessage}（当前服务端会话版本为 ${syncedVersion}。输入已保留，请重新读取并核对后重试。）`
-        : `${baseMessage} 页面内容与输入已保留，请重新读取后重试。`;
-    return;
+    if (['conversation', 'proposal', 'submission'].includes(context.scope) && !apiErr?.code?.startsWith('assistant_followup_')) {
+      invalidateProposal();
+    }
   }
-  if (status === 503) {
-    error.value = `${baseMessage} 当前页面内容与输入已保留，可稍后重试或点击“重新读取”。`;
-    return;
-  }
-  error.value = `${baseMessage} 当前页面内容与输入已保留，可重试或点击“重新读取”。`;
+  error.value = (read ? '本轮已保存，但重读失败。' : scoped?.savedTurn ? '本轮已保存，但查证未完成。' : '') + result.message;
 }
 async function runLoad(force = false) {
   if (!force && busy.value) return;
@@ -836,6 +1214,9 @@ async function runLoad(force = false) {
     await load();
   } catch (e) {
     handleRunError(e, convGen);
+    // Preserve the fixed browser failure hint, never an arbitrary exception message.
+    if (alive && convGen === conversationGeneration && e instanceof TypeError && e.message === 'Failed to fetch')
+      error.value = '网络连接失败（Failed to fetch），请重新读取。';
   } finally {
     if (alive && loadToken === activeLoadToken) loading.value = false;
   }
@@ -854,7 +1235,7 @@ async function run(action: () => Promise<void>) {
   }
 }
 async function runChildWrite(action: () => Promise<void>) {
-  if (writeBlocked.value) return;
+  if (writeBlocked.value || pendingActionReason.value || turnUncertain.value || successorReadOnly.value || successorRecoveryBlocked.value) return;
   const convGen = conversationGeneration;
   writing.value = true;
   childRequestedReload = false;
@@ -890,6 +1271,7 @@ async function load() {
   const list = await props.api(root);
   if (!isCurrent()) return;
   items.value = list.items;
+  supportsThinkingMode.value = list.supports_thinking_mode;
   modelState.value = list.assistant_model ?? null;
   if (!targetId) {
     unfinishedItems.value = [];
@@ -898,6 +1280,10 @@ async function load() {
   }
   const value = await props.api(root + "/" + targetId);
   if (!isCurrent()) return;
+  if (conflictVersionFloor !== undefined && !(value.version >= conflictVersionFloor))
+    throw new ConversationReadBehind();
+  if (restoreVersionFloor !== undefined && !(value.version >= restoreVersionFloor))
+    throw new ConversationReadBehind();
   if (
     current.value &&
     current.value.id === value.id &&
@@ -916,7 +1302,9 @@ async function load() {
     if (isCurrent()) unfinishedItems.value = [];
   }
   if (!isCurrent()) return;
-  const p = value.current_revision
+  const tombstone = value.business_type === 'procurement' ? value.successor_discarded_since_version ?? 0 : 0;
+  const liveSuccessor = value.active_successor?.draft_version > tombstone ? value.active_successor : null;
+  const p = value.current_revision && (!tombstone || liveSuccessor?.proposal_revision === value.current_revision)
     ? await props.api(
         root + "/" + targetId + "/proposals/" + value.current_revision,
       )
@@ -928,8 +1316,8 @@ async function load() {
       )
     : null;
   if (!isCurrent()) return;
-  const workspace = value.business_type === 'procurement' && value.requirement_state?.intent
-    ? await props.api(procurementWorkspacePath(targetId)) : null;
+  const workspace = value.business_type === 'procurement' && value.requirement_state?.intent && !tombstone
+     ? await props.api(procurementWorkspacePath(targetId)) : null;
   if (!isCurrent()) return;
   if (
     current.value &&
@@ -940,6 +1328,13 @@ async function load() {
   ) {
     return;
   }
+  if (value.business_type === 'procurement' && (value.active_since_version ?? 0) !== activeSinceVersion.value) {
+    selectedUnfinished.value = null;
+    procurementDraftDirty.value = false;
+    requiresReload.value = true;
+  }
+  if (tombstone !== successorBoundary.value) clearSuccessorEditor();
+  if (liveSuccessor || tombstone) selectedUnfinished.value = null;
   current.value = value;
   savedWorkspace.value = workspace?.version === value.version ? workspace : null;
   events.value = activity.items;
@@ -954,7 +1349,9 @@ async function load() {
   ) {
     selectedUnfinished.value = null;
   }
-  proposal.value = p;
+  const hasReceipt = value.submissions?.some((submission: any) => submission.proposal_digest === p?.proposal_digest);
+  proposal.value = p && staleProposalDigest.value && !hasReceipt && p.proposal_digest === staleProposalDigest.value
+    ? { ...p, available: false } : p;
   assistantRun.value = restoredRun;
   procurementResults.value = [];
   if (["procurement", "onboarding"].includes(value.business_type)) {
@@ -966,6 +1363,7 @@ async function load() {
     if (isCurrent()) procurementResults.value = details;
   }
   if (!isCurrent()) return;
+  restoreVersionFloor = undefined;
   requiresReload.value = false;
   reloadEpoch.value++;
   pinned = true;
@@ -976,71 +1374,79 @@ async function create() {
   const type = business.value;
   if (!type) return;
   if (routingChoices.value.length) return chooseRouting(type);
-  await run(() => {
-    if (entryStart) clearProcurementEntryState();
-    return startBusiness(type, entryText.value);
-  });
+  if (entryStart) return;
+  await run(() => startBusiness(type, entryText.value));
 }
 type IntakeStart = Readonly<{
   input: ProcurementIntakeInput;
   turns: readonly EntryTurn[];
   itemId?: string;
 }>;
-async function startBusiness(type: BusinessType, text: string, routingKey?: string, intake?: IntakeStart, entryValid?: () => boolean) {
-  const turns = intake?.turns ?? (text.trim() ? [{ text }] : []);
+async function startBusiness(type: BusinessType, text: string, routingKey?: string, intake?: IntakeStart, entryValid?: () => boolean, consultation?: Pick<ReadyConsultation, 'inquiry' | 'message'>, mode = thinkingMode.value) {
   const signature = JSON.stringify([type, text, routingKey, intake]);
-  if (creationAttempt?.signature !== signature) creationAttempt = {
-    signature, createKey: crypto.randomUUID(), turnKeys: turns.map(() => crypto.randomUUID()),
-  };
+  if (creationAttempt?.signature !== signature) {
+    const turns: readonly EntryTurn[] = intake?.turns ?? (text.trim() ? [{ text, mode }] : []);
+    creationAttempt = { signature, createKey: crypto.randomUUID(), turnKeys: turns.map(() => crypto.randomUUID()), turns };
+  }
   const attempt = creationAttempt;
   const generation = conversationGeneration;
   const valid = () => alive && conversationGeneration === generation && (entryValid?.() ?? true);
-  const value = await write(root, { business_type: type, ...(intake ? { procurement_intake: intake.input } : {}) }, attempt.createKey);
+  const api = intake ? props.entryApi ?? props.api : props.api;
+  // Replay the exact create and bootstrap turns after an uncertain result.
+  // Retain the first receipt's version even if a create replay returns the current version.
+  const value = await write(root, { business_type: type, ...(intake ? { procurement_intake: intake.input } : {}) }, attempt.createKey, api);
   if (!valid()) return;
+  const sid = value?.id;
+  if (typeof sid !== 'string' || !sid || !Number.isInteger(value.version) || (attempt.sid && attempt.sid !== sid)) {
+    throw new Error('无法确认会话创建结果。');
+  }
+  attempt.sid = sid;
   attempt.initialVersion ??= value.version as number;
   try {
     let version = attempt.initialVersion;
-    for (const [index, turn] of turns.entries()) {
+    for (const [index, turn] of attempt.turns.entries()) {
       const turnKey = attempt.turnKeys[index];
-      const saved = await write(root + "/" + value.id + "/turns", {
+      const saved = await write(root + "/" + sid + "/turns", {
         turn_key: turnKey,
         expected_version: version,
         content: turn.text,
         ...(intake?.itemId ? { facts: { procurement_item_id: intake.itemId } } : {}),
-        ...('intakeKey' in turn && turn.intakeKey ? { intake_key: turn.intakeKey } : {}),
+        ...(turn.intakeKey ? { intake_key: turn.intakeKey } : {}),
         ...(routingKey ? { routing_key: routingKey } : {}),
+        ...thinkingModeFields(turn.mode),
+      }, undefined, api);
+      if (!valid()) return;
+      if (!Number.isInteger(saved?.version)) throw new Error('无法确认会话消息是否已保存。');
+      if (!intake && !(type === 'procurement' && typeof saved.procurement_reply === 'string' && saved.procurement_reply)) await write(root + "/" + sid + "/runs", {
+        turn_key: turnKey,
+        expected_version: saved.version,
+        ...thinkingModeFields(turn.mode),
       });
       if (!valid()) return;
       version = saved.version;
-      if (!intake && !(type === 'procurement' && typeof saved.procurement_reply === 'string' && saved.procurement_reply)) await write(root + "/" + value.id + "/runs", {
-        turn_key: turnKey,
-        expected_version: saved.version,
-      });
-      if (!valid()) return;
     }
   } catch (e) {
-    if (!intake && valid()) emit("select", value.id);
+    if (!intake && valid()) emit("select", sid);
     throw e;
   }
   if (valid()) {
     clearProcurementEntryState();
     if (!props.conversationId) entryText.value = '';
-    emit("select", value.id);
+    const turnKey = attempt.turnKeys.at(-1);
+    if (consultation && turnKey) offerConsultation({ ...consultation, sid, turnKey }, props.api);
+    emit("select", sid);
   }
 }
-function startRoutedBusiness(type: BusinessType, text: string) {
-  if (busy.value || !canStart(type)) return;
-  return run(() => {
-    if (entryStart) clearProcurementEntryState();
-    return startBusiness(type, text);
-  });
+function startRoutedBusiness(type: BusinessType, text: string, mode?: ThinkingMode) {
+  if (busy.value || entryStart || !canStart(type)) return;
+  return run(() => startBusiness(type, text, undefined, undefined, undefined, undefined, mode));
 }
 function chooseEntryOption(opt: { value: string; label: string }) {
   entryText.value = opt.label;
   void routeEntry();
 }
-function pushEntry(text: string, answer: EntryAnswer) {
-  inquiryHistory.value.push({ text, answer });
+function pushEntry(turn: EntryHistoryTurn) {
+  inquiryHistory.value.push(turn);
   entryText.value = '';
   pinned = true;
   void nextTick(settle);
@@ -1050,15 +1456,29 @@ function recordInquiry(text: string, answer: ProcurementInquiryResult) {
     : answer.status === 'found' ? ('items' in answer ? '' : answer.item.item_id)
     : /换|目录/.test(text) ? '' : inquiryItem.value;
   clearProcurementEntryState({ item });
-  pushEntry(text, answer);
+  pushEntry({ text, inquiry: answer });
 }
-function resumeEntryStart(start: NonNullable<typeof entryStart>, valid: () => boolean) {
-  return startBusiness('procurement', start.intake.turns.map(turn => turn.text).join('；'), undefined, start.intake, valid);
+async function resumeEntryStart(start: NonNullable<typeof entryStart>, valid: () => boolean) {
+  try {
+    await startBusiness('procurement', start.intake.turns.map(turn => turn.text).join('；'), undefined, start.intake, valid, start.consultation);
+  } catch (e) {
+    if (!valid()) return;
+    entryRecovery.value = { sid: creationAttempt?.sid };
+    error.value = e instanceof Error ? e.message : '暂时无法确认会话保存结果。';
+  }
+}
+function retryEntryStart() {
+  const start = entryStart;
+  const api = props.entryApi;
+  if (start) return run(() => resumeEntryStart(start, () => alive && !props.conversationId && entryStart === start && props.entryApi === api));
+}
+function openCreatedConversation() {
+  if (!busy.value && entryRecovery.value?.sid) emit('select', entryRecovery.value.sid);
 }
 function repeatsRefusedRecipient(text: string) {
   return /不(?:用|必|要)?换|不改|原来|原接收人|原名单|还是.{0,6}(?:他|她|那位|这位|给)/.test(text);
 }
-async function openProcurementIntake(text: string, valid: () => boolean, unified: boolean, explicitButton: boolean) {
+async function openProcurementIntake(text: string, valid: () => boolean, unified: boolean, explicitButton: boolean, mode: ThinkingMode) {
   const pending = entryPending.value;
   const repeatRefusal = refusedIntake.value.length > 0 && repeatsRefusedRecipient(text);
   const refusal = repeatRefusal ? refusedIntake.value : [];
@@ -1069,13 +1489,17 @@ async function openProcurementIntake(text: string, valid: () => boolean, unified
     context,
     ...(unified ? { unified: true, ...(inquiryItem.value ? { item_id: inquiryItem.value } : {}) } : {}),
     ...(previousKey ? { intake_key: previousKey } : {}),
+    ...thinkingModeFields(mode),
   };
   const response = await requestProcurementIntake(write, input);
   if (!valid()) return;
   const demand = response.requirement;
   const hasProduct = !!(demand?.item_id || demand?.lines?.some(line => line.item_id));
   const answer = (fallback: string) => response.ask?.question || response.reply || fallback;
-  const reply = (message: string) => pushEntry(text, { status: 'intake_reply', message });
+  const reply = (message: string, withInquiry = false) => pushEntry({
+    text, answer: { status: 'intake_reply', message },
+    inquiry: withInquiry ? response.inquiry ?? undefined : undefined,
+  });
   if (response.ask?.type === 'restart') {
     clearProcurementEntryState();
     reply(answer('采购澄清已过期，请重新说明完整采购需求。'));
@@ -1090,12 +1514,12 @@ async function openProcurementIntake(text: string, valid: () => boolean, unified
       (!canStart('procurement') && (response.status === 'ready' || !unified))) {
     // Refusal only rolls its text context when the user insists; never retain keys or catalog selection.
     clearProcurementEntryState({ refusal: [...refusal, ...pending.map(turn => turn.text), text].slice(-MAX_ENTRY_ROUNDS) });
-    reply(answer('当前身份无权办理采购。'));
+    reply(answer('当前身份无权办理采购。'), true);
     return;
   }
   if (response.status === 'condition_not_met' || response.action === 'condition_not_met') {
     clearProcurementEntryState();
-    reply(answer('可复用席位不足，未开始办理。'));
+    reply(answer('可复用席位不足，未开始办理。'), true);
     return;
   }
   if (response.status === 'unavailable' || response.action === 'unavailable') {
@@ -1109,22 +1533,24 @@ async function openProcurementIntake(text: string, valid: () => boolean, unified
   }
   if (response.action === 'route_business' && response.routing) {
     clearProcurementEntryState();
-    pushEntry(text, {
+    pushEntry({ text, mode, answer: {
       status: 'other_business', routing: response.routing,
       message: response.reply || response.routing.message || '',
-    });
+    } });
     return;
   }
-  if (response.action === 'reply') {
-    reply(answer('请明确要办理的采购需求。'));
+  if (response.action === 'reply' || response.status === 'not_handled' ||
+      (response.intent === 'none' && !response.ask)) {
+    reply(answer('请明确要办理的采购需求，说明要采购的商品和数量。'), true);
     return;
   }
   const intakeKey = response.intake_key ?? undefined;
-  const turns = [...pending, { text, intakeKey }];
+  const turns = [...pending, { text, intakeKey, mode }];
   if (response.status === 'ready' && hasProduct) {
     const { intake_key: _previousKey, ...createInput } = input;
     entryStart = {
       text, explicitButton,
+      consultation: response.inquiry ? { inquiry: response.inquiry, message: response.reply || undefined } : undefined,
       intake: {
         input: { ...createInput, ...(intakeKey ? { intake_key: intakeKey } : {}) },
         turns,
@@ -1136,33 +1562,41 @@ async function openProcurementIntake(text: string, valid: () => boolean, unified
   }
   if (turns.length >= MAX_ENTRY_ROUNDS) {
     clearProcurementEntryState();
-    reply('已达到 8 轮澄清上限，请在下一条消息中重新说明完整采购需求。');
+    reply('已达到 8 轮澄清上限，请在下一条消息中重新说明完整采购需求。', true);
     return;
   }
   refusedIntake.value = [];
   entryPending.value = turns;
-  pushEntry(text, {
+  entryAskType = response.ask?.type;
+  pushEntry({ text, inquiry: response.inquiry ?? undefined, answer: {
     status: 'intake_reply',
     message: answer(response.status === 'ready' ? '请明确要采购的商品和数量。' : '请说明要采购哪款商品、需要几席？'),
     options: response.ask?.options,
-  });
+  } });
 }
 async function routeEntry(explicitButton = false) {
+  if (entryStart) return retryEntryStart();
   const original = entryText.value;
   const text = explicitButton ? '开始办理采购' : original;
-  if (!text.trim() || (explicitButton && !inquiryItem.value && !entryStart?.explicitButton)) return;
+  const modeSnapshot = thinkingMode.value;
+  const retryRouting = !explicitButton && routingAttempt?.text === text && !routingAttempt.complete;
+  if (!text.trim() || (explicitButton && !inquiryItem.value)) return;
   if (/^(好[的啊]?|可以|对[的]?|是[的]?|嗯|确认)[。！!\s]*$/.test(text.trim())) {
     entryNotice.value = "请明确要办理的采购需求。单独确认不会开始办理或提交申请。";
     return;
   }
   await run(async () => {
-    const retry = entryStart?.text === text && entryStart.explicitButton === explicitButton ? entryStart : null;
     const freshDraft = /^(?:请\s*)?(?:(?:帮|给)我\s*)?(?:准备|起草|新建|创建)\s*(?:一份|一个)?\s*(?:软件)?采购草稿/.test(text.trim());
-    const continuingRules = entryMode === 'rules' && entryPending.value.length > 0;
+    const replacesUnmatchedItem =
+      entryAskType === 'item' &&
+      !explicitButton &&
+      !/^(?:改为|换成|替换|就选|选|我是想买)/.test(text.trim()) &&
+      /(?:先买后分配|(?:采购|购买|订购|申请(?:采购)?)\s*(?:[0-9]+|[一两二三四五六七八九十])\s*[位名个席套份])/.test(text.trim());
+    const continuingRules = entryMode === 'rules' && entryPending.value.length > 0 && !replacesUnmatchedItem;
     const unified = modelAvailable.value === true && !explicitButton && !continuingRules;
     const mode = unified ? 'unified' : 'rules';
-    if (!retry && (entryStart || explicitButton || freshDraft || (entryMode && entryMode !== mode))) {
-      const item = explicitButton || (unified && freshDraft && !entryStart) ? inquiryItem.value : '';
+    if (explicitButton || freshDraft || replacesUnmatchedItem || (entryMode && entryMode !== mode)) {
+      const item = explicitButton || (unified && freshDraft) ? inquiryItem.value : '';
       clearProcurementEntryState({ item });
     }
     entryMode = mode;
@@ -1174,15 +1608,11 @@ async function routeEntry(explicitButton = false) {
     routingClarification.value = null;
     const valid = () => alive && generation === policyGeneration && procurementGeneration === entryGeneration && entryText.value === original && !props.conversationId;
     try {
-      if (retry) {
-        await resumeEntryStart(retry, valid);
+      if (unified && !retryRouting) {
+        await openProcurementIntake(text, valid, true, false, modeSnapshot);
         return;
       }
-      if (unified) {
-        await openProcurementIntake(text, valid, true, false);
-        return;
-      }
-      if (!explicitButton && requestsFormalQuote(text)) {
+      if (!retryRouting && !explicitButton && requestsFormalQuote(text)) {
         const item = inquiryItem.value;
         clearProcurementEntryState({ item });
         entryNotice.value = (item
@@ -1191,26 +1621,31 @@ async function routeEntry(explicitButton = false) {
           + ' 发送采购需求（如「申请采购 [商品] [数量] 席」）来准备草稿。草稿就绪后，再单独请求当前草稿的正式报价。本轮未取报价或提交申请。';
         return;
       }
-      const topic = !freshDraft && !explicitButton ? inquiryTopic(text) : null;
+      const topic = !retryRouting && !freshDraft && !explicitButton ? inquiryTopic(text) : null;
       if (topic) {
         const answer = await requestProcurementInquiry(write, {topic, text, ...(inquiryItem.value ? { item_id: inquiryItem.value } : {})});
         if (valid()) recordInquiry(text, answer);
         return;
       }
       const repeatRefusal = refusedIntake.value.length > 0 && repeatsRefusedRecipient(text);
-      if (freshDraft || explicitButton || ((repeatRefusal || entryPending.value.length || inquiryItem.value || /采购|席|先买|给我办|办[两三几]|补买|[\w-]+-seat/i.test(text)) && !/差旅|报销|入职|离职|转岗|退款|取消/.test(text))) {
-        await openProcurementIntake(text, valid, false, explicitButton);
+      const needsIntake = (repeatRefusal || entryPending.value.length || inquiryItem.value || /采购|席|先买|给我办|办[两三几]|补买|[\w-]+-seat/i.test(text)) && !/差旅|报销|入职|离职|转岗|退款|取消/.test(text);
+      if (!retryRouting && (freshDraft || explicitButton || needsIntake)) {
+        await openProcurementIntake(text, valid, false, explicitButton, modeSnapshot);
         return;
       }
-      if (modelAvailable.value === false) { entryNotice.value = '请明确要办理的采购需求，或选择下方业务。'; return; }
-      if (routingAttempt?.text !== text) routingAttempt = { text, key: crypto.randomUUID() };
-      const result = await write("/v1/assistant/routing", { text }, routingAttempt.key);
+      if (!retryRouting && modelAvailable.value === false) { entryNotice.value = '请明确要办理的采购需求，或选择下方业务。'; return; }
+      if (routingAttempt?.text !== text || (routingAttempt.complete && routingAttempt.mode !== modeSnapshot)) {
+        routingAttempt = { text, key: crypto.randomUUID(), mode: modeSnapshot, complete: false };
+      }
+      const attempt = routingAttempt;
+      const result = await write("/v1/assistant/routing", { text, ...thinkingModeFields(attempt.mode) }, attempt.key);
+      attempt.complete = result.reason !== 'assistant_routing_in_progress_or_interrupted';
       if (!valid()) return;
       routingResult.value = result;
       if (result.kind === "policy") await searchPolicy(text.trim(), generation);
       else if (result.kind === "business" && !result.second && result.can_start) {
-        if (result.business === 'procurement') await openProcurementIntake(text, valid, false, false);
-        else await startBusiness(result.business, text, undefined, undefined, valid);
+        if (result.business === 'procurement') await openProcurementIntake(text, valid, false, false, attempt.mode);
+        else await startBusiness(result.business, text, undefined, undefined, valid, undefined, attempt.mode);
       }
     } catch (e) {
       if (!valid()) return;
@@ -1243,24 +1678,39 @@ function chooseRouting(type: BusinessType) {
     routingClarification.value = type;
     return;
   }
-  return run(() => startBusiness(type, attempt.text, attempt.key));
+  return run(() => startBusiness(type, attempt.text, attempt.key, undefined, undefined, undefined, attempt.mode));
 }
 // 保存一轮需求。响应丢失后重试沿用同一 turn_key，由服务端去重。
 async function saveTurn(text = content.value) {
   const targetId = current.value.id;
   const convGen = conversationGeneration;
   const signature = JSON.stringify([targetId, text]);
-  if (turnAttempt?.signature !== signature)
+  if (turnAttempt?.signature !== signature) {
+    const mode = thinkingMode.value;
     turnAttempt = {
       signature,
+      mode,
       body: {
         turn_key: crypto.randomUUID(),
         expected_version: current.value.version,
         content: text,
+        ...thinkingModeFields(mode),
       },
     };
-  const body = turnAttempt.body;
-  const saved = await write(root + "/" + targetId + "/turns", body);
+  }
+  const { body, mode } = turnAttempt;
+  let saved;
+  try {
+    saved = await scopedWrite(root + "/" + targetId + "/turns", body, 'conversation');
+  } catch (failure) {
+    if (alive && convGen === conversationGeneration && failure instanceof ScopedWriteError) {
+      const kind = classifyAssistantError(failure.error, failure.context).kind;
+      // Once a receipt is uncertain, even a later version conflict does not prove non-commit.
+      turnUncertain.value = kind === 'uncertain' || turnUncertain.value;
+      if (!turnUncertain.value) turnAttempt = null;
+    }
+    throw failure;
+  }
   if (!alive || convGen !== conversationGeneration) return null;
   if (typeof saved?.version === "number") {
     const revision = current.value.business_type === 'procurement' && saved.current_revision === undefined
@@ -1268,16 +1718,31 @@ async function saveTurn(text = content.value) {
     syncConversationVersion(targetId, saved.version, revision, convGen);
   }
   if (content.value === text) content.value = "";
+  turnUncertain.value = false;
   turnAttempt = null;
-  return { turn_key: body.turn_key as string, version: saved.version as number, reply: procurementReply(saved) };
+  return { turn_key: body.turn_key as string, version: saved.version as number, reply: procurementReply(saved), mode };
 }
-function investigateTurn(turn: { turn_key: string; version: number }) {
-  return write(root + "/" + current.value.id + "/runs", {
-    turn_key: turn.turn_key,
-    expected_version: turn.version,
-  });
+async function investigateTurn(turn: { turn_key: string; version: number }, mode: ThinkingMode, savedTurn = false) {
+  const sid: string = current.value.id;
+  if (!runAttempt || runAttempt.sid !== sid || runAttempt.turnKey !== turn.turn_key || runAttempt.version !== turn.version) {
+    runAttempt = { sid, turnKey: turn.turn_key, version: turn.version, mode };
+  }
+  const attempt = runAttempt;
+  try {
+    return await scopedWrite(root + "/" + sid + "/runs", {
+      turn_key: attempt.turnKey,
+      expected_version: attempt.version,
+      ...thinkingModeFields(attempt.mode),
+    }, 'conversation', undefined, savedTurn);
+  } catch (e) {
+    if (runAttempt === attempt && e instanceof ScopedWriteError && classifyAssistantError(e.error, e.context).kind !== 'uncertain') {
+      runAttempt = null;
+    }
+    throw e;
+  }
 }
 async function turn() {
+  if (turnBlockedReason.value) return;
   await run(async () => {
     if (await saveTurn()) await reloadAfterSavedTurn();
   });
@@ -1285,19 +1750,25 @@ async function turn() {
 async function reloadAfterSavedTurn() {
   // Until the read succeeds, the write receipt alone cannot prove the old proposal is current.
   if (current.value?.business_type === 'procurement') requiresReload.value = true;
-  await load();
+  try {
+    await load();
+  } catch (cause) {
+    throw new SavedTurnReadError(cause);
+  }
 }
 async function investigate() {
+  if (investigateReason.value) return;
   await run(async () => {
-    const last = current.value.turns.at(-1);
-    if (!last || !canInvestigate.value) return;
-    await investigateTurn(last);
+    const last = lastTurn.value;
+    if (!last) return;
+    await investigateTurn(last, thinkingMode.value);
     await load();
   });
 }
 // 发送并查证：先保存，再对刚保存的这一轮发起查证。两步都由这一次点击触发，
 // 保存成功而查证失败时，重新读取后这一轮仍在，可单独再查证。
 async function send(text = content.value) {
+  if (turnReason(text)) return;
   await run(async () => {
     const saved = await saveTurn(text);
     if (!saved) return;
@@ -1309,13 +1780,16 @@ async function send(text = content.value) {
       if (latest?.separate_demand) {
         const {item_id: itemId, quantity} = latest.separate_demand;
         const text = `申请采购 ${itemId} ${quantity} 席`;
-        await startBusiness('procurement', text, undefined, { input: { content: text, context: [] }, turns: [{ text }], itemId });
+        const mode = saved.mode;
+        await startBusiness('procurement', text, undefined, {
+          input: { content: text, context: [], ...thinkingModeFields(mode) }, turns: [{ text, mode }], itemId,
+        });
         return;
       }
-      if (latest?.revision_draft || latest?.revision_blocked || latest?.separate_blocked) return;
+      if (latest?.seat_aftercare || latest?.revision_draft || latest?.revision_blocked || latest?.separate_blocked) return;
       if (saved.reply || procurementReply(latest) || !canInvestigate.value) return;
     }
-    await investigateTurn(saved);
+    await investigateTurn(saved, saved.mode, true);
     await load();
   });
 }
@@ -1324,7 +1798,9 @@ function selectPerson(choice: any) {
     content.value = `${runOriginal.value}，目标人员 ${choice.display_name || choice.person_id}（${choice.department_id} / ${choice.person_id}）`;
 }
 async function prepare() {
+  if (pendingConfirmation.value || turnUncertain.value || restoreAttempt.value) return;
   await run(async () => {
+    const generation = conversationGeneration;
     const request: any = {
       business_type: current.value.business_type,
       target_person_id: target.value,
@@ -1338,6 +1814,10 @@ async function prepare() {
     }
     const correctionId = selectedUnfinished.value?.correctionId;
     const signature = JSON.stringify([current.value.id, request, correctionId || ""]);
+    if (proposalUncertain.value && proposalAttempt?.signature !== signature) {
+      error.value = '办理单结果待核对，请用原填写内容重试，勿另起方案。';
+      return;
+    }
     if (proposalAttempt?.signature !== signature)
       proposalAttempt = {
         signature,
@@ -1348,11 +1828,17 @@ async function prepare() {
           ...(correctionId ? { correction_id: correctionId } : {}),
         },
       };
-    await write(
-      root + "/" + current.value.id + "/proposals",
-      proposalAttempt.body,
-    );
-    if (!alive) return;
+    try {
+      await scopedWrite(root + '/' + current.value.id + '/proposals', proposalAttempt.body, 'proposal');
+    } catch (e) {
+      if (alive && generation === conversationGeneration && e instanceof ScopedWriteError) {
+        proposalUncertain.value ||= classifyAssistantError(e.error, e.context).kind === 'uncertain';
+        if (!proposalUncertain.value) proposalAttempt = null;
+      }
+      throw e;
+    }
+    if (!alive || generation !== conversationGeneration) return;
+    proposalUncertain.value = false;
     proposalAttempt = null;
     selectedUnfinished.value = null;
     await load();
@@ -1361,30 +1847,79 @@ async function prepare() {
 // 确认并提交。已有确认记录时（上次确认成功但提交没完成，或提交后按原确认重放）只发提交。
 async function confirmAndSubmit() {
   const isProcurement = current.value?.business_type === 'procurement';
-  if (proposalRejection.value || (isProcurement && (!procurementConfirmation.value || procurementConfirmationBlocked.value))) return;
+  if (pendingConfirmation.value && !isProcurement && pendingConfirmation.value.cid &&
+      proposal.value?.proposal_digest === pendingConfirmation.value.digest && proposal.value?.available) {
+    // The original non-procurement control replays the same confirmed operation.
+    await submitConfirmation(true);
+    return;
+  }
+  if (pendingConfirmation.value || turnUncertain.value || proposalUncertain.value || proposalRejection.value ||
+      (isProcurement && (!procurementConfirmation.value || confirmReason.value))) return;
+  await submitConfirmation();
+}
+async function submitConfirmation(recover = false) {
   await run(async () => {
     const p = proposal.value;
-    const id = current.value.id;
+    const sid = current.value.id;
+    const isProcurement = current.value.business_type === 'procurement';
     const generation = conversationGeneration;
-    const base = root + "/" + id;
-    // The persisted confirmation ID is the stable caller key, including after reload.
-    const cid: string =
-      p.confirmation_id ??
-      (
-        await write(base + "/confirmations", {
-          confirmation_key: crypto.randomUUID(),
-          expected_version: current.value.version,
-          revision: p.revision,
-          proposal_digest: p.proposal_digest,
-        })
-      ).confirmation_id;
-    if (isProcurement) {
-      if (!alive || generation !== conversationGeneration || current.value?.id !== id ||
-        current.value.current_revision !== p.revision) return;
-      p.confirmation_id = cid;
+    const base = root + '/' + sid;
+    const pending = pendingConfirmation.value;
+    if (recover ? pending?.sid !== sid : !p) return;
+    if (isProcurement && !recover && (!p || current.value.current_revision !== p.revision)) return;
+    const attempt: ConfirmationAttempt = pending ?? {
+      sid, digest: p.proposal_digest, cid: p.confirmation_id,
+      body: { confirmation_key: crypto.randomUUID(), expected_version: current.value.version,
+        revision: p.revision, proposal_digest: p.proposal_digest },
+    };
+    const stillHere = () => alive && generation === conversationGeneration && current.value?.id === sid;
+    let context: AssistantErrorContext = { scope: 'proposal', expectedVersion: attempt.body.expected_version };
+    try {
+      if (!attempt.cid) {
+        const receipt = await write(base + '/confirmations', attempt.body);
+        if (!stillHere()) return;
+        if (typeof receipt?.confirmation_id !== 'string' || !receipt.confirmation_id) throw new Error();
+        attempt.cid = receipt.confirmation_id;
+      }
+      const cid = attempt.cid;
+      if (!cid) throw new Error();
+      context = { scope: 'submission' }; // /submissions does not accept expected_version.
+      if (recover && pending?.cid && isProcurement) {
+        try {
+          const receipt = await props.api(base + '/submissions/' + encodeURIComponent(cid));
+          if (!approvalRef(receipt?.request_ref)) throw new Error();
+          if (stillHere()) {
+            pendingConfirmation.value = undefined;
+            requiresReload.value = true;
+            await load();
+          }
+          return;
+        } catch (error) {
+          if (!stillHere()) return;
+          if (!(error instanceof ApiError && error.status === 404 && error.code === 'assistant_submission_not_committed')) throw error;
+        }
+        // An intervening edit can invalidate the old confirmation; look it up,
+        // but never send it to submit when its original proposal is no longer current.
+        if (!p?.available || p.proposal_digest !== attempt.digest || current.value.current_revision !== attempt.body.revision) {
+          pendingConfirmation.value = undefined;
+          error.value = '未查到原回执，旧方案已失效。请按当前需求重新预演。';
+          return;
+        }
+      }
+      if (p?.proposal_digest === attempt.digest) p.confirmation_id = attempt.cid;
+      await write(base + '/submissions', { confirmation_id: attempt.cid }, attempt.cid);
+    } catch (error) {
+      if (stillHere()) {
+        const kind = classifyAssistantError(error, context).kind;
+        pendingConfirmation.value = kind === 'uncertain' || (kind === 'version-conflict' && recover) ? attempt : undefined;
+      }
+      throw new ScopedWriteError(error, context);
     }
-    await write(base + "/submissions", { confirmation_id: cid }, cid);
-    if (alive && generation === conversationGeneration) await load();
+    if (stillHere()) {
+      pendingConfirmation.value = undefined;
+      if (current.value.business_type === 'procurement') requiresReload.value = true;
+      await load();
+    }
   });
 }
 async function forget() {
@@ -1397,12 +1932,18 @@ async function forget() {
 async function history(revision: number) {
   await run(async () => {
     const targetId = current.value.id;
+    const version = current.value.version;
+    const generation = loadGeneration;
     const convGen = conversationGeneration;
     const p = await props.api(
       root + "/" + targetId + "/proposals/" + revision,
     );
-    if (alive && convGen === conversationGeneration && current.value?.id === targetId)
-      proposal.value = p;
+    if (alive && convGen === conversationGeneration && generation === loadGeneration &&
+        props.conversationId === targetId && current.value?.id === targetId && current.value.version === version) {
+      proposal.value = current.value.business_type === 'procurement' && current.value.current_revision !== revision
+        ? { ...p, available: false } : p;
+      openPane('proposal');
+    }
   });
 }
 function resetEntryView() {
@@ -1415,18 +1956,59 @@ function resetEntryView() {
   clearPolicySearch();
 }
 function newConversation() {
+  if (entryStart) return;
+  takeConsultation();
   resetEntryView();
   error.value = '';
   requiresReload.value = false;
   emit('select', '');
 }
+watch([token, () => props.api], () => {
+  readyConsultation.value = undefined;
+  restoreAttempt.value = undefined;
+  conflictVersionFloor = undefined;
+  staleProposalDigest.value = undefined;
+  pendingConfirmation.value = undefined;
+  turnUncertain.value = false;
+  proposalUncertain.value = false;
+  turnAttempt = null;
+  runAttempt = null;
+  proposalAttempt = null;
+  discardAttempt.value = undefined;
+  successorNotice.value = '';
+  successorRequest.value = undefined;
+  successorWorkspacePending.value = false;
+  successorSubmissionUnknown.value = false;
+  restoreVersionFloor = undefined;
+  selectedRestoreKey.value = '';
+  restoredNotice.value = false;
+  resetEntryView();
+}, { flush: 'sync' });
 watch(
   () => props.conversationId,
   (nextId, prevId) => {
     if (nextId === prevId) return;
+    takeConsultation(nextId);
     if (current.value?.business_type === 'procurement') content.value = '';
     rejectedPreview.value = undefined;
     rejectedRevision.value = null;
+    restoreAttempt.value = undefined;
+    conflictVersionFloor = undefined;
+    staleProposalDigest.value = undefined;
+    pendingConfirmation.value = undefined;
+    turnUncertain.value = false;
+    proposalUncertain.value = false;
+    turnAttempt = null;
+    runAttempt = null;
+    proposalAttempt = null;
+    discardAttempt.value = undefined;
+    successorNotice.value = '';
+    successorRequest.value = undefined;
+    successorWorkspacePending.value = false;
+    successorSubmissionUnknown.value = false;
+    restoreVersionFloor = undefined;
+    selectedRestoreKey.value = '';
+    restoredNotice.value = false;
     conversationGeneration++;
     resetEntryView();
     savedWorkspace.value = null;
@@ -1447,6 +2029,7 @@ watch(
   },
 );
 onMounted(() => {
+  takeConsultation(props.conversationId);
   void runLoad();
   const content = scroller.value?.firstElementChild;
   if (content && typeof ResizeObserver !== "undefined") {
@@ -1578,6 +2161,42 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
+      <section v-if="activeSuccessor || discardAttempt || successorReadOnly || successorNotice || successorRequest || successorWorkspacePending" class="col" aria-label="会话修订管理">
+        <button v-if="activeSuccessor || discardAttempt" type="button" class="quiet-btn" :disabled="writeBlocked" @click="discardSuccessor">{{ !activeSuccessor ? '核对放弃结果' : '放弃本会话修订草稿' }}</button>
+        <p v-if="successorNotice" role="status">{{ successorNotice }}</p>
+        <a v-if="successorRequest" :href="requestHref(successorRequest)">查看已办理的申请</a>
+        <button v-if="successorWorkspacePending" type="button" class="quiet-btn" :disabled="busy" @click="emit('procurement-workspace', current.id)">去采购工作台核对原提交</button>
+        <template v-if="successorReadOnly">
+          <p>本会话没有活动修订草稿。</p>
+          <a v-if="restartSource" :href="requestHref({kind: 'approval', id: restartSource})">查看原申请</a>
+          <form v-if="restartSource" @submit.prevent="restartSuccessor">
+            <label>修订目标席数 <input v-model.number="restartQuantity" type="number" min="1" max="10" required :disabled="writeBlocked" /></label>
+            <button type="submit" class="quiet-btn" :disabled="writeBlocked || restartQuantity === ''">重新起草修订</button>
+          </form>
+        </template>
+      </section>
+      <section v-if="restoreOptions.length" class="col" aria-label="采购草稿历史">
+        <p v-if="restoredNotice" role="status">已重新读取当前采购草稿。</p>
+        <template v-if="undoTarget">
+          <button type="button" class="quiet-btn" :disabled="!!restoreNativeBlock(undoTarget)" :aria-disabled="restoreTargetBlocked(undoTarget) || undefined" :aria-describedby="restoreBlock(undoTarget) ? 'assistant-undo-block' : undefined" @click="restoreDraft(undoTarget)">撤销上次有效编辑</button>
+          <span v-if="restoreBlock(undoTarget)" id="assistant-undo-block" class="saved-note">{{ restoreBlock(undoTarget) }}</span>
+        </template>
+        <label v-if="historicalTargets.length">
+          历史草稿版本
+          <select v-model="selectedRestoreKey" :disabled="writeBlocked">
+            <option value="" disabled>选择版本</option>
+            <option v-for="row in historicalTargets" :key="row.version" :value="'turn_key' in row.target ? row.target.turn_key : ''">版本 {{ row.version }}</option>
+          </select>
+        </label>
+        <template v-if="historicalTargets.length">
+          <button type="button" class="quiet-btn" :disabled="!!restoreNativeBlock(selectedRestoreTarget)" :aria-disabled="restoreTargetBlocked(selectedRestoreTarget) || undefined" :aria-describedby="restoreBlock(selectedRestoreTarget) ? 'assistant-restore-block' : undefined" @click="restoreDraft(selectedRestoreTarget)">还原到指定历史版本</button>
+          <span v-if="restoreBlock(selectedRestoreTarget)" id="assistant-restore-block" class="saved-note">{{ restoreBlock(selectedRestoreTarget) }}</span>
+        </template>
+        <template v-if="initialTarget">
+          <button type="button" class="quiet-btn" :disabled="!!restoreNativeBlock(initialTarget)" :aria-disabled="restoreTargetBlocked(initialTarget) || undefined" :aria-describedby="restoreBlock(initialTarget) ? 'assistant-reset-block' : undefined" @click="restoreDraft(initialTarget)">重置为空草稿</button>
+          <span v-if="restoreBlock(initialTarget)" id="assistant-reset-block" class="saved-note">{{ restoreBlock(initialTarget) }}</span>
+        </template>
+      </section>
       <div
         ref="scroller"
         class="conv-turns"
@@ -1636,7 +2255,9 @@ onBeforeUnmount(() => {
                     }}。<template v-if="undoHint(item.business_type)">
                       {{ undoHint(item.business_type) }}。</template
                     >
+                   <a v-if="hasSuccessorProjection || successorBoundary > 0" :href="requestHref(item.request_ref)">查看原申请</a>
                     <button
+                      v-else
                       type="button"
                       class="quiet-btn"
                       :disabled="busy"
@@ -1686,6 +2307,13 @@ onBeforeUnmount(() => {
               <article v-else-if="entry.kind === 'summary'" class="turn" :data-latest="latest(index)">
                 <div class="who"><b>助手</b></div>
                 <div class="say"><p>{{ entry.summary }}</p></div>
+              </article>
+              <article v-else-if="entry.kind === 'consultation'" class="turn" :data-latest="latest(index)">
+                <div class="who"><b>助手</b></div>
+                <section class="say" aria-label="采购咨询结果">
+                  <p v-if="entry.message">{{ entry.message }}</p>
+                  <InquiryResult :inquiry="entry.inquiry" />
+                </section>
               </article>
               <article v-else class="turn" :data-latest="latest(index)">
                 <div class="who"><b>助手</b></div>
@@ -1820,13 +2448,21 @@ onBeforeUnmount(() => {
               </article>
             </template>
 
+            <article v-if="pendingConfirmation" class="turn" aria-label="原确认恢复">
+              <div class="say">
+                <p role="status">提交结果待核对。请按原确认核对回执，不要换键重提。</p>
+                <button type="button" class="quiet-btn" :disabled="!!writeReason" @click="submitConfirmation(true)">核对原确认结果</button>
+                <span v-if="writeReason" class="saved-note">{{ writeReason }}</span>
+              </div>
+            </article>
             <article v-if="procurementConfirmation" class="turn" aria-label="采购方案确认">
               <div class="who"><b>助手</b></div>
               <div class="say">
                 <p>采购方案版本 {{ procurementConfirmation.revision }} 待{{ procurementConfirmation.confirmation_id ? '提交' : '确认' }}。</p>
-                <button type="button" class="primary-btn" :disabled="procurementConfirmationBlocked" @click="confirmAndSubmit">
+                <button type="button" class="primary-btn" :disabled="!!confirmReason" :aria-describedby="confirmReason ? 'assistant-confirm-block' : undefined" @click="confirmAndSubmit">
                   {{ procurementConfirmation.confirmation_id ? `提交或恢复版本 ${procurementConfirmation.revision}` : `确认并提交版本 ${procurementConfirmation.revision}` }}
                 </button>
+                <p v-if="confirmReason" id="assistant-confirm-block" class="saved-note">{{ confirmReason }}</p>
               </div>
             </article>
             <article
@@ -1884,14 +2520,15 @@ onBeforeUnmount(() => {
                   </section>
                   </Teleport>
                 </template>
-                <p v-else-if="purchaseWithdrawn" role="status">采购办理已暂停。</p>
+                <p v-else-if="purchaseWithdrawn && !seatAftercareIntent" role="status">采购办理已暂停。</p>
                 <ProcurementAssistant
-                  v-else-if="current.business_type === 'procurement'"
-                  :key="current.id"
+                  v-else-if="current.business_type === 'procurement' && (!successorReadOnly || seatAftercareIntent)"
+                  :key="`${current.id}:${activeSinceVersion}:${successorBoundary}:${seatAftercareIntent ? lastTurn.turn_key : ''}`"
                   :api="api"
                   :conversation="businessConversation"
+                  :seat-aftercare-intent="seatAftercareIntent"
                   :refresh-key="reloadEpoch"
-                  :model-selection="assistantRun?.result?.decision?.procurement_draft"
+                  :model-selection="activeRun?.result?.decision?.procurement_draft"
                   :explanation="procurementExplanation"
                   :append-question="procurementAppendQuestion"
                   :model-available="modelAvailable"
@@ -1903,15 +2540,17 @@ onBeforeUnmount(() => {
                   :retained-count="selectedUnfinished?.retainedCount"
                   :resume-seq="selectedUnfinished?.seq"
                   :run-failed="procurementRunFailed"
-                  :busy="writeBlocked"
+                  :busy="writeBlocked || successorRecoveryBlocked || !!pendingActionReason || turnUncertain || !!restoreAttempt"
                   sidepane
                   :draft-target="draftTarget"
                   @draft-available="onDraftAvailable"
                   @append-item="procurementAppendQuestion && send($event)"
                   @draft-dirty="procurementDraftDirty = $event"
                   @draft-conflict="openPane('draft')"
+                  @open-draft="openPane('draft')"
                   :run-write="runChildWrite"
                   @conflict="previewConflict"
+                  @invalidate-proposal="invalidateProposal"
                   @version-synced="onChildVersionSynced"
                   @changed="handleChildChanged"
                 />
@@ -1942,7 +2581,7 @@ onBeforeUnmount(() => {
                   type="button"
                   class="quiet-btn"
                   data-testid="assistant-open-draft"
-                  v-if="!purchaseWithdrawn"
+                  v-if="!purchaseWithdrawn && !seatAftercareIntent"
                   :aria-expanded="paneVisible && !showingProposal"
                   @click="openPane('draft', $event)"
                 >
@@ -1956,9 +2595,9 @@ onBeforeUnmount(() => {
 
           </template>
 
-          <div v-else-if="!conversationId" class="start">
+          <div v-else-if="!conversationId" class="start" :aria-busy="busy">
             <section v-if="inquiryHistory.length" aria-label="采购咨询记录">
-              <template v-for="({text, answer}, index) in inquiryHistory" :key="index">
+              <template v-for="({text, mode, answer, inquiry}, index) in inquiryHistory" :key="index">
                 <article class="turn me">
                   <div class="who"><b>我</b></div>
                   <div class="say"><p>{{ text }}</p></div>
@@ -1966,7 +2605,7 @@ onBeforeUnmount(() => {
                 <article class="turn" :data-latest="index === inquiryHistory.length - 1 ? '' : undefined">
                   <div class="who"><b>助手</b></div>
                   <div class="say" :role="index === inquiryHistory.length - 1 ? 'status' : undefined">
-                    <template v-if="answer.status === 'intake_reply'">
+                    <template v-if="answer?.status === 'intake_reply'">
                       <p>{{ answer.message }}</p>
                       <div v-if="entryPending.length && index === inquiryHistory.length - 1 && answer.options?.length" data-testid="explanation-ask" class="choices">
                         <button
@@ -1979,7 +2618,7 @@ onBeforeUnmount(() => {
                         >{{ opt.label }}</button>
                       </div>
                     </template>
-                    <template v-else-if="answer.status === 'other_business'">
+                    <template v-else-if="answer?.status === 'other_business'">
                       <template v-if="answer.routing.kind === 'elsewhere'">
                         <p>{{ answer.message || (answer.routing.target === 'refund' ? '退款在采购工作区办理：打开原采购申请，使用退款表单。' : '取消在原申请详情里办理。') }}</p>
                         <a v-if="answer.routing.target === 'refund'" href="#/workspace/procurement">去采购工作区</a>
@@ -1999,7 +2638,7 @@ onBeforeUnmount(() => {
                             type="button"
                             class="quiet-btn"
                             :disabled="busy"
-                            @click="startRoutedBusiness(answer.routing.business, text)"
+                            @click="startRoutedBusiness(answer.routing.business, text, mode)"
                           >开始办理{{ labels[answer.routing.business] }}</button>
                           <span v-else-if="answer.routing.second" class="muted">{{ labels[answer.routing.business] }}：当前身份无权办理。</span>
                           <template v-if="answer.routing.second && businessIds.includes(answer.routing.second)">
@@ -2008,7 +2647,7 @@ onBeforeUnmount(() => {
                               type="button"
                               class="quiet-btn"
                               :disabled="busy"
-                              @click="startRoutedBusiness(answer.routing.second, text)"
+                              @click="startRoutedBusiness(answer.routing.second, text, mode)"
                             >开始办理{{ labels[answer.routing.second] }}</button>
                             <span v-else class="muted">{{ labels[answer.routing.second] }}：当前身份无权办理。</span>
                           </template>
@@ -2016,32 +2655,32 @@ onBeforeUnmount(() => {
                       </template>
                       <p v-else>{{ answer.message || '没认出要办哪件事，可以直接选下面的业务。' }}</p>
                     </template>
-                    <template v-else-if="answer.status === 'found'">
-                      <p v-for="row in inquiryPrices(answer)" :key="row.item.item_id">
-                        {{ row.item.name }}（{{ row.item.item_id }}）目录单价 {{ money(row.unit_price_cents) }}；{{ row.quantity }} 席估算 {{ money(row.estimate_cents) }}（按目录价估算，仅供参考，不构成正式报价）。
-                        <button v-if="answer === latestInquiry && answer.topic === 'directory_price' && 'items' in answer"
-                          type="button" class="quiet-btn" :disabled="busy" :aria-pressed="inquiryItem === row.item.item_id"
-                          @click="selectInquiryItem(row.item.item_id)">选择{{ row.item.name }}</button>
-                      </p>
-                      <p v-for="row in answer.topic === 'reusable_license' ? answer.items : []" :key="row.item_id">{{ row.item_id }}：可复用 {{ row.available }} 席</p>
-                      <EvidenceExcerpt v-if="answer.topic === 'policy'" :evidence="answer.items" />
-                      <p v-if="answer.topic === 'policy' && answer.approval_threshold">当前生效的采购审批门槛：{{ money(answer.approval_threshold.threshold_cents) }}（{{ answer.approval_threshold.policy_version }}）</p>
-                    </template>
-                    <p v-else-if="answer.status === 'empty'">{{ answer.topic === 'policy' ? '没有检索到相关的制度原文。' : answer.topic === 'reusable_license' ? '当前可见范围内没有可复用席位。' : '没有查到匹配的目录商品。' }}</p>
-                    <p v-else-if="answer.status === 'denied'">当前身份没有查询权限。</p>
-                    <p v-else-if="answer.status === 'incomplete'">查询结果不完整，暂不能确认。请补充商品或数量。</p>
-                    <p v-else>查询服务暂不可用，尚未取得结果。</p>
-                    <button v-if="answer === latestInquiry && hasInquiryPrices" type="button" class="quiet-btn"
+                    <InquiryResult v-if="inquiry" :inquiry="inquiry" v-slot="item">
+                      <button v-if="!answer && inquiry === latestInquiry && inquiry.status === 'found' && inquiry.topic === 'directory_price' && 'items' in inquiry"
+                        type="button" class="quiet-btn" :disabled="busy" :aria-pressed="inquiryItem === item.item_id"
+                        @click="selectInquiryItem(item.item_id)">选择{{ item.name }}</button>
+                    </InquiryResult>
+                    <button v-if="!answer && inquiry && inquiry === latestInquiry && hasInquiryPrices" type="button" class="quiet-btn"
                       :disabled="busy || !canStart('procurement') || (!inquiryItem && !entryStart?.explicitButton)" @click="routeEntry(true)">开始办理采购</button>
                   </div>
                 </article>
               </template>
             </section>
-            <form @submit.prevent="routeEntry()">
+            <form class="composer-card" @submit.prevent="routeEntry()">
               <p class="start-intro">{{ modelAvailable === false ? '采购咨询或办理' : '直接说要办的事。也可以先选下面的业务。' }}</p>
-              <textarea v-model="entryText" :aria-label="modelAvailable === false ? '采购咨询或办理' : '直接说要办的事'" maxlength="4000" :disabled="busy" />
-              <button type="submit" class="primary-btn" :disabled="busy || !entryText.trim()">发送</button>
+              <textarea v-model="entryText" :aria-label="modelAvailable === false ? '采购咨询或办理' : '直接说要办的事'" maxlength="4000" :disabled="busy || !!entryRecovery" @keydown="submitComposerShortcut" />
+              <div class="composer-bar">
+                <div class="composer-tools"><ThinkingModeToggle /></div>
+                <button type="submit" class="primary-btn composer-send" :disabled="busy || !!entryRecovery || !entryText.trim()">发送</button>
+                <p v-if="busy || entryRecovery" class="composer-status saved-note" role="status">
+                  {{ busy ? '当前操作正在处理，请稍候。' : '请先核对会话保存结果。' }}
+                </p>
+              </div>
             </form>
+            <div v-if="entryRecovery" role="group" aria-label="恢复会话保存">
+              <button type="button" class="quiet-btn" :disabled="busy" @click="retryEntryStart">重试保存会话</button>
+              <button v-if="entryRecovery.sid" type="button" class="quiet-btn" :disabled="busy" @click="openCreatedConversation">打开已创建会话</button>
+            </div>
             <p v-if="entryNotice" role="status">{{ entryNotice }}</p>
             <p v-if="modelAvailable === false" class="start-intro">
               先选业务，开始后再说明要办的事。查证只读数据，提交前由你确认。
@@ -2101,8 +2740,14 @@ onBeforeUnmount(() => {
             aria-label="活动区"
             :data-latest="current?.submissions.length ? '' : undefined"
           >
-            <FollowupPanel v-for="s in current?.submissions || []" :key="s.business_key" :api="api" :session-id="current.id" :request-ref="s.request_ref" />
-            <BusinessSummary v-for="r in procurementResults.filter((r: any) => r.business)" :key="'business-' + r.id" :business="r.business" />
+            <details
+              v-for="s in current?.submissions || []"
+              :key="s.business_key"
+              class="followup-collapse"
+            >
+              <summary>提交后跟进 · 申请单号 {{ s.request_ref.id }}（点击展开进度与解释）</summary>
+              <FollowupPanel :api="api" :session-id="current.id" :request-ref="s.request_ref" :thinking-mode="thinkingMode" />
+            </details>
             <div v-for="r in procurementResults.filter((x: any) => x.business_type !== 'procurement')" :key="r.id">
               <p>原入职申请状态：{{ ({succeeded: '已完成', awaiting_approval: '等待原关口批准', approved: '已批准，等待执行或生效', queued: '已批准，等待执行或生效', blocked: '执行受阻，需核对', cancelled: '原申请已停止，保留实际效果'} as Record<string,string>)[r.status] || r.status }} · 当前职责 {{ r.current_gate || '见原申请办理记录' }}</p>
               <p>真实执行成功 {{ r.execution?.steps?.filter((s: any) => s.status === 'succeeded').length || 0 }} 步；未核验的资源不报告交付。</p>
@@ -2131,43 +2776,48 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <form v-if="current" class="conv-foot" @submit.prevent="send()">
+      <form v-if="current" class="conv-foot" :data-conversation-id="current.id" @submit.prevent="send()">
         <div class="col">
-          <label class="sr-only" for="assistant-input">描述需求</label>
-          <textarea
-            id="assistant-input"
-            v-model="content"
-            maxlength="4000"
-            :disabled="busy"
-            placeholder="说明要办的事。不要填写账号口令；邮箱、电话会自动脱敏。"
-          />
-          <div class="row">
-            <span v-if="canInvestigate && !latestInvestigated && !proposal" class="saved-note"
-              >最新一轮已保存，还没查证</span
-            >
-            <button
-              type="button"
-              class="quiet-btn"
-              :disabled="writeBlocked || !canInvestigate"
-              @click="investigate"
-            >
-              查证本轮需求
-            </button>
-            <button
-              type="button"
-              class="quiet-btn"
-              :disabled="writeBlocked || !content.trim()"
-              @click="turn"
-            >
-              保存本轮需求
-            </button>
-            <button
-              type="submit"
-              class="primary-btn"
-              :disabled="writeBlocked || !content.trim()"
-            >
-              发送并查证
-            </button>
+          <div class="composer-card">
+            <label class="sr-only" for="assistant-input">描述需求</label>
+            <textarea
+              id="assistant-input"
+              v-model="content"
+              maxlength="4000"
+              :disabled="busy"
+              placeholder="说明要办的事。不要填写账号口令；邮箱、电话会自动脱敏。"
+              @keydown="submitComposerShortcut"
+            />
+            <div class="composer-bar">
+              <div class="composer-tools">
+                <ThinkingModeToggle />
+                <button
+                  type="button"
+                  class="quiet-btn"
+                  :disabled="!!investigateReason"
+                  :aria-describedby="investigateReason ? 'assistant-investigate-block' : undefined"
+                  @click="investigate"
+                >查证本轮需求</button>
+                <button
+                  type="button"
+                  class="quiet-btn"
+                  :disabled="!!turnBlockedReason"
+                  :aria-describedby="turnBlockedReason ? 'assistant-save-send-block' : undefined"
+                  @click="turn"
+                >保存本轮需求</button>
+              </div>
+              <button
+                type="submit"
+                class="primary-btn composer-send"
+                :disabled="!!turnBlockedReason"
+                :aria-describedby="turnBlockedReason ? 'assistant-save-send-block' : undefined"
+              >发送并查证</button>
+              <div v-if="investigateReason || turnBlockedReason || (canInvestigate && !latestInvestigated && !proposal)" class="composer-status" role="status">
+                <span v-if="canInvestigate && !latestInvestigated && !proposal" class="saved-note">最新一轮已保存，还没查证</span>
+                <span v-if="investigateReason" id="assistant-investigate-block" class="saved-note">{{ investigateReason }}</span>
+                <span v-if="turnBlockedReason" id="assistant-save-send-block" class="saved-note">{{ turnBlockedReason }}</span>
+              </div>
+            </div>
           </div>
         </div>
       </form>
@@ -2188,9 +2838,9 @@ onBeforeUnmount(() => {
     </section>
 
     <aside v-if="paneVisible" ref="pane" class="assistant-pane" @keydown.esc.stop="closePane">
-      <section v-if="!showingProposal" class="sheet" aria-label="草稿区">
+      <section v-if="!showingProposal" class="sheet" :aria-label="seatAftercareIntent === 'seat_refund' ? '退款申请详情' : '草稿区'">
         <div class="sheet-head">
-          <h2 class="pane-heading" tabindex="-1">{{ shortBusinessLabels[current.business_type as BusinessType] }}草稿 · 未提交</h2>
+          <h2 class="pane-heading" tabindex="-1">{{ seatAftercareIntent === 'seat_refund' ? '退款申请详情' : `${shortBusinessLabels[current.business_type as BusinessType]}草稿 · 未提交` }}</h2>
           <div class="pane-actions">
             <button v-if="proposal" type="button" class="quiet-btn" @click="showSheet">返回当前方案</button>
             <button type="button" class="quiet-btn" @click="closePane">收起</button>
@@ -2208,7 +2858,7 @@ onBeforeUnmount(() => {
               <span class="rev">{{ sheetTitles[current.business_type as BusinessType] }}</span>
             </div>
             <div class="pane-actions">
-              <button type="button" class="quiet-btn" @click="openPane('draft', $event)">修改草稿</button>
+              <button type="button" class="quiet-btn" @click="openPane('draft', $event)">{{ seatAftercareIntent === 'seat_refund' ? '退款申请详情' : '修改草稿' }}</button>
               <button type="button" class="quiet-btn" @click="closePane">收起</button>
             </div>
           </div>
@@ -2217,6 +2867,12 @@ onBeforeUnmount(() => {
               {{ sheetState.text }}
             </p>
             <template v-if="proposal.preview.manifest">
+              <p
+                v-if="proposal.preview.manifest.department_id || proposal.request.department_id"
+                class="sheet-note"
+              >
+                归属部门：{{ proposal.preview.manifest.department_id || proposal.request.department_id }}
+              </p>
               <table class="items">
                 <thead>
                   <tr>
@@ -2239,16 +2895,21 @@ onBeforeUnmount(() => {
                     </tr>
                     <tr class="desc">
                       <td colspan="4">
-                        新购，{{ item.vendor }}。使用人
-                        {{
-                          item.assignee_ids.join("、") ||
-                          (
-                            proposal.request.target_person_ids ||
-                            proposal.request.onboarding_person_ids ||
-                            []
-                          ).join("、") ||
-                          "尚未指定"
-                        }}。报价有效至 {{ time(item.valid_until) }}
+                        <template v-if="current.business_type === 'procurement' && item.assignee_ids.length < item.quantity">
+                          新购 {{ item.quantity }} 席，拟指定 {{ item.assignee_ids.length }} 席<template v-if="item.assignee_ids.length">（{{ item.assignee_ids.join("、") }}）</template>，待分配 {{ item.quantity - item.assignee_ids.length }} 席。{{ item.vendor }}。
+                        </template>
+                        <template v-else>
+                          新购，{{ item.vendor }}。使用人
+                          {{
+                            item.assignee_ids.join("、") ||
+                            (
+                              proposal.request.target_person_ids ||
+                              proposal.request.onboarding_person_ids ||
+                              []
+                            ).join("、") ||
+                            "尚未指定"
+                          }}。
+                        </template>报价有效至 {{ time(item.valid_until) }}
                       </td>
                     </tr>
                   </template>

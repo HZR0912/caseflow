@@ -85,7 +85,7 @@ def _settings(providers=None, **overrides):
         "assistant_round_usd": 0.05,
         "planning_providers": providers if providers is not None else [],
     }
-    return Settings(**(values | overrides))
+    return Settings(_env_file=None, **(values | overrides))
 
 
 def _uncapped_settings(**overrides):
@@ -501,6 +501,82 @@ async def test_interpreter_drops_invalid_sku_and_falls_back_on_errors():
     assert interpreter.last_error_kind == "model"
 
 
+@pytest.mark.parametrize(
+    ("op", "utterance", "quantity", "recipients", "expected"),
+    [
+        (
+            "add_line",
+            "林澈、周宁两个人都要跑流水线，给每人订一份 CI 并发许可吧。",
+            1,
+            ["林澈", "周宁"],
+            2,
+        ),
+        ("update_line", "林澈、周宁各自领2席 CI。", 2, ["林澈", "周宁"], 4),
+        ("add_line", "林澈、周宁每人订两份，共 2 席。", 2, ["林澈", "周宁"], 2),
+        ("add_line", "林澈、周宁每人订一份 CI。", 2, ["林澈", "周宁"], 2),
+        ("add_line", "给林澈、周宁订一份 CI。", 1, ["林澈", "周宁"], 1),
+        ("add_line", "林澈每人订一份 CI。", 1, ["林澈", "周宁"], 1),
+        ("add_line", "给林澈每人订一份 CI。", 1, ["林澈", "林澈"], 1),
+        ("add_line", "林澈、周宁、陈禾每人订四份 CI。", 4, ["林澈", "周宁", "陈禾"], 4),
+        ("add_line", "林澈、周宁每人订一份或两份 CI。", 1, ["林澈", "周宁"], 1),
+        ("add_line", "林澈、周宁每人订一或两份 CI。", 1, ["林澈", "周宁"], None),
+    ],
+    ids=[
+        "q6-per-person",
+        "update-line",
+        "explicit-total",
+        "already-totaled",
+        "no-per-person-phrase",
+        "ungrounded-recipient",
+        "duplicate-recipient",
+        "over-ten-seats",
+        "ambiguous-alternative",
+        "fuzzy-quantity",
+    ],
+)
+async def test_grounded_per_person_quantity(op, utterance, quantity, recipients, expected):
+    line = {"op": op, "quantity": quantity, "recipients": recipients}
+    if op == "update_line":
+        line["target_line_id"] = "L1"
+    fake = FakeInterpreterModel([{"schema_version": 2, "ops": [line]}])
+    parsed = await ProcurementInterpreter(fake, None, None).interpret(utterance, catalog=[])
+
+    assert parsed is not None
+    assert isinstance(parsed.ops[0], (AddLineOp, UpdateLineOp))
+    assert parsed.ops[0].quantity == expected
+    assert parsed.ops[0].recipients == [name for name in recipients if name in utterance]
+
+
+@pytest.mark.parametrize(
+    ("utterance", "purpose", "deferred_assignment"),
+    [
+        ("下季度跑构建，名单下周再给。", "下季度跑构建", True),
+        ("名单没确认别去买。", None, False),
+        ("用途换一下，跑夜间构建用。", "跑夜间构建用", None),
+    ],
+    ids=["q1-purpose-and-defer", "disable-defer", "q8-change-purpose"],
+)
+@respx.mock
+async def test_colloquial_draft_metadata(utterance, purpose, deferred_assignment):
+    meta = {"op": "set_draft_meta", "purpose": purpose, "deferred_assignment": deferred_assignment}
+    route = respx.post("https://model.invalid/v1/chat/completions").mock(
+        return_value=_completion({"schema_version": 2, "ops": [meta]})
+    )
+    settings = _uncapped_settings()
+    interpreter = ProcurementInterpreter(ProcurementInterpreterModel(settings), None, settings)
+    result = await interpreter.interpret(utterance, catalog=[], scoreboard={"purpose": "日间构建"})
+
+    assert result == TurnProposal(schema_version=2, ops=[SetDraftMetaOp.model_validate(meta)])
+    prompt = json.loads(route.calls.last.request.content)["messages"][0]["content"]
+    assert 'quantity=2、recipients=["林澈","周宁"]' in prompt
+    assert "都要跑流水线/下季度跑构建/跑夜间构建用）用 set_draft_meta.purpose" in prompt
+    assert (
+        "名单下周再给/先别分给个人/稍后才定领用人：set_draft_meta.deferred_assignment=true"
+        in prompt
+    )
+    assert "不走先下单后分人/名单没确认别去买：deferred_assignment=false" in prompt
+
+
 @pytest.mark.parametrize("quantity", [None, 2])
 async def test_empty_recipients_cannot_clear_assignees(quantity):
     fake = FakeInterpreterModel(
@@ -790,3 +866,161 @@ def test_legacy_interpretation_upgrade_actions(action, additional_fields, op_tag
     proposal = interpretation_to_turn_proposal(legacy)
     assert proposal.schema_version == 2
     assert [op.op for op in proposal.ops] == op_tags
+
+
+@pytest.mark.parametrize("mode", ["guessed-model", "rules-fallback"])
+async def test_procurement_intake_rejects_fictional_skus_and_completes_purpose(
+    monkeypatch, mode
+):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+
+    from apps.api import assistant, procurement, workspace
+    from core.assistant import procurement_interpreter
+    from core.assistant.contracts import ProcurementIntake
+    from core.memory import organization
+
+    cache = procurement_interpreter.IntakeCache()
+    monkeypatch.setattr(procurement_interpreter, "INTAKE_CACHE", cache)
+    monkeypatch.setattr(organization, "ensure_active_member", AsyncMock(return_value=True))
+    monkeypatch.setattr(
+        workspace,
+        "procurement_create_decision",
+        AsyncMock(return_value=SimpleNamespace(allow=True, degraded=False)),
+    )
+    catalog = [
+        {"item_id": "code-seat", "name": "代码托管席位"},
+        {"item_id": "design-seat", "name": "设计工具席位"},
+        {"item_id": "ci-seat", "name": "持续集成席位"},
+    ]
+    monkeypatch.setattr(assistant, "_fetch_catalog", AsyncMock(return_value=catalog))
+    monkeypatch.setattr(assistant, "get_settings_dep", Mock(return_value=_settings()))
+    directory = {
+        "department_id": "front",
+        "items": [{"id": "manager_01", "display_name": "陈衡", "department_id": "front"}],
+    }
+    monkeypatch.setattr(procurement, "people", AsyncMock(return_value=directory))
+
+    @asynccontextmanager
+    async def connection():
+        yield object()
+
+    service = SimpleNamespace(
+        safe=Mock(),
+        admit=AsyncMock(),
+        approvals=SimpleNamespace(connection=connection),
+    )
+    subject = SimpleNamespace(id="manager_01", tenant="test")
+
+    if mode == "guessed-model":
+        model = FakeInterpreterModel(
+            [
+                # 1) Model hallucinates ci-seat for fictional "CI 并发席位"
+                {
+                    "schema_version": 2,
+                    "ops": [
+                        {"op": "add_line", "item_id": "ci-seat", "quantity": 2},
+                        {"op": "set_draft_meta", "deferred_assignment": True},
+                    ],
+                },
+                # 2) Model hallucinates ci-seat for "未知超算软件"
+                {
+                    "schema_version": 2,
+                    "ops": [
+                        {"op": "add_line", "item_id": "ci-seat", "quantity": 2},
+                        {
+                            "op": "set_draft_meta",
+                            "deferred_assignment": True,
+                            "purpose": "研发构建",
+                        },
+                    ],
+                },
+                # 3) Valid SKU without purpose
+                {
+                    "schema_version": 2,
+                    "ops": [
+                        {"op": "add_line", "item_id": "ci-seat", "quantity": 2},
+                        {"op": "set_draft_meta", "deferred_assignment": True},
+                    ],
+                },
+                # 4) Short purpose reply when model clarifies -> recovered by explicit_purpose
+                {"schema_version": 2, "ops": [{"op": "clarify_needed"}]},
+            ]
+        )
+        model.readiness = lambda: None
+    else:
+        model = SimpleNamespace(readiness=lambda: "disabled")
+
+    first = await assistant.procurement_intake(
+        ProcurementIntake(content="先买后分配，采购2席 CI 并发席位", unified=True),
+        subject,
+        service,
+        None,
+        model,
+    )
+    assert first["status"] == "clarify"
+    assert first["ask"]["type"] == "item"
+    assert [opt["value"] for opt in first["ask"]["options"]] == [
+        "code-seat",
+        "design-seat",
+        "ci-seat",
+    ]
+    assert not first["requirement"].get("item_id")
+    assert not any(line.get("item_id") for line in first["requirement"].get("lines") or [])
+
+    second = await assistant.procurement_intake(
+        ProcurementIntake(
+            content="先买后分配，采购2席未知超算软件，用于研发构建。", unified=True
+        ),
+        subject,
+        service,
+        None,
+        model,
+    )
+    assert second["status"] == "clarify"
+    assert second["ask"]["type"] == "item"
+    assert len(second["ask"]["options"]) == 3
+    assert not second["requirement"].get("item_id")
+    assert not any(line.get("item_id") for line in second["requirement"].get("lines") or [])
+
+    third = await assistant.procurement_intake(
+        ProcurementIntake(content="先买后分配，采购2席 ci-seat", unified=True),
+        subject,
+        service,
+        None,
+        model,
+    )
+    assert third["status"] == "clarify"
+    assert third["ask"]["type"] == "purpose"
+    assert third["requirement"]["item_id"] == "ci-seat"
+    assert third.get("intake_key")
+
+    fourth = await assistant.procurement_intake(
+        ProcurementIntake(
+            content="用于下季度研发持续集成构建",
+            unified=True,
+            intake_key=third["intake_key"],
+            context=["先买后分配，采购2席 ci-seat"],
+        ),
+        subject,
+        service,
+        None,
+        model,
+    )
+    assert fourth["status"] == "ready"
+    assert fourth["action"] == "start_procurement"
+    assert fourth["requirement"]["item_id"] == "ci-seat"
+    assert fourth["requirement"]["quantity"] == 2
+    assert fourth["requirement"]["deferred_assignment"] is True
+    assert fourth["requirement"]["purpose"] == "下季度研发持续集成构建"
+
+    aff = await assistant.procurement_intake(
+        ProcurementIntake(content="好的", unified=True),
+        subject,
+        service,
+        None,
+        model,
+    )
+    assert aff["status"] == "not_handled"
+    assert aff["action"] == "reply"

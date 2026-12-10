@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onUnmounted, ref, watch } from "vue";
+import { onUnmounted, ref, shallowRef, watch } from "vue";
+import { ApiError } from "./session";
 const props = defineProps<{ token: string; role: string }>();
 const emit = defineEmits<{
   selection: [value: Record<string, unknown> | undefined];
@@ -30,7 +31,11 @@ const names: Record<string, string> = {
   project_id: "工单项目",
   permission: "仓库权限",
 };
-let turnAttempt: { body: string; id: string } | null = null;
+const turnAttempt = shallowRef<{
+  path: string;
+  payload: Record<string, unknown>;
+  draft: { text: string; slots: string; clear: string };
+}>();
 let generation = 0;
 function clearSensitive() {
   preferences.value = [];
@@ -45,7 +50,7 @@ function clearSensitive() {
   useSession.value = false;
   usePreferences.value = false;
   useOrganization.value = false;
-  turnAttempt = null;
+  turnAttempt.value = undefined;
   emit("selection", undefined);
 }
 watch(
@@ -99,10 +104,12 @@ async function api(path: string, method = "GET", body?: unknown) {
       if (response.status === 401 || result.detail === "subject_inactive")
         emit("sessionInvalid");
     }
-    throw new Error(
+    throw new ApiError(
       typeof result.detail === "string"
         ? result.detail
         : JSON.stringify(result.detail),
+      response.status,
+      typeof result.detail === "string" ? result.detail : undefined,
     );
   }
   return result;
@@ -149,58 +156,69 @@ function forget(p: any) {
   });
 }
 function createSession() {
+  if (turnAttempt.value) return;
   run(async () => {
     session.value = await api("/sessions", "POST");
     sessionId.value = session.value.id;
-    turnAttempt = null;
   });
 }
 function restore() {
+  if (turnAttempt.value) return;
   run(async () => {
     session.value = await api("/sessions/" + sessionId.value.trim());
-    turnAttempt = null;
   });
 }
 function saveTurn() {
   run(async () => {
-    // 会话轮次必须保存用户当轮真实说过的内容：服务端会用它解析槽位，
-    // 再与下面的结构化 facts 合并。占位文本会让"会话记忆"与实际输入脱节。
-    if (!turnText.value.trim())
-      throw new Error("请先填写本轮确认的需求原文，再保存会话信息。");
-    const payload = {
-      expected_version: session.value.version,
-      request: {
-        text: turnText.value.trim(),
-        today: new Date().toLocaleDateString("en-CA"),
-        facts: JSON.parse(slots.value),
-      },
-      clear_fields: clear.value
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean),
-    };
-    const body = JSON.stringify(payload);
-    if (turnAttempt?.body !== body)
-      turnAttempt = { body, id: crypto.randomUUID() };
-    session.value = await api(`/sessions/${session.value.id}/turns`, "POST", {
-      ...payload,
-      turn_id: turnAttempt.id,
-    });
-    turnAttempt = null;
-    slots.value = "{}";
-    turnText.value = "";
-    clear.value = "";
+    const recovery = Boolean(turnAttempt.value);
+    if (!turnAttempt.value) {
+      const draft = { text: turnText.value, slots: slots.value, clear: clear.value };
+      // The parser needs the user's actual text, not just structured facts.
+      if (!draft.text.trim())
+        throw new Error("请先填写本轮确认的需求原文，再保存会话信息。");
+      turnAttempt.value = {
+        path: `/sessions/${session.value.id}/turns`,
+        payload: {
+          expected_version: session.value.version,
+          request: {
+            text: draft.text.trim(),
+            today: new Date().toLocaleDateString("en-CA"),
+            facts: JSON.parse(draft.slots),
+          },
+          clear_fields: draft.clear.split(",").map((s) => s.trim()).filter(Boolean),
+          turn_id: crypto.randomUUID(),
+        },
+        draft,
+      };
+    }
+    const { path, payload, draft } = turnAttempt.value;
+    try {
+      session.value = await api(path, "POST", payload);
+    } catch (e) {
+      if (!recovery && e instanceof ApiError &&
+        (e.status === 422 || e.code === "memory_session_version_conflict")) {
+        turnAttempt.value = undefined;
+      }
+      throw e;
+    }
+    turnAttempt.value = undefined;
+    // Treat the three inputs as a single draft for the next turn.
+    if (turnText.value === draft.text && slots.value === draft.slots && clear.value === draft.clear) {
+      slots.value = "{}";
+      turnText.value = "";
+      clear.value = "";
+    }
     notice.value = "本轮已确认的信息已保存。";
   });
 }
 function forgetSession() {
+  if (turnAttempt.value) return;
   run(async () => {
     await api("/sessions/" + session.value.id, "DELETE");
     session.value = null;
     sessionId.value = "";
     useSession.value = false;
     slots.value = "{}";
-    turnAttempt = null;
   });
 }
 function loadOrg() {
@@ -307,11 +325,11 @@ function saveOrg() {
         保留已确认信息 30 天；员工信息加密保存，下面只显示脱敏内容。保管会话 ID
         可在重启后恢复。
       </p>
-      <button :disabled="busy" @click="createSession">创建会话</button>
+      <button :disabled="busy || !!turnAttempt" @click="createSession">创建会话</button>
       <label>会话 ID<input v-model="sessionId" /></label
       ><button
         class="quiet"
-        :disabled="busy || !sessionId.trim()"
+        :disabled="busy || !!turnAttempt || !sessionId.trim()"
         @click="restore"
       >
         恢复会话
@@ -337,8 +355,9 @@ function saveOrg() {
         <label
           >清除字段（逗号分隔，如 permission）<input v-model="clear"
         /></label>
+        <p v-if="turnAttempt && !busy">上次保存结果未确认。再次确认仅恢复上次提交，不会发送新编辑的内容。</p>
         <button :disabled="busy" @click="saveTurn">确认本轮信息</button>
-        <button class="danger" :disabled="busy" @click="forgetSession">
+        <button class="danger" :disabled="busy || !!turnAttempt" @click="forgetSession">
           遗忘当前会话
         </button>
       </template>

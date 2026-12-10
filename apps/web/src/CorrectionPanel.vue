@@ -54,7 +54,7 @@ onUnmounted(() => {
   generation++;
 });
 async function send() {
-  if (busy.value || !props.canReturn) return;
+  if (busy.value || props.disabled || !props.canReturn) return;
   const version = generation;
   busy.value = true;
   error.value = "";
@@ -132,15 +132,16 @@ async function send() {
       <summary>退回补充资料</summary>
       <form @submit.prevent="send">
         <label
-          >退回原因<textarea v-model="reason" required maxlength="1000" />
+          >退回原因<textarea v-model="reason" required maxlength="1000" :disabled="busy || disabled" />
         </label>
         <label
           >需补充字段（逗号分隔）<input
             v-model="fields"
             required
             maxlength="1000"
+            :disabled="busy || disabled"
         /></label>
-        <button :disabled="busy || !reason.trim() || !fields.trim()">
+        <button :disabled="busy || disabled || !reason.trim() || !fields.trim()">
           记录退回并停止旧授权
         </button>
       </form>

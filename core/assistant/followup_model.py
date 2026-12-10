@@ -9,8 +9,9 @@ from typing import Literal
 import httpx
 from pydantic import Field, ValidationError
 
+from core.assistant import model_trace
 from core.assistant.followup import Followup
-from core.assistant.model import ConfiguredModel
+from core.assistant.model import ConfiguredModel, model_output_cap, thinking_body
 from core.assistant.model_diagnostics import ModelResponseError, response_metadata
 from core.assistant.protocol import MAX_INPUT_BYTES, MAX_OUTPUT_TOKENS
 from core.errors import ApprovalError
@@ -25,8 +26,22 @@ class Explanation(StrictModel):
     next_action: str = Field(max_length=100)
     delivered_seats: int | None
     remaining_seats: int | None
-    evidence: list[Literal["progress", "delivery", "payments", "effects", "approval"]] = Field(
-        min_length=1
+    evidence: list[
+        Literal["progress", "delivery", "payments", "effects", "approval", "aftercare"]
+    ] = Field(min_length=1)
+
+
+def verified_refund(facts):
+    if facts["progress"]["state"] == "unknown":
+        return False
+    summary = facts.get("aftercare_summary") or {}
+    if summary.get("settled_refund_seats", 0) > 0:
+        return True
+    payments = facts["business"].get("payments") or {}
+    return (
+        payments.get("basis") == "original_supplier_receipt_and_ledger"
+        and not payments.get("has_unknown")
+        and payments.get("confirmed_refunded_cents", 0) > 0
     )
 
 
@@ -42,6 +57,8 @@ class FollowupModel(ConfiguredModel):
             "delivered_seats和remaining_seats逐字复制verified_counts的对应值，不能自行置null。"
             "remaining_seats表示申请席位减已确认交付席位，不是付款结论；未知状态也照抄数量。"
             "partial状态选择review_remaining；unknown状态选择reconcile，仍须属于allowed_actions。"
+            "aftercare_summary是已核实的售后事实。仅在有结清退款证据且不是unknown时可说已退款；"
+            "待核定不是已退款，金额按事实的分数表达，不猜测金额、席数或人员。"
             "输出简洁中文message，不输出思维链、URL、代码、凭据。"
             + json.dumps(Explanation.model_json_schema(), ensure_ascii=False)
         )
@@ -55,8 +72,7 @@ class FollowupModel(ConfiguredModel):
                 dict(role="user", content=json.dumps(context, ensure_ascii=False)),
             ],
         )
-        if self.provider.name.casefold() == "deepseek" and self.provider.model == "deepseek-flash":
-            body["thinking"] = {"type": "disabled"}
+        body = thinking_body(self.provider, self.thinking_mode, MAX_OUTPUT_TOKENS, body)
         size = len(json.dumps(body, ensure_ascii=False).encode())
         if size > MAX_INPUT_BYTES:
             raise ApprovalError(409, "assistant_context_budget_exhausted")
@@ -80,10 +96,6 @@ class Explanations:
             fact_version=version,
             schema_version=1,
             verified_counts=dict(delivered_seats=delivered, remaining_seats=remaining),
-        )
-        unavailable = self.model.readiness()
-        amount = (
-            self.model.reservation(context) if not unavailable and self.model.paid else Decimal(0)
         )
         # Single paid call per explicitly requested explanation. No background retry.
         async with self.c.approvals.connection() as conn, conn.transaction():
@@ -111,6 +123,12 @@ class Explanations:
                         message="解释正在生成或已中断；当前业务进度仍可读取，不会自动重复调用模型。",
                     )
                 )
+            unavailable = self.model.readiness()
+            amount = (
+                self.model.reservation(context)
+                if not unavailable and self.model.paid
+                else Decimal(0)
+            )
             if amount > Decimal(str(self.settings.assistant_round_usd)):
                 raise ApprovalError(409, "assistant_model_budget_exhausted")
             if amount and not self.model.uncapped():
@@ -152,13 +170,19 @@ class Explanations:
             message="模型解释暂不可用；当前业务事实及原办理流程可继续读取。",
             usage=dict(model_calls=0, reserved_usd=str(amount)),
         )
+        trace_scope = None
         if not unavailable:
             reply = None
             metadata = None
             rejection = "provider_failure"
             try:
-                async with asyncio.timeout(12):
-                    reply = await self.model.complete(context)
+                with model_trace.outbound("followup_explain") as trace_scope:
+                    timeout_s = min(
+                        60, max(12, getattr(getattr(self.model, "provider", None), "timeout_s", 12))
+                    )
+                    # Let HTTPX report its timeout before the outer deadline cancels the request.
+                    async with asyncio.timeout(timeout_s + 2):
+                        reply = await self.model.complete(context)
                 cost = self.model.cost(reply) if self.model.paid else Decimal(0)
                 metadata = response_metadata(
                     reply.content, reply.finish_reason, reply.response_bytes
@@ -167,7 +191,9 @@ class Explanations:
                 if reply.finish_reason != "stop":
                     raise ValueError("model_explanation_incomplete")
                 if self.model.paid and (
-                    cost is None or cost > amount or reply.output_tokens > MAX_OUTPUT_TOKENS
+                    cost is None
+                    or cost > amount
+                    or reply.output_tokens > model_output_cap(self.model, MAX_OUTPUT_TOKENS)
                 ):
                     raise ApprovalError(409, "assistant_usage_unverifiable_stop")
                 rejection = "strict_schema"
@@ -190,8 +216,10 @@ class Explanations:
                 rejection = "unsafe_text"
                 self.c.safe(parsed.message)
                 rejection = "unsupported_claim"
-                for sentence in re.split(r"[。；;]", parsed.message):
-                    prohibited = r"已通知|已转人工|已退款|已重试|已确认接收"
+                for sentence in re.split(r"[。；;！!？?，]|(?<!\d),|,(?!\d)", parsed.message):
+                    prohibited = r"已通知|已转人工|已重试|已确认接收"
+                    if not verified_refund(facts):
+                        prohibited += r"|已(?:经)?退款"
                     if parsed.state == "unknown":
                         prohibited += (
                             r"|已(?:经)?(?:成功|完成)|换.{0,8}键|重新购买|付款失败|订单不存在"
@@ -237,8 +265,19 @@ class Explanations:
                     else None,
                 )
         # Paid responses never publish after permission, privacy or business changes.
-        _, current_version, _ = await self.followup.facts(subject, sid, kind, rid)
+        try:
+            _, current_version, _ = await self.followup.facts(subject, sid, kind, rid)
+        except ApprovalError:
+            if trace_scope:
+                trace_scope.decision(
+                    "discarded", schema="followup.v1", fallback_reason="authorization_changed"
+                )
+            raise
         if current_version != version:
+            if trace_scope:
+                trace_scope.decision(
+                    "discarded", schema="followup.v1", fallback_reason="fact_version_changed"
+                )
             raise ApprovalError(409, "assistant_followup_explanation_stale")
         async with self.c.approvals.connection() as conn, conn.transaction():
             await self.c.row(conn, subject, sid, lock=True)
@@ -252,4 +291,14 @@ class Explanations:
                     key,
                 ),
             )
+        accepted = result["reason"] is None and "decision" in result
+        model_trace.decision(
+            "model" if accepted and result["mode"] == "model" else "fallback",
+            touchpoint="followup_explain",
+            scope=trace_scope,
+            schema="followup.v1",
+            protocol=(result.get("model_response") or {}).get("protocol"),
+            selected_branch="explanation" if accepted else "unavailable",
+            fallback_reason=result.get("rejection") or result["reason"],
+        )
         return result

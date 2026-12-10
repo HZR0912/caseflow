@@ -11,9 +11,12 @@ import pytest
 import respx
 from apps.api.policies import corpus
 from apps.api.settings import Settings
+from core.assistant import model_trace
 from core.assistant.procurement_interpreter import ProcurementInterpreterModel, TurnProposal
 from core.graph.investigation_subgraph import (
     InvestigationBudget,
+    _conditions,
+    _reply,
     run_investigation,
     validate_investigation_output,
 )
@@ -67,9 +70,9 @@ def call(name, args, cid="call_1"):
     return {"id": cid, "type": "function", "function": {"name": name, "arguments": args}}
 
 
-def completion(*, calls=None, proposal=None):
+def completion(*, calls=None, proposal=None, raw=None):
     content = None if calls else json.dumps(proposal or ASK, ensure_ascii=False)
-    message = {"role": "assistant", "content": content}
+    message = {"role": "assistant", "content": raw if raw is not None else content}
     if calls is not None:
         message["tool_calls"] = calls
     return httpx.Response(
@@ -95,6 +98,36 @@ async def run(tools, *, text="查采购审批制度", budget=None, configured=No
 
 def envelopes(route):
     return [json.loads(request.request.content) for request in route.calls]
+
+
+def test_stock_predicate_keeps_literal_lookup_and_ignores_personal_cap():
+    spec = _conditions(
+        "先查持续集成席位（ci-seat）的可复用库存，够三席再起草采购，预算不超过200元。"
+    )
+    assert spec.supported and spec.kinds == ("min_available",)
+    assert spec.lookup == "持续集成席位（ci-seat）的可复用库存"
+    assert spec.predicate == "够三席" and "预算不超过200元" in spec.action
+
+
+@pytest.mark.parametrize("stock_read", ["matched", "unrelated", "none"])
+def test_satisfied_draft_reply_reports_only_stock_used_in_condition(stock_read):
+    proposal = TurnProposal.model_validate({"schema_version": 2, "ops": [{**ADD, "quantity": 3}]})
+    trace = [
+        {
+            "condition": "below_approval_threshold",
+            "outcome": "true",
+            "source_ids": ["threshold", "stock"] if stock_read == "matched" else ["threshold"],
+        }
+    ]
+    stock = {
+        "tool_name": "read_reusable_licenses",
+        "source_id": "stock",
+        "item_id": "ci-seat",
+        "available": 5,
+    }
+    reply = _reply("", proposal, trace, None, [stock] if stock_read != "none" else [], [])
+    expected = "（可复用库存：ci-seat 当前可复用 5 席）" if stock_read == "matched" else ""
+    assert reply == f"已核实起草条件{expected}；本次调查未取正式报价或提交。"
 
 
 async def test_null_content_and_original_call_ids_round_trip_with_cache_hits(unconfigured):
@@ -197,6 +230,22 @@ async def test_total_llm_limit_reserves_final_call(unconfigured, limit):
     assert result.proposal.model_dump(exclude_none=True) == ASK
 
 
+def test_default_investigation_wall_budget_is_30_seconds():
+    assert InvestigationBudget().max_wall_ms == 30_000
+
+
+async def test_wall_budget_is_capped_at_30_seconds(unconfigured):
+    with respx.mock as router:
+        route = router.post(MODEL_URL).mock(side_effect=lambda _: completion())
+        configured = model()
+        configured.provider = configured.provider.model_copy(update={"timeout_s": 120})
+        await run(
+            unconfigured, configured=configured, budget=InvestigationBudget(max_wall_ms=90_000)
+        )
+    first_request = route.calls[0].request
+    assert 29 < first_request.extensions["timeout"]["read"] <= 30
+
+
 async def test_wall_clock_cancels_model_io_without_emit_call(unconfigured):
     cancelled = asyncio.Event()
 
@@ -267,6 +316,32 @@ async def test_fabricated_model_citation_cannot_escape_strict_final_schema(uncon
         result = await run(unconfigured)
     assert result.guardrail_violations == ["invalid_turn_proposal"]
     assert not result.evidence_refs and result.reply is None
+
+
+@pytest.mark.parametrize(
+    ("body", "valid"),
+    [
+        (json.dumps(ASK), True),
+        ('{"schema_version":2,"schema_version":2,"ops":[{"op":"clarify_needed"}]}', False),
+        (json.dumps({**ASK, "schema_version": "2"}), False),
+        (json.dumps({**ASK, "evidence_refs": []}), False),
+    ],
+    ids=["valid", "duplicate-key", "wrong-type", "extra-field"],
+)
+async def test_emit_strips_fences_without_weakening_validation(unconfigured, body, valid):
+    events = []
+    with respx.mock as router, model_trace.observe(events.append):
+        router.post(MODEL_URL).mock(
+            side_effect=[completion(), completion(raw=f"  ```json\n{body}\n```  ")]
+        )
+        result = await run(unconfigured)
+        result.trace_decision()
+
+    assert result.proposal.model_dump(exclude_none=True) == ASK
+    assert result.emit_valid is valid
+    [event] = events
+    assert event["decision_source"] == ("model" if valid else "fallback")
+    assert event["fallback_reason"] == (None if valid else "invalid_turn_proposal")
 
 
 async def _seed(service, tenant, available, *, incomplete=False):
@@ -558,6 +633,142 @@ async def test_policy_question_never_becomes_a_draft(unconfigured):
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize(
+    ("op", "valid"),
+    [
+        ({"op": "clarify_needed"}, True),
+        (
+            {
+                "op": "ask_inquiry",
+                "topic": "reusable_license",
+                "item_id": "ci-seat",
+                "question": "库存？",
+            },
+            True,
+        ),
+        ({**ADD, "quantity": 3}, False),
+        ({"op": "set_draft_meta", "purpose": "夜间构建"}, False),
+    ],
+    ids=["clarify", "verified-inquiry", "add", "meta"],
+)
+async def test_short_stock_adopts_only_readonly_emit(live, op, valid):
+    app, service, subjects = live
+    subject = subjects["lead"]
+    await _seed(service, subject.tenant, 2)
+    tools = bundle(app, service, subject)
+    text = "若 ci-seat 可复用空席至少 3 席，就申请 3 席，预算不超过200元，用于夜间构建"
+    events = []
+    with respx.mock as router, model_trace.observe(events.append):
+        _route(router, app)
+        model_route = router.post(MODEL_URL).mock(
+            side_effect=[
+                completion(
+                    calls=[
+                        call("read_catalog", '{"query":"ci-seat"}', "catalog"),
+                        call("read_reusable_licenses", '{"item_id":"ci-seat"}', "stock"),
+                    ]
+                ),
+                completion(),
+                completion(proposal={"schema_version": 2, "ops": [op]}),
+            ]
+        )
+        result = await run(tools, text=text)
+        result.trace_decision()
+
+    search, continuation, final = envelopes(model_route)
+    assert "同一轮并行" in search["messages"][0]["content"]
+    assert "不要调用 read_budget_threshold 或 search_policy" in search["messages"][0]["content"]
+    assert "空席不足" in continuation["messages"][0]["content"]
+    assert "不要 Markdown 围栏" in final["messages"][0]["content"]
+    assert (
+        "绝不输出 add_line、update_line、remove_line 或 set_draft_meta"
+        in (final["messages"][0]["content"])
+    )
+    assert "tools" not in final and final["response_format"] == {"type": "json_object"}
+    assert result.usage["llm_calls"] == 3 and not result.budget_exhausted
+    assert {entry["tool_name"] for entry in tools.trace} == {
+        "read_catalog",
+        "read_reusable_licenses",
+    }
+    assert [(c["condition"], c["outcome"]) for c in result.condition_trace] == [
+        ("min_available", "false")
+    ]
+    assert result.emit_valid is valid
+    assert not result.preconditions
+    [event] = events
+    assert event["decision_source"] == ("model" if valid else "fallback")
+    assert event["fallback_reason"] == (None if valid else "condition_not_verified")
+    assert [entry.op for entry in result.proposal.ops] == [op["op"] if valid else "clarify_needed"]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("mentioned", "op_name", "item_id", "topic", "queried", "valid"),
+    [
+        ("ci-seat", "ask_inquiry", "ci-seat", "reusable_license", "ci-seat", True),
+        ("ci-seat", "add_line", "ci-seat", None, "ci-seat", False),
+        ("ci-seat", "ask_inquiry", "fake-seat", "reusable_license", "fake-seat", False),
+        ("other-ci-seat", "ask_inquiry", "ci-seat", "reusable_license", "ci-seat", False),
+        ("ci-seat", "ask_inquiry", "ci-seat", "reusable_license", "fake-seat", False),
+        ("ci-seat", "ask_inquiry", "ci-seat", "directory_price", "ci-seat", False),
+    ],
+    ids=["stock", "draft", "unmentioned", "substring", "mismatched-fact", "price"],
+)
+async def test_zero_stock_without_catalog_only_grounds_literal_stock_inquiry(
+    live, mentioned, op_name, item_id, topic, queried, valid
+):
+    app, service, subjects = live
+    subject = subjects["lead"]
+    await _seed(service, subject.tenant, 0)
+    tools = bundle(app, service, subject)
+    text = (
+        f"请先查看持续集成席位（{mentioned}）有多少可复用库存，"
+        "只有足够3席才起草采购，预算不超过200元，用于夜间构建。"
+    )
+    op = {"op": op_name, "item_id": item_id}
+    if topic:
+        op.update(topic=topic, question="库存？")
+    else:
+        op["quantity"] = 3
+    events = []
+    with respx.mock as router, model_trace.observe(events.append):
+        catalog = _route(router, app)
+        router.post(MODEL_URL).mock(
+            side_effect=[
+                completion(
+                    calls=[call("read_reusable_licenses", json.dumps({"item_id": queried}))]
+                ),
+                completion(),
+                completion(proposal={"schema_version": 2, "ops": [op]}),
+            ]
+        )
+        result = await run(tools, text=text)
+        result.trace_decision()
+
+    assert catalog.call_count == 0
+    assert not tools.allowed_item_ids
+    [fact] = tools.facts
+    assert (fact.tool_name, fact.payload["item_id"], fact.payload["available"]) == (
+        "read_reusable_licenses",
+        queried,
+        0,
+    )
+    assert result.emit_valid is valid
+    [event] = events
+    if valid:
+        assert result.guardrail_violations == []
+        assert result.proposal.ops[0].item_id == "ci-seat"
+        assert event["decision_source"] == "model"
+        assert [ref["available"] for ref in result.evidence_refs] == [0]
+        assert result.condition_trace and not result.preconditions
+        assert all(row["outcome"] != "true" for row in result.condition_trace)
+    else:
+        assert "unverified_item" in result.guardrail_violations
+        assert event["decision_source"] == "fallback"
+        assert result.proposal.model_dump(exclude_none=True) == ASK
+
+
+@pytest.mark.integration
 async def test_minimum_availability_is_independent_of_requested_quantity(live):
     app, service, subjects = live
     subject = subjects["lead"]
@@ -582,3 +793,90 @@ async def test_minimum_availability_is_independent_of_requested_quantity(live):
     assert result.proposal.model_dump(exclude_none=True) == proposed
     assert result.preconditions[0]["required"] == 2
     assert result.preconditions[0]["department_id"] == "front"
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("classifier", "available", "read_catalog", "draft", "outcome"),
+    [
+        ("个", 2, True, False, "false"),
+        ("个", 2, True, True, "false"),
+        ("个", 3, True, True, "true"),
+        ("份", 3, True, True, "true"),
+        ("个", 3, False, True, "unknown"),
+    ],
+    ids=["q3a", "q3a-reject-draft", "q3b", "copies", "alias-without-catalog"],
+)
+async def test_spoken_stock_draft(live, classifier, available, read_catalog, draft, outcome):
+    app, service, subjects = live
+    subject = subjects["lead"]
+    await _seed(service, subject.tenant, available)
+    tools = bundle(app, service, subject)
+    text = (
+        f"先盘一眼 CI 并发席位的空闲许可，能凑够三{classifier}才给我草拟采购，"
+        "最多花二百元，跑夜间构建用。"
+    )
+    spec = _conditions(text)
+    assert spec.lookup == "CI 并发席位的空闲许可"
+    assert spec.predicate == f"能凑够三{classifier}" and spec.stock_minimum == 3
+    calls = [call("read_reusable_licenses", '{"item_id":"ci-seat"}', "stock")]
+    if read_catalog:
+        calls.insert(0, call("read_catalog", '{"query":"ci-seat"}', "catalog"))
+    proposed = {
+        "schema_version": 2,
+        "ops": [
+            {**ADD, "quantity": 3, "reuse_mode": "required"},
+            {"op": "set_draft_meta", "purpose": "跑夜间构建", "budget_cents": 20000},
+        ],
+    }
+    with respx.mock(assert_all_called=False) as router:
+        _route(router, app)
+        router.post(MODEL_URL).mock(
+            side_effect=[
+                completion(calls=calls),
+                completion(),
+                completion(proposal=proposed if draft else ASK),
+            ]
+        )
+        result = await run(tools, text=text)
+
+    expected_tools = {"read_reusable_licenses"}
+    if read_catalog:
+        expected_tools.add("read_catalog")
+    assert {entry["tool_name"] for entry in tools.trace} == expected_tools
+    assert {ref["tool_name"] for ref in result.evidence_refs} == expected_tools, (
+        result.guardrail_violations
+    )
+    [stock] = [ref for ref in result.evidence_refs if ref["tool_name"] == "read_reusable_licenses"]
+    assert stock["available"] == available
+    assert result.condition_trace == [
+        {
+            "condition": "min_available",
+            "outcome": outcome,
+            "source_ids": [stock["source_id"]] if read_catalog else [],
+        }
+    ]
+    if outcome == "true":
+        assert not result.guardrail_violations
+        assert result.reply == (
+            f"已核实起草条件（可复用库存：ci-seat 当前可复用 {available} 席）；"
+            "本次调查未取正式报价或提交。"
+        )
+        assert result.proposal.model_dump(exclude_none=True) == proposed
+        assert result.preconditions == [
+            {
+                "kind": "min_available",
+                "item_id": "ci-seat",
+                "required": 3,
+                "department_id": "front",
+                "source_id": stock["source_id"],
+            }
+        ]
+    else:
+        assert result.proposal.model_dump(exclude_none=True) == ASK
+        assert not result.preconditions
+        assert result.emit_valid == (not draft)
+        if draft:
+            assert "condition_not_verified" in result.guardrail_violations
+        else:
+            assert not result.guardrail_violations

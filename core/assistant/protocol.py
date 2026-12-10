@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import ConfigDict, Field, model_validator
 
-from core.assistant.contracts import Business
+from core.assistant.contracts import Business, ThinkingMode
 from core.graph.contracts import StrictModel
 
 Ref = Annotated[str, Field(pattern=r"^e[0-9]+(?:\.[0-9]+)?$", max_length=30)]
@@ -276,6 +276,7 @@ def personnel_schema(stage=None, *, blocked=False):
 class RunInput(StrictModel):
     turn_key: UUID
     expected_version: int = Field(ge=1)
+    thinking_mode: ThinkingMode | None = Field(default=None, exclude_if=lambda v: v != "deep")
 
 
 MAX_MODEL_CALLS = 3

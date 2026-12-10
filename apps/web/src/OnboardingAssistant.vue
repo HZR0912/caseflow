@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount, computed, watch } from "vue";
+import { ApiError } from "./session";
 const props = defineProps<{
   api: (path: string, init?: RequestInit) => Promise<any>;
   conversation: any;
@@ -23,10 +24,15 @@ const people = ref<string[]>([]),
   items = ref<string[]>([]),
   correction = ref("");
 const purpose = ref(""),
+  exceptionReason = ref(""),
   error = ref(""),
   busy = ref(false);
+const uncertainWrite = ref(false);
+const versionConflict = ref(false);
+const reviewed = ref<any>(null);
 const resourceChoices = ref<Record<string, string>>({});
 const modelSource = ref<any>(null);
+let savedConversationVersion = 0;
 let alive = true,
   attempt: any = null,
   correctionTouched = false;
@@ -45,6 +51,13 @@ const selected = computed(
 const parentCorrection = computed(() =>
   options.value?.corrections.find((c: any) => c.id === correction.value),
 );
+const directPurchase = computed(() => {
+  const c = parentCorrection.value;
+  return !batch.value?.item_ids.length && (c
+    ? !c.source_demand && c.lines?.some((line: any) => !line.paid)
+    : people.value.length === 1 && items.value.length > 0);
+});
+const fieldsLocked = computed(() => busy.value || uncertainWrite.value);
 // 表单是兜底：人员和依据就绪时给出一句话建议并一键生成；需要 HR 先确认或人数太多时才展开。
 const formOpen = ref(false);
 const generated = computed(() => !!props.conversation.current_revision);
@@ -182,6 +195,7 @@ async function load() {
         correction.value = props.initialCorrectionId || d.correction_id || "";
       }
       purpose.value = d.purpose;
+      exceptionReason.value = d.exception_reason || "";
       modelSource.value = d.model_source || null;
     } catch {
       error.value = "原草稿不可恢复，请重新核对。";
@@ -269,8 +283,35 @@ async function load() {
   batch.value = b;
   refold();
 }
+async function reviewVersion() {
+  if (busy.value || !versionConflict.value) return;
+  busy.value = true;
+  try {
+    const latest = await props.api(base + props.conversation.id);
+    if (!alive) return;
+    if (latest.id !== props.conversation.id || typeof latest.version !== "number" || latest.current_revision || latest.submissions?.length) {
+      error.value = "会话已有新方案或提交，请从原记录重新读取并核对。";
+      emit("changed");
+      return;
+    }
+    reviewed.value = latest;
+  } catch (e: any) {
+    if (alive) error.value = e.message || String(e);
+  } finally {
+    if (alive) busy.value = false;
+  }
+}
+function acceptVersion() {
+  if (!reviewed.value || busy.value) return;
+  savedConversationVersion = reviewed.value.version;
+  reviewed.value = null;
+  attempt = null;
+  versionConflict.value = false;
+  error.value = "";
+}
 async function perform() {
-  if (busy.value) return;
+  if (busy.value || versionConflict.value) return;
+  let step: "batch" | "turn" | "quote" | "proposal" | undefined;
   busy.value = true;
   error.value = "";
   try {
@@ -296,28 +337,29 @@ async function perform() {
       items.value,
       correction.value,
       purpose.value,
+      directPurchase.value ? exceptionReason.value : "",
+      modelSource.value,
     ]);
-    if (attempt?.signature !== signature)
+    if (!attempt || (!uncertainWrite.value && attempt.signature !== signature))
       attempt = {
         signature,
         turn: crypto.randomUUID(),
         proposal: crypto.randomUUID(),
         batchKey: crypto.randomUUID(),
-        version: props.conversation.version,
+        version: Math.max(props.conversation.version, savedConversationVersion),
       };
-    if (ids.length > 1) {
-      await props.api(
-        base + props.conversation.id + "/onboarding-batch",
-        post(
-          {
-            expected_version: attempt.version,
-            person_ids: ids,
-            item_ids: items.value,
-          },
-          attempt.batchKey,
-        ),
-      );
-      if (alive) emit("changed");
+    if (ids.length > 1 || attempt.batchInit) {
+      step = "batch";
+      attempt.batchInit ??= post({
+        expected_version: attempt.version,
+        person_ids: ids,
+        item_ids: items.value,
+      }, attempt.batchKey);
+      await props.api(base + props.conversation.id + "/onboarding-batch", attempt.batchInit);
+      if (alive) {
+        uncertainWrite.value = false;
+        emit("changed");
+      }
       return;
     }
     if (batch.value?.root_session_id === props.conversation.id)
@@ -328,18 +370,24 @@ async function perform() {
         item_ids: items.value,
         correction_id: correction.value,
         purpose: purpose.value,
+        ...(directPurchase.value ? { exception_reason: exceptionReason.value } : {}),
         ...(modelSource.value ? { model_source: modelSource.value } : {}),
       };
-      const turn = await props.api(
-        base + props.conversation.id + "/turns",
-        post({
+      if (attempt.savedVersion === undefined) {
+        step = "turn";
+        attempt.turnInit ??= post({
           turn_key: attempt.turn,
           expected_version: attempt.version,
           content: "已核对 HR 人员与岗位依据，准备入职方案",
           facts: { onboarding_draft: JSON.stringify(draft) },
-        }),
-      );
-      if (!alive) return;
+        });
+        const turn = await props.api(base + props.conversation.id + "/turns", attempt.turnInit);
+        if (!alive) return;
+        attempt.savedVersion = turn.version;
+        savedConversationVersion = turn.version;
+        uncertainWrite.value = false;
+      }
+      step = "quote";
       let procurement: any;
       if (c?.source_demand)
         procurement = { demand_request_id: c.source_demand.request_id };
@@ -376,11 +424,12 @@ async function perform() {
             purpose: purpose.value,
             lines,
             expected_total_cents: total,
+            ...(directPurchase.value && exceptionReason.value.trim() ? { exception_reason: exceptionReason.value.trim() } : {}),
           };
       }
       attempt.body = {
         proposal_key: attempt.proposal,
-        expected_version: turn.version,
+        expected_version: attempt.savedVersion,
         request: {
           text:
             "请为已确认人员办理入职账号、邮箱及岗位资源。用途：" +
@@ -394,11 +443,11 @@ async function perform() {
         ...(correction.value ? { correction_id: correction.value } : {}),
       };
     }
-    await props.api(
-      base + props.conversation.id + "/proposals",
-      post(attempt.body),
-    );
+    step = "proposal";
+    attempt.proposalInit ??= post(attempt.body);
+    await props.api(base + props.conversation.id + "/proposals", attempt.proposalInit);
     if (alive) {
+      uncertainWrite.value = false;
       attempt = null;
       emit("changed");
     }
@@ -406,6 +455,22 @@ async function perform() {
     if (alive) {
       error.value = e.message || String(e);
       formOpen.value = true;
+      if (e instanceof ApiError && e.status === 409 && !uncertainWrite.value &&
+        e.code === "assistant_version_conflict_reload_required") {
+        versionConflict.value = true;
+        reviewed.value = null;
+      } else if (e instanceof ApiError && e.status === 409 && !uncertainWrite.value && step === "proposal" &&
+        ["procurement_quote_changed_or_expired", "procurement_lead_exception_explanation_required"].includes(e.code ?? "")) {
+        attempt.body = undefined;
+        attempt.proposalInit = undefined;
+        attempt.proposal = crypto.randomUUID();
+        if (e.code === "procurement_lead_exception_explanation_required") {
+          error.value = "本部门已有同款采购。请填写例外业务说明，再重新报价。";
+        }
+      } else if ((step === "turn" || step === "batch" || step === "proposal") &&
+        (!(e instanceof ApiError) || e.status < 400 || e.status === 408 || e.status >= 500 || e.status === 409)) {
+        uncertainWrite.value = true;
+      }
       if ([401, 403, 404, 410].includes(e.status)) {
         options.value = null;
         batch.value = null;
@@ -498,6 +563,13 @@ onBeforeUnmount(() => {
 <template>
   <section :aria-label="sidepane ? '入职办理建议' : '入职方案编辑'">
     <p v-if="error" role="alert">{{ error }}</p>
+    <template v-if="versionConflict">
+      <button :disabled="busy" @click="reviewVersion">重新读取入职会话</button>
+      <template v-if="reviewed">
+        <p>会话版本 {{ reviewed.version }}：{{ reviewed.turns?.at(-1)?.content }}</p>
+        <button :disabled="busy" @click="acceptVersion">已核对，保留当前填写内容</button>
+      </template>
+    </template>
     <template v-if="options">
       <p v-if="modelSource" aria-label="模型建议关联" class="suggest-note">
         已采用查证建议 {{ modelSource.action }} · {{ modelSource.turn_key }}；
@@ -574,7 +646,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="step-cta"
-          :disabled="busy"
+          :disabled="busy || versionConflict"
           @click="perform"
         >
           {{ people.length > 1 ? "按此建议建立逐人批次" : "按此建议生成办理单" }}
@@ -622,7 +694,7 @@ onBeforeUnmount(() => {
           >确认入职人员<select
             v-model="people"
             multiple
-            :disabled="busy || !!batch"
+            :disabled="fieldsLocked || !!batch"
           >
             <option
               v-for="p in options.people"
@@ -713,13 +785,13 @@ onBeforeUnmount(() => {
           </template>
         </article>
         <label
-          >入职采购用途<input v-model="purpose" maxlength="500" :disabled="busy"
+          >入职采购用途<input v-model="purpose" maxlength="500" :disabled="fieldsLocked"
         /></label>
         <label
           >附带采购商品<select
             v-model="items"
             multiple
-            :disabled="busy || !!batch || !!correction"
+            :disabled="fieldsLocked || !!batch || !!correction"
           >
             <option
               v-for="item in catalog"
@@ -730,11 +802,14 @@ onBeforeUnmount(() => {
             </option>
           </select></label
         >
+        <label v-if="directPurchase">
+          例外业务说明<input v-model="exceptionReason" maxlength="500" :disabled="fieldsLocked" />
+        </label>
         <p v-if="people.length > 1">
           将先创建持久批次；每项商品按全部入职人数报价与独立财务规则审批，不能逐人拆金额。
         </p>
         <label
-          >继续原入职补正<select v-model="correction" :disabled="busy" @change="onCorrectionChange">
+          >继续原入职补正<select v-model="correction" :disabled="fieldsLocked" @change="onCorrectionChange">
             <option value="">新需求（未提交时）</option>
             <option v-for="c in options.corrections" :key="c.id" :value="c.id">
               {{ c.source_id }} ·
@@ -750,7 +825,7 @@ onBeforeUnmount(() => {
         <p v-if="correction" class="suggest-note">
           保留已办成的 {{ parentCorrection?.retained_count ?? retainedCount ?? 0 }} 项，本次只办剩余部分
         </p>
-        <button class="step-cta" :disabled="busy || !options.people.length" @click="perform">
+        <button class="step-cta" :disabled="busy || versionConflict || !options.people.length" @click="perform">
           {{ people.length > 1 ? "建立逐人关联批次" : "核对依据并预演入职方案" }}
         </button>
       </component>

@@ -623,10 +623,12 @@ async function syncRoute() {
     history.replaceState(null, "", routeHash(next));
   route.value = next;
 }
-async function revalidatePage() {
+async function revalidatePage(memoryFromSettings = false) {
   if (!identity.value || connecting) return;
   const revalidation = ++revalidationGeneration;
-  ++sessionGeneration;
+  const session = ++sessionGeneration;
+  const previousCapabilities = capabilities.value;
+  const chosenMemory = memoryFromSettings ? memorySelection.value : undefined;
   revalidating.value = true;
   selected.value = null;
   items.value = [];
@@ -637,8 +639,17 @@ async function revalidatePage() {
   formKey.value++;
   try {
     await refresh();
-    if (revalidation === revalidationGeneration && identity.value)
+    if (revalidation === revalidationGeneration && identity.value) {
+      if (
+        chosenMemory &&
+        session === sessionGeneration &&
+        canCreate.value &&
+        JSON.stringify(previousCapabilities) === JSON.stringify(capabilities.value)
+      ) {
+        memorySelection.value = chosenMemory;
+      }
       saveView(identity.value.tenant, identity.value.id, interfaceView.value);
+    }
   } catch (e: any) {
     if (revalidation === revalidationGeneration) error.value = e.message;
   } finally {
@@ -799,7 +810,7 @@ const personnelHandoff = ref<{
   text?: string;
 }>({});
 watch(route, (page, prior) => {
-  void revalidatePage();
+  void revalidatePage(prior === "settings" && page === "new");
   fieldIssues.value = [];
   if (["home", "new"].includes(prior) && !["home", "new"].includes(page)) {
     formKey.value++;

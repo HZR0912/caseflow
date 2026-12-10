@@ -2627,10 +2627,14 @@ async def test_r14_transactional_intake_conflict_does_not_call_opa(procurement):
 
     c = procurement
     root, order = await paid_stock(c, assigned=["emp"])
-    # The requester is the usual department lead; use an independent, eligible signer.
+    # A buyer who is already a team lead needs an explicit manager for procurement.
     async with c["service"].connection() as conn:
         await conn.execute(
-            "UPDATE org_members SET is_lead=true WHERE tenant=%s AND id='finance'",
+            "UPDATE org_members SET is_lead=true,manager_id=NULL WHERE tenant=%s AND id='finance'",
+            (c["tenant"],),
+        )
+        await conn.execute(
+            "UPDATE org_members SET manager_id='finance' WHERE tenant=%s AND id='lead'",
             (c["tenant"],),
         )
     body = batch_body(order, ["peer"])
@@ -2640,7 +2644,7 @@ async def test_r14_transactional_intake_conflict_does_not_call_opa(procurement):
     reservation = created.json()
     request_id = reservation["id"]
     approved = await decide(c, request_id, reservation["plan_hash"], "procurement", "finance")
-    assert approved.is_success
+    assert approved.is_success, approved.text
     await interrupted_worker(c, request_id)
     assert await available(c, order) == 1
 

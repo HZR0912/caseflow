@@ -334,7 +334,9 @@ async def test_procurement_original_approval_and_changed_policy(procurement):
     sid = await new(c, "procurement")
     q = ok(await quote(c, "ci-seat", 1))
     body = {
-        "lines": [{"item_id": "ci-seat", "quantity": 1, "quote": q["quote"]}],
+        "lines": [
+            {"item_id": "ci-seat", "quantity": 1, "assignee_ids": ["emp"], "quote": q["quote"]}
+        ],
         "purpose": "研发工具",
         "text": "采购",
         "expected_total_cents": q["total_cents"],

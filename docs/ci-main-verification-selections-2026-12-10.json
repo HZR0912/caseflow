@@ -1,0 +1,124 @@
+{
+  "evidence_root": "tmp/ci-main-20261210-234240400",
+  "records": [
+    {
+      "command": "GitHub Actions #7",
+      "exit_code": 1,
+      "path": "ci-7-failed.log",
+      "sha256": "98777d005e454752dd53e65e300d2407420772ff12609f339524eb9eefeb9cc9",
+      "boundary": "GitHub Linux, workflow failure"
+    },
+    {
+      "command": "GitHub Actions #9",
+      "exit_code": 1,
+      "path": "ci-9-failed.log",
+      "sha256": "e4127ab54af9fdb42a6980758fd66ef9d9189ab7699b3d575ae93b6c4e944a5d",
+      "boundary": "GitHub Linux with PostgreSQL and OPA; 7 failed, 1144 passed"
+    },
+    {
+      "command": "python -m scripts.verify_integration (7 failing nodes, before fb106d6)",
+      "exit_code": 1,
+      "path": "main-baseline-linux.log",
+      "sha256": "cc7a3576f89357501786fd7620cab39c86f690438f84818ea603291b38476fe0",
+      "boundary": "Linux, real PostgreSQL and OPA, deterministic model"
+    },
+    {
+      "command": "python -m scripts.verify_integration (same 7 nodes, fb106d6)",
+      "exit_code": 0,
+      "path": "main-targeted-linux.log",
+      "sha256": "77abeb9a350d51629af3916e3df1086e6b8121fd6a59124e02f97876fd49da7f",
+      "boundary": "Linux, real PostgreSQL and OPA, deterministic model; 7 passed"
+    },
+    {
+      "command": "python -m scripts.p9_demo --pages (fb106d6)",
+      "exit_code": 1,
+      "path": "p9-main-fb106d6/tmp/p9-ci-pages/run.log",
+      "sha256": "800db593f2471d27e647c7ddffe5cc1716004aeea5520448701d6a87f20de382",
+      "boundary": "Windows, Edge, live service processes; 25 passed, 2 failed"
+    },
+    {
+      "command": "python -m scripts.verify_integration (2 failed P5 nodes, frontend fix)",
+      "exit_code": 0,
+      "path": "p5-browser-fix-edge.log",
+      "sha256": "6e2b31c6390a11705ff82865347d62893f1688c2d97b69640aa97375387218fe",
+      "boundary": "Windows, Edge, live service processes; 2 passed"
+    },
+    {
+      "command": "npm test",
+      "exit_code": 0,
+      "path": "frontend-p5-fix.log",
+      "sha256": "42cdb9af7de7d42cc028714813885fed47eb82db625e8663c3db56da45167220",
+      "boundary": "Windows, Vitest; 48 files, 480 tests"
+    },
+    {
+      "command": "pytest -m 'not integration' -q",
+      "exit_code": 1,
+      "path": "unit-final-linux.log",
+      "sha256": "21f513e7bc622816951c46982df3476d1d25487c3ce50077f8b7a2d186cc92d2",
+      "boundary": "Linux, 1119 passed; five Git-dependent fixture setup errors because Git was unavailable"
+    },
+    {
+      "command": "python -m pytest tests/test_verify_procurement_batch2.py -p no:cacheprovider -q --tb=short",
+      "exit_code": 0,
+      "path": "unit-git-fixtures-windows-02.log",
+      "sha256": "ebaad0a7486e39803395e676cac130eb45f8452c0e4300fa0f9500ea1f45aa8b",
+      "boundary": "Windows with Git; 13 passed, overlaps Linux coverage"
+    },
+    {
+      "command": "python -m scripts.w6_approval_demo --check",
+      "exit_code": 0,
+      "path": "w6-final-migrated.log",
+      "sha256": "2a1f4e08ce0ae2c3b959578ea89989ac92680734f25ae59a698ac8eb61831c54",
+      "boundary": "Linux, real PostgreSQL, OPA, API and supplier; 14 assertion groups"
+    },
+    {
+      "command": "python -m scripts.w7_execution_demo --check",
+      "exit_code": 1,
+      "path": "w7-probe-09.log",
+      "sha256": "d44e00e314e05db97c45d7edf6fb10bcd1323b46490d7b9b9118de6c328c3e27",
+      "boundary": "Linux, commit recovery replayed but fixture was limited to 3 code seats"
+    },
+    {
+      "command": "python -m scripts.w7_execution_demo",
+      "exit_code": 0,
+      "path": "w7_execution_demo-final.log",
+      "sha256": "f6f15493aac4df739dfc907052e08ed1b58a73ed3d4504d322291d8003baf00d",
+      "boundary": "Linux, real PostgreSQL, OPA, API and supplier; 15 assertion groups"
+    },
+    {
+      "command": "python -m scripts.w8_saga_demo",
+      "exit_code": 0,
+      "path": "w8_saga_demo-final.log",
+      "sha256": "010ae473b5e82210c032c0a9ebeeddbc243f065e360eda58e9425d774111cc4b",
+      "boundary": "Linux, real PostgreSQL, OPA, API and supplier; 16 checks"
+    },
+    {
+      "command": "python -m scripts.w9_memory_demo",
+      "exit_code": 0,
+      "path": "w9_memory_demo-final.log",
+      "sha256": "80b122da66efc3cc1a84f84c2c1e7d6a72b612053b6c0913f369a3e07b84d6b8",
+      "boundary": "Linux, real PostgreSQL, OPA, API and supplier; 15 checks"
+    },
+    {
+      "command": "python -m scripts.w10_observability_demo",
+      "exit_code": 0,
+      "path": "w10_observability_demo-final.log",
+      "sha256": "07a7f098296b4cd0c727c52c53bc6e080bf5c93511eef0e1e5146dafb24b13af",
+      "boundary": "Linux, real PostgreSQL, OPA, API and supplier; 13 checks"
+    },
+    {
+      "command": "python -m eval.runner --concurrency 4",
+      "exit_code": 0,
+      "path": "w11-probe-06.log",
+      "sha256": "136b83e7aabfbae1eae043d02ae2ed2c73c8c3992d95db6b91fcfb97b0a0b73c",
+      "boundary": "Linux, real PostgreSQL and OPA, deterministic model and local fixture supplier; 600 trials"
+    },
+    {
+      "command": "python -m scripts.verify_background_process",
+      "exit_code": 0,
+      "path": "verify_background_process-final.log",
+      "sha256": "920a9b58561b575317f3f31009d03384bce4acf8aa7bb48a653f933c2230fc16",
+      "boundary": "Linux, real API, worker, PostgreSQL, Redis, OPA and supplier; 12 intended effects, 2 same-key replays"
+    }
+  ]
+}

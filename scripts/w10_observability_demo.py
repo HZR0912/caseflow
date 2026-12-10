@@ -43,6 +43,7 @@ def scenario(
     *,
     args,
     request,
+    seed_approval,
     execute,
     repo,
     project,
@@ -66,10 +67,8 @@ def scenario(
         mock = start_mock(values, delay)
 
     def submit(suffix, paid=False):
-        row = request(
-            "POST",
-            "/v1/approval-requests",
-            body={
+        row = seed_approval(
+            {
                 "text": "请为一位新员工准备入职环境。",
                 "today": "2026-10-25",
                 "facts": {
@@ -85,7 +84,6 @@ def scenario(
                     **({"paid_item": "editor", "unit_price_cents": 500} if paid else {}),
                 },
             },
-            **{"Idempotency-Key": str(uuid4())},
         )
         assert row["status"] == "awaiting_approval", row
         request(
@@ -147,7 +145,7 @@ def scenario(
     request("GET", "/v1/traces/" + tid, actor="outsider", expected=404)
     request("GET", "/v1/traces/" + tid, actor="employee", expected=404)
     assert request("GET", "/v1/traces", actor="employee")["items"] == []
-    request("GET", "/v1/traces/" + tid, actor="intern", expected=403)
+    request("GET", "/v1/traces/" + tid, actor="intern", expected=404)
     assert request("GET", "/v1/traces/" + tid, actor="reviewer")["trace_id"] == tid
     request("POST", "/v1/traces/" + tid, expected=405)
     assert client.get(api_url + "/v1/traces").status_code == 401

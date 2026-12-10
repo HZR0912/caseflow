@@ -22,6 +22,7 @@ def scenario(
     args,
     request,
     seed,
+    seed_approval,
     execute,
     repo,
     project,
@@ -34,6 +35,7 @@ def scenario(
     tokens,
     api_url,
     client,
+    **_,
 ):
     checks, evidence = [], {}
 
@@ -50,10 +52,8 @@ def scenario(
             ).fetchone()[0]
 
     def submit(suffix, batch=None, approve=True):
-        row = request(
-            "POST",
-            "/v1/approval-requests",
-            body={
+        row = seed_approval(
+            {
                 "text": "请为一位新员工准备入职环境。",
                 "today": "2026-10-24",
                 "facts": {
@@ -76,7 +76,6 @@ def scenario(
                     ),
                 },
             },
-            **{"Idempotency-Key": str(uuid4())},
         )
         assert row["status"] == "awaiting_approval", row
         assert row["snapshot"]["plan"]["saga_version"] == 1
@@ -185,7 +184,11 @@ def scenario(
 
     faults({})
     ids = [
-        seed("/v1/ticket/tickets", {"project_id": project, "title": f"Batch {i}"}) for i in range(4)
+        seed(
+            "ticket.create_ticket",
+            {"project_id": project, "title": f"Batch {i}", "assignee_id": None},
+        )
+        for i in range(4)
     ]
     third = submit("batch", batch=ids)
     before = {tid: state()["tickets"][tid] for tid in ids}

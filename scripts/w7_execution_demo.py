@@ -18,15 +18,23 @@ from uuid import uuid4
 import httpx
 import psycopg
 from apps.api.settings import get_settings
+from apps.mockcorp.models import MockSettings
+from apps.mockcorp.store import PostgresStore
 from cryptography.fernet import Fernet
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from scripts.w5_plan_demo import DEMO_TEXT, TODAY
-from scripts.w6_approval_demo import available_port
+from scripts.w6_approval_demo import (
+    available_port,
+    demo_organization,
+    demo_provider_env,
+    seed_demo_resource,
+    seed_legacy_approval,
+)
 
 
-def run(args, scenario=None):
+def run(args, scenario=None, *, seed_organization=True):
     settings = get_settings()
     with httpx.Client(timeout=5) as client:
         client.get(settings.opa_url + "/health").raise_for_status()
@@ -38,28 +46,38 @@ def run(args, scenario=None):
     tokens = {
         actor: uuid4().hex for actor in ("requester", "reviewer", "outsider", "intern", "employee")
     }
+    departments = (
+        {"requester": "eng", "reviewer": "eng"}
+        if seed_organization
+        else {"requester": "frontend", "reviewer": "eng", "employee": "frontend"}
+    )
     credentials = [
         {
             "token_sha256": hashlib.sha256(token.encode()).hexdigest(),
             "user_id": actor,
-            "role": actor if actor in {"intern", "employee"} else "admin",
+            "role": {"reviewer": "team_lead", "intern": "intern", "employee": "employee"}.get(
+                actor, "admin"
+            ),
+            "department_id": departments.get(actor),
             "tenant": tenant + "-other" if actor == "outsider" else tenant,
         }
         for actor, token in tokens.items()
     ]
     api_port, mock_port = args.port if args.serve else available_port(), available_port()
     api_url, mock_url = f"http://127.0.0.1:{api_port}", f"http://127.0.0.1:{mock_port}"
+    provider_env = demo_provider_env(tenant, credentials)
+    mock_settings = MockSettings(_env_file=None, code_seat_limit=100)
     env = {
         **os.environ,
         "DATABASE_URL": demo_url,
         "OPA_URL": settings.opa_url,
-        "AUTH_CREDENTIALS": json.dumps(credentials),
+        **provider_env,
         "MOCKCORP_URL": mock_url,
         "PLANNING_PROVIDERS": "[]",
         "PYTHONUTF8": "1",
         "EXECUTION_ENCRYPTION_KEY": Fernet.generate_key().decode(),
         "MOCKCORP_FAULTS_ENABLED": "true",
-        "MOCKCORP_CODE_SEAT_LIMIT": "100",
+        "MOCKCORP_CODE_SEAT_LIMIT": str(mock_settings.code_seat_limit),
         "MOCKCORP_FAULT_DELAY_S": "0.05",
     }
     env.update(getattr(args, "api_env", {}))
@@ -133,31 +151,24 @@ def run(args, scenario=None):
                 )
                 return response.json()
 
-            def seed(path, body):
-                response = client.post(
-                    mock_url + path,
-                    json=body,
-                    headers={
-                        "Authorization": "Bearer " + tokens["requester"],
-                        "Idempotency-Key": uuid4().hex,
-                    },
-                )
-                response.raise_for_status()
-                return response.json()["result"]["id"]
+            store = PostgresStore(demo_url, mock_settings)
 
-            repo = seed("/v1/code/repos", {"name": "frontend"})
-            project = seed("/v1/ticket/projects", {"key": "ONBOARD", "name": "入职"})
+            def seed(operation, body):
+                return seed_demo_resource(store, tenant, operation, body)
+
+            repo = seed("code.create_repo", {"name": "frontend"})
+            project = seed("ticket.create_project", {"key": "ONBOARD", "name": "入职"})
+            if seed_organization:
+                request("PUT", "/v1/memory/organization", body=demo_organization(repo, project))
+
+            def seed_approval(body):
+                return seed_legacy_approval(env, tokens["requester"], body)
 
             def submit(suffix, approve=True):
                 text = DEMO_TEXT.format(repo=repo, project=project)
                 for name in ("zhangsan", "lisi", "wangwu"):
                     text = text.replace(name, name + suffix)
-                row = request(
-                    "POST",
-                    "/v1/approval-requests",
-                    body={"text": text, "today": TODAY.isoformat()},
-                    **{"Idempotency-Key": str(uuid4())},
-                )
+                row = seed_approval({"text": text, "today": TODAY.isoformat()})
                 assert row["status"] == "awaiting_approval", row
                 if approve:
                     request(
@@ -181,6 +192,7 @@ def run(args, scenario=None):
                     args=args,
                     request=request,
                     seed=seed,
+                    seed_approval=seed_approval,
                     execute=execute,
                     repo=repo,
                     project=project,
@@ -191,6 +203,7 @@ def run(args, scenario=None):
                     database_url=demo_url,
                     tenant=tenant,
                     tokens=tokens,
+                    provider_env=provider_env,
                     api_url=api_url,
                     client=client,
                 )
@@ -222,9 +235,9 @@ def run(args, scenario=None):
                     "operation_id": str(uuid4()),
                 },
             )
-            execute(first, actor="intern", expected=403)
+            execute(first, actor="intern", expected=404)
             execute(first, actor="outsider", expected=404)
-            checks += ["execution_role_denied", "execution_tenant_isolation"]
+            checks += ["execution_hidden_from_unauthorized_actor", "execution_tenant_isolation"]
             if args.browser_check:
                 browser_tmp = Path("tmp/browser-temp").resolve()
                 browser_tmp.mkdir(parents=True, exist_ok=True)

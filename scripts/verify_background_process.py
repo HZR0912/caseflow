@@ -1,7 +1,6 @@
 """Real API/worker hard kills after supplier commits; isolated PostgreSQL and Redis queue."""
 
 import argparse
-import hashlib
 import json
 import os
 import subprocess
@@ -36,18 +35,7 @@ def verify(ctx):
         "OPA_URL": settings.opa_url,
         "MOCKCORP_URL": ctx["mock_url"],
         "EXECUTION_ENCRYPTION_KEY": ctx["args"].api_env["EXECUTION_ENCRYPTION_KEY"],
-        "AUTH_CREDENTIALS": json.dumps(
-            [
-                {
-                    "token_sha256": hashlib.sha256(token.encode()).hexdigest(),
-                    "user_id": actor,
-                    "role": "admin",
-                    "tenant": tenant,
-                }
-                for actor, token in ctx["tokens"].items()
-                if actor in {"requester", "reviewer"}
-            ]
-        ),
+        **ctx["provider_env"],
         "OBSERVATION_ENABLED": "false",
         "PYTHONUTF8": "1",
     }
@@ -108,14 +96,11 @@ def verify(ctx):
         ctx["mock"].kill()
         ctx["mock"].wait(timeout=10)
         mock = ctx["start_mock"]({"/v1/identity/users": ["timeout_after_commit"]}, delay="10")
-        row = request(
-            "POST",
-            "/v1/approval-requests",
-            body={
+        row = ctx["seed_approval"](
+            {
                 "text": DEMO_TEXT.format(repo=ctx["repo"], project=ctx["project"]),
                 "today": TODAY.isoformat(),
             },
-            **{"Idempotency-Key": str(uuid4())},
         )
         request_id = row["id"]
         assert row["status"] == "awaiting_approval"

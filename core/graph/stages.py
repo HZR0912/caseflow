@@ -254,9 +254,7 @@ def frozen_contracts(row, plan, department):
                 "stage_id": "access",
                 "ordinal": 1,
                 "steps": step_bindings(plan),
-                "required_capabilities": (
-                    ["team_lead.approve"] if stop else ["finance.approve"]
-                ),
+                "required_capabilities": (["team_lead.approve"] if stop else ["finance.approve"]),
                 "candidate_scope": {
                     "department_id": department,
                     "exclude_requester": True,

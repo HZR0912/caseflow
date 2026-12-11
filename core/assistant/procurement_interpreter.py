@@ -957,8 +957,12 @@ class ProcurementInterpreter:
                         return None
                     # Legacy fast providers may omit usage. Deep calls must attest to
                     # their actual generation before we accept a proposal or retry it.
-                    if paid and cap > MAX_OUTPUT_TOKENS and not verified_generation_usage(
-                        provider, reply.input_tokens, reply.output_tokens, cap, amount
+                    if (
+                        paid
+                        and cap > MAX_OUTPUT_TOKENS
+                        and not verified_generation_usage(
+                            provider, reply.input_tokens, reply.output_tokens, cap, amount
+                        )
                     ):
                         self._last_error_kind = "model"
                         return None

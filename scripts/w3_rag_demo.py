@@ -23,6 +23,7 @@ if str(ROOT) not in sys.path:
 from core.rag.chunking import load_corpus  # noqa: E402
 from core.rag.citations import verify_citation  # noqa: E402
 from core.rag.embedder import HashingEmbedder  # noqa: E402
+from core.rag.ingest import with_context_prefixes  # noqa: E402
 from core.rag.offline import OfflineIndex  # noqa: E402
 
 POLICIES = ROOT / "data" / "policies"
@@ -42,7 +43,7 @@ def main() -> int:
     args = parser.parse_args()
 
     chunks, docs = load_corpus(POLICIES)
-    index = OfflineIndex(chunks, HashingEmbedder())
+    index = OfflineIndex(with_context_prefixes(chunks), HashingEmbedder())
     failures: list[str] = []
 
     if not args.check:

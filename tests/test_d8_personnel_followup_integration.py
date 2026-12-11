@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -15,7 +14,6 @@ from tests.test_p0_p1_http_closure import auth
 
 __all__ = ["assets", "closed", "opa_server"]
 pytestmark = pytest.mark.integration
-ROOT = Path(__file__).resolve().parents[1]
 
 
 async def test_personnel_feed_rechecks_original_scope_and_serializes_event_commits(assets):
@@ -83,7 +81,7 @@ async def test_personnel_feed_rechecks_original_scope_and_serializes_event_commi
     assert after["fact_version"] == first["fact_version"]
 
 
-async def test_model_disabled_expiry_retains_auditable_grant_and_receipts(closed):
+async def test_model_disabled_expiry_retains_auditable_grant_and_receipts(closed, tmp_path):
     from tests.test_p6_expiry_integration import (
         test_single_permission_expiry_runs_without_second_manager_and_preserves_login as expiry,
     )
@@ -120,7 +118,7 @@ async def test_model_disabled_expiry_retains_auditable_grant_and_receipts(closed
         ).fetchall()
     assert len(grants) == 1 and grants[0]["status"] == "expired"
     assert len([r for r in receipts if r["operation"] == "code.revoke_member"]) == 1
-    output = ROOT / "tmp/d8-20261109/model-off-expiry-business.json"
+    output = tmp_path / "model-off-expiry-business.json"
     output.write_text(
         json.dumps(
             dict(

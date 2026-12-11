@@ -32,9 +32,7 @@ _SPOKEN_REBIND = (
     r"(?:^|[，,；;。]\s*)(?:(?:请|帮我)\s*)?(?:(?:把|将)\s*)?"
     r"(?:这|那)(?:个|一)?\s*席(?:位)?\s*换给\s*[^，,；;。！？!?\s]"
 )
-AFTERCARE_REBIND = re.compile(
-    rf"改绑|换绑|重新绑定|绑错|绑定错|\brebind\b|{_SPOKEN_REBIND}", re.I
-)
+AFTERCARE_REBIND = re.compile(rf"改绑|换绑|重新绑定|绑错|绑定错|\brebind\b|{_SPOKEN_REBIND}", re.I)
 AFTERCARE_REFUND = re.compile(
     r"(?:席位?|许可|订阅).{0,12}(?:退款|退订|退掉)|(?:退款|退订|退掉).{0,12}(?:席位?|许可|订阅)|\brefund\s+(?:a\s+)?seat\b",
     re.I,

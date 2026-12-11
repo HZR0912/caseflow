@@ -2637,7 +2637,7 @@ async def test_r14_transactional_intake_conflict_does_not_call_opa(procurement):
     reservation = created.json()
     request_id = reservation["id"]
     approved = await decide(c, request_id, reservation["plan_hash"], "procurement", "other")
-    assert approved.is_success
+    assert approved.is_success, approved.text
     await interrupted_worker(c, request_id)
     assert await available(c, order) == 1
 

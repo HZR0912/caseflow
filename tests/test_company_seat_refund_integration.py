@@ -35,7 +35,8 @@ async def install_company(c):
     settings = c["holder"][0]
     roster = [
         x.model_copy(update={"token_sha256": sha256(x.user_id.encode()).hexdigest()})
-        if x.user_id != "service" else x
+        if x.user_id != "service"
+        else x
         for x in roster
     ]
     c["holder"][0] = c["api"].state.settings = settings.model_copy(
@@ -43,7 +44,9 @@ async def install_company(c):
     )
     c["subjects"] = {x.user_id: subject_from_credential(x) for x in roster}
     inventory = InventoryService(
-        c["service"], settings.provider_grant_secret.get_secret_value(), "http://provider",
+        c["service"],
+        settings.provider_grant_secret.get_secret_value(),
+        "http://provider",
         client=c["provider"],
     )
     c["api"].dependency_overrides[get_inventory_service] = lambda: inventory
@@ -54,8 +57,15 @@ async def install_company(c):
 
 async def purchase(c, bound):
     quantity = 1 if bound else 2
-    row = ok(await submit(c, [("ci-seat", quantity)], who=BUYER, expected=5500 * quantity,
-                          assignee_ids=[EMP] if bound else []))
+    row = ok(
+        await submit(
+            c,
+            [("ci-seat", quantity)],
+            who=BUYER,
+            expected=5500 * quantity,
+            assignee_ids=[EMP] if bound else [],
+        )
+    )
     ok(await decide(c, row["id"], row["plan_hash"], "procurement", LEAD))
     assert await drive(c, row["id"]) == ("succeeded" if bound else "blocked")
     state = c["store"].snapshot(c["tenant"])
@@ -64,8 +74,9 @@ async def purchase(c, bound):
 
 
 async def request_refund(c, row, order, seats):
-    sid, path, form = await source(c, row, order, who=BUYER, seat_ids=seats,
-                                   unassigned_count=0 if seats else 1)
+    sid, path, form = await source(
+        c, row, order, who=BUYER, seat_ids=seats, unassigned_count=0 if seats else 1
+    )
     if seats:
         # A known inventory eligibility flag must not qualify new rebind receivers.
         options = ok(await discover(c, sid, who=BUYER, intent="seat_rebind"))
@@ -94,10 +105,12 @@ async def settle(c, rid):
     assert await drive(c, rid) == "awaiting_approval"
     ok(await decide(c, rid, plan, "finance", FIN))
     async with c["service"].connection() as conn:
-        gate = await (await conn.execute(
-            "SELECT credential FROM approval_gates WHERE request_id=%s AND gate_id='finance'",
-            (rid,),
-        )).fetchone()
+        gate = await (
+            await conn.execute(
+                "SELECT credential FROM approval_gates WHERE request_id=%s AND gate_id='finance'",
+                (rid,),
+            )
+        ).fetchone()
     grant = c["service"].cipher.open_grant(
         gate["credential"], tenant=c["tenant"], request_id=rid, plan_hash=plan
     )
@@ -130,8 +143,9 @@ async def test_company_b2(procurement):
     view = ok(await projection(c, rid, who=FIN))["cases"][0]["stops"][0]
     assert view["can_handle_stop"] and view["handle_url"] == url
     finance = c["subjects"][FIN]
-    saved_settings = credentials(c, FIN, capabilities=[x for x in finance.capabilities
-                                                        if x != "finance.preview_balance"])
+    saved_settings = credentials(
+        c, FIN, capabilities=[x for x in finance.capabilities if x != "finance.preview_balance"]
+    )
     await todo(c, rid, None)
     assert not ok(await projection(c, rid, who=FIN))["cases"][0]["stops"][0]["can_handle_stop"]
     assert (await c["client"].get(url, headers=auth(FIN))).status_code == 403
@@ -152,9 +166,12 @@ async def test_company_b2(procurement):
     [review] = ok(await projection(c, rid, who=FIN))["reviews"]
     assert review["can_resolve"] and review["status"] == "manual_review_required"
     async with c["service"].connection() as conn:
-        owner = await (await conn.execute(
-            "SELECT owner_id FROM procurement_manual_reviews WHERE id=%s", (review["review_id"],)
-        )).fetchone()
+        owner = await (
+            await conn.execute(
+                "SELECT owner_id FROM procurement_manual_reviews WHERE id=%s",
+                (review["review_id"],),
+            )
+        ).fetchone()
     assert owner["owner_id"] == FIN
     assert review["version"] == 1 and review["cap_cents"] == 5500
     await todo(c, rid, {"pending_stops": 0, "pending_reviews": 1})
@@ -170,14 +187,22 @@ async def test_company_b2(procurement):
     assert not state["seats"][seat]["active"]
     assert len(state["refunds"]) == 1
     async with c["service"].connection() as conn:
-        submission = await (await conn.execute(
-            "SELECT session_id FROM assistant_submissions WHERE request_id=%s", (rid,)
-        )).fetchone()
+        submission = await (
+            await conn.execute(
+                "SELECT session_id FROM assistant_submissions WHERE request_id=%s", (rid,)
+            )
+        ).fetchone()
     sid = submission["session_id"]
     rebind = await post(
-        c, f"/v1/assistant/conversations/{sid}/seat-rebind/preview",
-        {"request_id": rid, "order_id": order, "seat_id": seat,
-         "receiver_person_id": "employee_02", "reason": "Reassign"},
+        c,
+        f"/v1/assistant/conversations/{sid}/seat-rebind/preview",
+        {
+            "request_id": rid,
+            "order_id": order,
+            "seat_id": seat,
+            "receiver_person_id": "employee_02",
+            "reason": "Reassign",
+        },
         who=BUYER,
     )
     assert rebind.status_code == 409, rebind.text

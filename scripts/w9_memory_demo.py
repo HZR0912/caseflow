@@ -22,6 +22,7 @@ def scenario(
     repo,
     project,
     start_mock,
+    seed_approval,
     start_api,
     api,
     mock,
@@ -148,7 +149,7 @@ def scenario(
         "use_organization": True,
     }
     body = {"text": "请准备入职环境", "today": "2026-10-25", "memory": selection}
-    row = request("POST", "/v1/approval-requests", body=body, **{"Idempotency-Key": str(uuid4())})
+    row = seed_approval(body)
     assert row["status"] == "awaiting_approval", row
     sources = {r["field"]: r["source"] for r in row["snapshot"]["memory_context"]["sources"]}
     assert sources["employees"] == "session" and sources["permission"] == "preference"
@@ -179,7 +180,10 @@ def scenario(
         request("GET", prefix + "/history?department_id=frontend")["items"][0]["request_id"]
         == row["id"]
     )
-    assert request("GET", prefix + "/history", actor="reviewer")["items"] == []
+    assert (
+        request("GET", prefix + "/history", actor="reviewer")["items"][0]["request_id"] == row["id"]
+    )
+    assert request("GET", prefix + "/history", actor="employee")["items"] == []
     checks += [
         "memory_changes_do_not_mutate_approved_plan",
         "original_plan_executes_and_scoped_history",
@@ -293,7 +297,7 @@ def main():
     parser.add_argument("--port", type=int, default=18000)
     parser.add_argument("--output", default="tmp/w9-check.json")
     with suppress(KeyboardInterrupt):
-        run(parser.parse_args(), scenario=scenario)
+        run(parser.parse_args(), scenario=scenario, seed_organization=False)
 
 
 if __name__ == "__main__":

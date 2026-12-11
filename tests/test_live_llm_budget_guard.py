@@ -139,7 +139,8 @@ async def perform(guard, handler, parent, *, source="model", direct=False, wire_
                             "Authorization": "Bearer " + SECRET,
                             "x-ignored": SECRET,
                         },
-                        json={"model": MODEL, "max_tokens": 100, "messages": [SECRET]} | (
+                        json={"model": MODEL, "max_tokens": 100, "messages": [SECRET]}
+                        | (
                             {"response_format": {"type": "json_object"}}
                             if wire_options is None
                             else wire_options

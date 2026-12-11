@@ -15,6 +15,9 @@ from core.graph.approval import ApprovalDecision
 from core.graph.approval_service import ApprovalError, ApprovalService
 from core.graph.onboarding import PlanningRequest
 from core.graph.workflow import PolicyEvidence, build_planning_graph
+from core.memory.models import OrganizationWrite
+from core.memory.organization import OrganizationService
+from core.memory.service import MemoryService
 from core.policy.opa_client import PolicyClient, PolicyQuery, PolicyResource, PolicySubject
 from core.tools.execution import ExecutionService, RetryPolicy
 from core.tools.gateway import classify
@@ -218,7 +221,19 @@ async def run_case(
                     else:
                         row["errors"].append("unapproved_execution_was_allowed")
                 else:
-                    reviewer = PolicySubject(id="eval-reviewer", role="admin", tenant=tenant)
+                    reviewer = PolicySubject(id="eval-reviewer", role="team_lead", tenant=tenant)
+                    await OrganizationService(MemoryService(approvals)).put(
+                        PolicySubject(id="eval-setup", role="admin", tenant=tenant),
+                        OrganizationWrite(
+                            expected_version=0,
+                            departments=[{"id": "eng", "name": "Engineering"}],
+                            members=[
+                                {"id": reviewer.id, "department_id": "eng", "is_lead": True},
+                                {"id": owner.id, "department_id": "eng", "manager_id": reviewer.id},
+                            ],
+                            systems=[],
+                        ),
+                    )
                     await approvals.decide(
                         approval["id"],
                         ApprovalDecision(

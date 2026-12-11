@@ -657,8 +657,10 @@ def ground_line_adds(proposal, text, prior, catalog):
                 )
             else:
                 changed.append(op)
-        elif isinstance(op, UpdateLineOp) and op.new_item_id is not None and (
-            op.new_item_id not in ids or op.new_item_id not in matched_ids
+        elif (
+            isinstance(op, UpdateLineOp)
+            and op.new_item_id is not None
+            and (op.new_item_id not in ids or op.new_item_id not in matched_ids)
         ):
             return TurnProposal(schema_version=2, ops=[ConversationalOp(op="clarify_needed")])
         else:

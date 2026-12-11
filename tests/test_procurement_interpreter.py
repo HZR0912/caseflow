@@ -869,9 +869,7 @@ def test_legacy_interpretation_upgrade_actions(action, additional_fields, op_tag
 
 
 @pytest.mark.parametrize("mode", ["guessed-model", "rules-fallback"])
-async def test_procurement_intake_rejects_fictional_skus_and_completes_purpose(
-    monkeypatch, mode
-):
+async def test_procurement_intake_rejects_fictional_skus_and_completes_purpose(monkeypatch, mode):
     from contextlib import asynccontextmanager
     from types import SimpleNamespace
     from unittest.mock import AsyncMock, Mock
@@ -970,9 +968,7 @@ async def test_procurement_intake_rejects_fictional_skus_and_completes_purpose(
     assert not any(line.get("item_id") for line in first["requirement"].get("lines") or [])
 
     second = await assistant.procurement_intake(
-        ProcurementIntake(
-            content="先买后分配，采购2席未知超算软件，用于研发构建。", unified=True
-        ),
+        ProcurementIntake(content="先买后分配，采购2席未知超算软件，用于研发构建。", unified=True),
         subject,
         service,
         None,

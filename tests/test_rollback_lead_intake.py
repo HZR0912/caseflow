@@ -275,6 +275,7 @@ async def test_unknown_products_never_substitute_ci_seat_and_affirmative_never_s
     c = procurement
     before = await effects(c)
     if scripted:
+
         def guess_script(context):
             text = context["utterance"]
             if "CI 并发席位" in text or "未知超算软件" in text:
@@ -305,9 +306,7 @@ async def test_unknown_products_never_substitute_ci_seat_and_affirmative_never_s
     assert not first["requirement"].get("item_id")
     assert not any(line.get("item_id") for line in first["requirement"].get("lines") or [])
 
-    second = await intake(
-        c, "先买后分配，采购2席未知超算软件，用于研发构建。", unified=unified
-    )
+    second = await intake(c, "先买后分配，采购2席未知超算软件，用于研发构建。", unified=unified)
     assert second["status"] == "clarify", second
     assert second["ask"]["type"] == "item", second
     assert "ci-seat" in {opt["value"] for opt in second["ask"]["options"]}

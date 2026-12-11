@@ -300,14 +300,20 @@ async def test_spoken_distributive_model_proposal(monkeypatch):
     service = SimpleNamespace(
         approvals=SimpleNamespace(on_connection=lambda conn: conn), adapters=SimpleNamespace()
     )
-    proposal = TurnProposal.model_validate({
-        "schema_version": 2,
-        "ops": [
-            {"op": "add_line", "item_id": "ci-seat", "quantity": 2,
-             "recipients": ["林澈", "周宁"]},
-            {"op": "set_draft_meta", "purpose": "跑流水线"},
-        ],
-    })
+    proposal = TurnProposal.model_validate(
+        {
+            "schema_version": 2,
+            "ops": [
+                {
+                    "op": "add_line",
+                    "item_id": "ci-seat",
+                    "quantity": 2,
+                    "recipients": ["林澈", "周宁"],
+                },
+                {"op": "set_draft_meta", "purpose": "跑流水线"},
+            ],
+        }
+    )
     state, reply, readonly = await process(
         service,
         SimpleNamespace(id="lead"),
@@ -321,7 +327,9 @@ async def test_spoken_distributive_model_proposal(monkeypatch):
     assert state["purpose"] == "跑流水线"
     (line,) = state["lines"]
     assert (line["item_id"], line["quantity"], line["assignee_ids"]) == (
-        "ci-seat", 2, ["employee_01", "employee_02"]
+        "ci-seat",
+        2,
+        ["employee_01", "employee_02"],
     )
 
 
@@ -342,12 +350,13 @@ async def test_spoken_deferred_purchase_returns_reply_without_model(procurement)
     result = ok(await turn(procurement, sid, 0, text, WHO))
     state = result["requirement_state"]
     assert state["deferred_assignment"] is True
-    assert (state["item_id"], state["quantity"], state["purpose"]) == (
-        "ci-seat", 2, "下季度跑构建"
-    )
+    assert (state["item_id"], state["quantity"], state["purpose"]) == ("ci-seat", 2, "下季度跑构建")
     assert result["procurement_reply"]
-    updated = ok(await turn(procurement, sid, result["version"],
-                            "改一下用处，写成下季度持续集成流水线吧。", WHO))
+    updated = ok(
+        await turn(
+            procurement, sid, result["version"], "改一下用处，写成下季度持续集成流水线吧。", WHO
+        )
+    )
     assert updated["requirement_state"]["purpose"] == "下季度持续集成流水线"
     assert updated["procurement_reply"]
 

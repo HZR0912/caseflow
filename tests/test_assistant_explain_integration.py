@@ -22,13 +22,19 @@ def complete_script():
                 {"tool": "people", "query": "emp"},
             ],
         },
-        {"intent": "procurement", "queries": [{"tool": "quote", "ref": "e1.0", "quantity": 1}]},
+        {"intent": "procurement", "queries": [{"tool": "licenses", "ref": "e1.0"}]},
         {
             "intent": "procurement",
             "candidate": {
-                "action": "prepare_procurement",
-                "evidence": ["e1.0", "e2.0", "e3.0"],
-                "lines": [{"item": "e1.0", "quantity": 1, "people": ["e2.0"], "quote": "e3.0"}],
+                "action": "request_quote",
+                "evidence": ["e1.0", "e2.0", "e3"],
+                "lines": [{"item": "e1.0", "quantity": 1, "people": ["e2.0"], "licenses": []}],
+            },
+            "procurement_goal": {
+                "items": ["e1.0"],
+                "people": ["e2.0"],
+                "quantity_text": "1 席",
+                "purpose_text": "研发",
             },
             "facts": [{"field": "purpose", "source": "user", "source_field": "purpose"}],
         },
@@ -42,8 +48,11 @@ async def test_complete_explanation_and_persistent_safe_summaries(procurement, m
     sid = await new(c, "procurement")
     model = ScriptedModel(complete_script())
     install(c, model)
-    body = await input_turn(c, sid, content="为 emp 采购一席，用于研发", facts={"purpose": "研发"})
+    body = await input_turn(
+        c, sid, content="为 emp 采购 1 席 ci-seat，用于研发", facts={"purpose": "研发"}
+    )
     value = await run(c, sid, body)
+    assert value["result"]["reason"] is None, value["result"]["reason"]
     assert value["status"] == "completed", value
     explanation = value["result"]["explanation"]
     assert explanation["kind"] == "complete"

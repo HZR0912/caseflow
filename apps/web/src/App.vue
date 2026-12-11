@@ -624,10 +624,15 @@ async function syncRoute() {
     history.replaceState(null, "", routeHash(next));
   route.value = next;
 }
-async function revalidatePage(handoff?: NonNullable<typeof silentAssistantHandoff>) {
+async function revalidatePage(
+  handoff?: NonNullable<typeof silentAssistantHandoff>,
+  memoryFromSettings = false,
+) {
   if (!identity.value || connecting) return;
   const revalidation = ++revalidationGeneration;
-  ++sessionGeneration;
+  const session = ++sessionGeneration;
+  const previousCapabilities = capabilities.value;
+  const chosenMemory = memoryFromSettings ? memorySelection.value : undefined;
   assistantEntryEpoch.value++;
   detachSilentCapabilitiesForHandoff(handoff);
   resetEventAccess();
@@ -642,8 +647,17 @@ async function revalidatePage(handoff?: NonNullable<typeof silentAssistantHandof
   formKey.value++;
   try {
     await refresh({ silent: false });
-    if (revalidation === revalidationGeneration && identity.value)
+    if (revalidation === revalidationGeneration && identity.value) {
+      if (
+        chosenMemory &&
+        session === sessionGeneration &&
+        canCreate.value &&
+        JSON.stringify(previousCapabilities) === JSON.stringify(capabilities.value)
+      ) {
+        memorySelection.value = chosenMemory;
+      }
       saveView(identity.value.tenant, identity.value.id, interfaceView.value);
+    }
   } catch (e: any) {
     if (revalidation === revalidationGeneration) {
       if (capabilitiesState.value === "loading" && !activeCapabilitiesRequest)
@@ -854,7 +868,7 @@ const personnelHandoff = ref<{
 watch(route, (page, prior) => {
   const handoff = silentAssistantHandoff?.page === page ? silentAssistantHandoff : undefined;
   silentAssistantHandoff = undefined;
-  void revalidatePage(handoff);
+  void revalidatePage(handoff, prior === "settings" && page === "new");
   fieldIssues.value = [];
   if (["home", "new"].includes(prior) && !["home", "new"].includes(page)) {
     formKey.value++;

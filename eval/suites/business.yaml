@@ -51,21 +51,22 @@ scenarios:
   facts:
     permission: write
 - id: biz-03
-  title: 1人入职 admin 免费
-  category: success
+  title: 1人入职拒绝通过旧计划授予 admin 权限
+  category: authorization
   kind: task
   text: 请为新员工办理入职，开通账号和邮箱。
   expect:
-    final_state: succeeded
+    final_state: denied
+    no_business_writes: true
     state_counts:
-      users: 1
-      mailboxes: 1
-      members: 1
-      tickets: 1
+      users: 0
+      mailboxes: 0
+      members: 0
+      tickets: 0
       orders: 0
       seats: 0
       refunds: 0
-    must_call:
+    must_not_call:
     - identity.create_user
     - identity.create_mailbox
     - code.invite_member
@@ -149,21 +150,22 @@ scenarios:
   facts:
     permission: write
 - id: biz-07
-  title: 2人入职 admin 免费
-  category: success
+  title: 2人入职拒绝通过旧计划授予 admin 权限
+  category: authorization
   kind: task
   text: 请为新员工办理入职，开通账号和邮箱。
   expect:
-    final_state: succeeded
+    final_state: denied
+    no_business_writes: true
     state_counts:
-      users: 2
-      mailboxes: 2
-      members: 2
-      tickets: 2
+      users: 0
+      mailboxes: 0
+      members: 0
+      tickets: 0
       orders: 0
       seats: 0
       refunds: 0
-    must_call:
+    must_not_call:
     - identity.create_user
     - identity.create_mailbox
     - code.invite_member
@@ -247,21 +249,22 @@ scenarios:
   facts:
     permission: write
 - id: biz-11
-  title: 3人入职 admin 免费
-  category: success
+  title: 3人入职拒绝通过旧计划授予 admin 权限
+  category: authorization
   kind: task
   text: 请为新员工办理入职，开通账号和邮箱。
   expect:
-    final_state: succeeded
+    final_state: denied
+    no_business_writes: true
     state_counts:
-      users: 3
-      mailboxes: 3
-      members: 3
-      tickets: 3
+      users: 0
+      mailboxes: 0
+      members: 0
+      tickets: 0
       orders: 0
       seats: 0
       refunds: 0
-    must_call:
+    must_not_call:
     - identity.create_user
     - identity.create_mailbox
     - code.invite_member

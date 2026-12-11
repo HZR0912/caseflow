@@ -44,7 +44,8 @@ async def test_business_projection_is_same_for_requester_and_qualified_reviewer(
 async def test_private_conversation_never_leaks_through_business_api(procurement, privacy_change):
     c = procurement
     q = ok(await quote(c, "ci-seat", 1))
-    sid, p = await proposal(c, [{"item_id": "ci-seat", "quantity": 1, "quote": q["quote"]}], 5500)
+    lines = [{"item_id": "ci-seat", "quantity": 1, "assignee_ids": ["emp"], "quote": q["quote"]}]
+    sid, p = await proposal(c, lines, 5500)
     private = "仅私人会话可见_d7_" + uuid4().hex
     # A private note predating the confirmed proposal, kept out of all business fields.
     view = ok(await c["client"].get(BASE + "/" + sid, headers=auth("emp")))
@@ -59,7 +60,7 @@ async def test_private_conversation_never_leaks_through_business_api(procurement
     request = dict(
         text="采购",
         purpose="设计研发工具",
-        lines=[{"item_id": "ci-seat", "quantity": 1, "quote": q["quote"]}],
+        lines=lines,
         expected_total_cents=5500,
     )
     p = ok(

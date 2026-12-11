@@ -192,6 +192,7 @@ try {
       );
       await page.getByRole("checkbox", { name: /我确认此服务端计划/ }).check();
     } else {
+      if (input.action === "submit" && !input.useMemory) await openCreate();
       await page
         .locator(".personnel-picker input[type=checkbox]:visible")
         .first()

@@ -86,7 +86,8 @@ P95 用所有试验耗时的 nearest-rank，包含单例准备、业务与收据
 
 ## 基线与 CI
 
-基线固定为 `eval/baselines/rules-v1.json`。正常运行只读取基线；输出与基线路径相同
+当前基线为 `eval/baselines/rules-v1.1.json`，旧基线 `rules-v1.json` 保留用于历史复核。
+正常运行只读取基线；输出与基线路径相同
 （包括 HTML/JSONL 同名冲突）会被拒绝，异常处理也不能覆盖它。
 场景、制度语料、Rego 策略 SHA-256，以及 profile/protocol/repeats 必须相同。
 OPA 启动后还会核对实时加载的策略全文，旧策略不能冒充当前代码。

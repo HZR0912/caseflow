@@ -501,9 +501,10 @@ async def request_projection(service, subject, rid):
         for case in cases:
             view = await _subject_summary(conn, service, subject, case)
             for stop in view["stops"]:
-                stop["can_handle_stop"] = (
-                    stop["status"] == "pending_asset_review"
-                    and await _can_handle_stop(conn, service, subject, case["id"], stop["seat_id"])
+                stop["can_handle_stop"] = stop[
+                    "status"
+                ] == "pending_asset_review" and await _can_handle_stop(
+                    conn, service, subject, case["id"], stop["seat_id"]
                 )
                 if stop["can_handle_stop"]:
                     stop["handle_url"] = (

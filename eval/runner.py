@@ -26,7 +26,7 @@ from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 ROOT = Path(__file__).resolve().parents[1]
-BASELINE = ROOT / "eval/baselines/rules-v1.json"
+BASELINE = ROOT / "eval/baselines/rules-v1.1.json"
 
 
 def suites():

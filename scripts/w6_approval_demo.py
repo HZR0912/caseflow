@@ -18,6 +18,7 @@ import httpx
 import psycopg
 from apps.api.settings import get_settings
 from apps.mockcorp.models import MockSettings
+from apps.mockcorp.service import MockCorp
 from apps.mockcorp.store import PostgresStore
 
 from scripts.onboarding_demo_fixture import onboarding_demo_database, seed_onboarding_resources
@@ -30,6 +31,62 @@ def available_port():
         return sock.getsockname()[1]
 
 
+def seed_demo_resource(store, tenant, operation, body):
+    supplier = MockCorp(store, store.settings)
+    result = supplier.execute(tenant, operation, body, key=uuid4().hex)
+    assert result.status == 201, result.body
+    return result.body["result"]["id"]
+
+
+def demo_organization(repo, project):
+    return {
+        "expected_version": 0,
+        "departments": [{"id": "eng", "name": "Engineering"}],
+        "members": [
+            {"id": "reviewer", "department_id": "eng", "is_lead": True},
+            {"id": "requester", "department_id": "eng", "manager_id": "reviewer"},
+        ],
+        "systems": [
+            {"department_id": "eng", "kind": kind, "resource_id": value, "owner_id": "reviewer"}
+            for kind, value in (
+                ("email_domain", "example.com"),
+                ("repo_id", repo),
+                ("project_id", project),
+            )
+        ],
+    }
+
+
+def demo_provider_env(tenant, credentials):
+    token = uuid4().hex
+    service = {
+        "token_sha256": hashlib.sha256(token.encode()).hexdigest(),
+        "user_id": "svc:mockcorp",
+        "role": "system_executor",
+        "tenant": tenant,
+    }
+    return {
+        "AUTH_CREDENTIALS": json.dumps([*credentials, service]),
+        "PROVIDER_SERVICE_IDENTITY": token,
+        "PROVIDER_GRANT_SECRET": uuid4().hex + uuid4().hex,
+        "MOCKCORP_TRANSPORT": "http",
+    }
+
+
+def seed_legacy_approval(env, credential, body, *, key=None):
+    fixture = {"credential": credential, "body": body, "key": key or str(uuid4())}
+    result = subprocess.run(
+        [sys.executable, "-m", "scripts.legacy_approval_fixture"],
+        input=json.dumps(fixture),
+        env=env,
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+    )
+    return json.loads(result.stdout)
+
+
 def cleanup(url, tenant):
     with psycopg.connect(url) as conn:
         ids = conn.execute("SELECT id FROM approval_requests WHERE tenant=%s", (tenant,)).fetchall()
@@ -38,6 +95,8 @@ def cleanup(url, tenant):
                 conn.execute(f"DELETE FROM {table} WHERE thread_id=%s", ("approval:" + request_id,))
         conn.execute("DELETE FROM approval_requests WHERE tenant=%s", (tenant,))
         for table in ("mockcorp_receipts", "mockcorp_oplog", "mockcorp_state"):
+            conn.execute(f"DELETE FROM {table} WHERE tenant=%s", (tenant,))
+        for table in ("org_systems", "org_members", "org_departments", "org_versions"):
             conn.execute(f"DELETE FROM {table} WHERE tenant=%s", (tenant,))
 
 
@@ -54,7 +113,7 @@ def _run_in_database(args, settings):
         {
             "token_sha256": hashlib.sha256(token.encode()).hexdigest(),
             "user_id": actor,
-            "role": "intern" if actor == "intern" else "admin",
+            "role": {"intern": "intern", "reviewer": "team_lead"}.get(actor, "admin"),
             "tenant": tenant + "-other" if actor == "outsider" else tenant,
         }
         for actor, token in tokens.items()
@@ -66,7 +125,7 @@ def _run_in_database(args, settings):
         **os.environ,
         "DATABASE_URL": settings.database_url,
         "OPA_URL": settings.opa_url,
-        "AUTH_CREDENTIALS": json.dumps(credentials),
+        **demo_provider_env(tenant, credentials),
         "MOCKCORP_URL": mock_url,
         "PLANNING_PROVIDERS": "[]",
         "PYTHONUTF8": "1",
@@ -126,19 +185,16 @@ def _run_in_database(args, settings):
                     )
                 return response.json()
 
+            request("PUT", "/v1/memory/organization", body=demo_organization(repo, project))
             payload = {
                 "text": DEMO_TEXT.format(repo=repo, project=project),
                 "today": TODAY.isoformat(),
             }
             before = store.snapshot(tenant)
             key = str(uuid4())
-            first = request(
-                "POST", "/v1/approval-requests", body=payload, **{"Idempotency-Key": key}
-            )
+            first = seed_legacy_approval(env, tokens["requester"], payload, key=key)
             assert first["status"] == "awaiting_approval" and first["interrupted"], first
-            second = request(
-                "POST", "/v1/approval-requests", body=payload, **{"Idempotency-Key": str(uuid4())}
-            )
+            second = seed_legacy_approval(env, tokens["requester"], payload)
             base = "/v1/approval-requests/" + first["id"]
             print(f"[interrupt] {first['id']} · next={first['next']} · 12 步预演已冻结", flush=True)
             original_pid = api.pid
@@ -185,7 +241,7 @@ def _run_in_database(args, settings):
                 "operation_id": str(uuid4()),
             }
             request("POST", base + "/decision", body=command, expected=403)
-            request("POST", base + "/decision", actor="intern", body=command, expected=403)
+            request("POST", base + "/decision", actor="intern", body=command, expected=404)
             request("GET", base, actor="outsider", expected=404)
             request(
                 "POST",
@@ -196,7 +252,7 @@ def _run_in_database(args, settings):
             )
             checks += [
                 "self_approval_403",
-                "unauthorized_403",
+                "unauthorized_request_hidden_404",
                 "cross_tenant_404",
                 "stale_plan_409",
             ]

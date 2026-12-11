@@ -94,9 +94,7 @@ BUDGET = re.compile(
     rf"(?<![^，。；！？,;!?\n])\s*最多(?=\s*{MONEY.pattern})"
 )
 _PURPOSE_REPLACE = r"(?:把|将)\s*(?:用途|用处)\s*(?:换[成为]|替换[成为])"
-_PURPOSE_REPLACE_FALLBACK = (
-    r"(?:改|修改)(?:一下)?\s*(?:用途|用处)\s*[，,]\s*(?:写成|改成|改为)"
-)
+_PURPOSE_REPLACE_FALLBACK = r"(?:改|修改)(?:一下)?\s*(?:用途|用处)\s*[，,]\s*(?:写成|改成|改为)"
 _SPOKEN_DEFER = re.compile(
     r"(?:名单|使用人|人员)\s*(?:我)?\s*(?:下周|稍后|之后|以后)\s*再(?:给|定|补)"
     r"[，,]\s*先(?:别|不要)分(?:配)?给个人"
@@ -289,11 +287,13 @@ def requirement_update(text, previous=None, *, started=False):
         state["self_reference"] = True
     if _DEFERRED_NEGATION.search(text):
         state["deferred_assignment"] = False
-    elif _SPOKEN_DEFER.search(text) or re.search(
-        r"先买后分配|先买.{0,25}(?:后|再)(?:分配|指定)", text
-    ) or (
-        re.search(r"(?:现在|先|立即)(?:购买|采购|买)", text)
-        and re.search(r"(?:人员|接收人|使用人).{0,8}(?:下周|稍后|之后|以后|再定|待定)", text)
+    elif (
+        _SPOKEN_DEFER.search(text)
+        or re.search(r"先买后分配|先买.{0,25}(?:后|再)(?:分配|指定)", text)
+        or (
+            re.search(r"(?:现在|先|立即)(?:购买|采购|买)", text)
+            and re.search(r"(?:人员|接收人|使用人).{0,8}(?:下周|稍后|之后|以后|再定|待定)", text)
+        )
     ):
         state["deferred_assignment"] = True
     elif re.search(r"名单已齐|人员已定|先指定(?:接收人|人员|使用人)", text):

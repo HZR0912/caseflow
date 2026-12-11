@@ -133,7 +133,8 @@ _EACH_WORDS = r"每(?:个)?人(?:\s*(?:分别|各自|各))?|各自|各|分别"
 _DISTRIBUTIVE_REFERENCE = re.compile(r"每(?:个)?人|各自")
 _DISTRIBUTIVE_ANTECEDENT = re.compile(
     rf"(?P<names>.+?)\s*(?P<count>{NUMBER})\s*(?:个?人|位)\s*都(?:要|需要)\s*"
-    r"(?:跑|运行)\s*(?:CI\s*|持续集成)?(?:流水线|构建|测试)", re.I
+    r"(?:跑|运行)\s*(?:CI\s*|持续集成)?(?:流水线|构建|测试)",
+    re.I,
 )
 _ALLOCATION_EACH = rf"(?:(?P<each>{_EACH_WORDS})\s*)?"
 _RECIPIENT_JOIN_TAIL = re.compile(r"(?:以及|还有|和|与|及|跟|[、,/+])\s*$")
@@ -1400,11 +1401,7 @@ def explicit_purpose(text: str) -> str | None:
         rf"\s*(?:请|麻烦)?\s*{_PURPOSE_REPLACE_FALLBACK}\s*([^，,。；;！？!?]+)[。！!]?", text
     ):
         value = match[1].strip().removesuffix("吧").strip()
-        if (
-            value
-            and not _PURPOSE_NONASSERTION.match(value)
-            and not _PURPOSE_QUESTION.search(value)
-        ):
+        if value and not _PURPOSE_NONASSERTION.match(value) and not _PURPOSE_QUESTION.search(value):
             return value[:200] if not is_self_use_only_purpose(value) else None
     parts = re.split(rf"({_CLAUSES.pattern})", text)
     purpose = None

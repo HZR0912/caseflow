@@ -10,6 +10,8 @@ from scripts import procurement_conversation_acceptance as acceptance
 from scripts import procurement_conversation_acceptance_tester as tester
 from scripts.procurement_formal_budget import guard_product, journal, reserve
 
+from tests.formal_suite_fixture import suite_paths_with_synthetic_core
+
 
 def test_v2_settings_load_without_export_and_redact_errors(monkeypatch):
     monkeypatch.delenv("PLANNING_PROVIDERS", raising=False)
@@ -38,9 +40,9 @@ def test_v2_settings_load_without_export_and_redact_errors(monkeypatch):
     assert exc.value.__suppress_context__
 
 
-def test_second_bank_has_its_own_frozen_goals_and_requires_all_core_cases():
+def test_second_bank_has_its_own_frozen_goals_and_requires_all_core_cases(tmp_path):
     ids = acceptance.planned_ids("formal-v2", "model-enabled", [])
-    paths = acceptance.suite_paths("formal-v2")
+    paths = suite_paths_with_synthetic_core("formal-v2", tmp_path)
     cases, hashes = acceptance.load_suite(paths)
     assert set(cases) == set(ids) and len(ids) == 18
     assert not set(acceptance.RETAINED_IDS).intersection(ids)

@@ -12,6 +12,8 @@ from scripts import procurement_conversation_acceptance_tester as tester
 from scripts.procurement_conversation_acceptance_services import bind_service_socket
 from scripts.procurement_formal_budget import guard_product, journal, reserve
 
+from tests.formal_suite_fixture import suite_paths_with_synthetic_core
+
 
 def test_v4_planned_ids_require_full_model_enabled_suite():
     ids = acceptance.planned_ids("formal-v4", "model-enabled", [])
@@ -22,8 +24,8 @@ def test_v4_planned_ids_require_full_model_enabled_suite():
         acceptance.planned_ids("formal-v4", "model-enabled", ["C01"])
 
 
-def test_v4_fixture_schema_distribution_and_zero_overlap_with_d_e_f():
-    paths = acceptance.suite_paths("formal-v4")
+def test_v4_fixture_schema_distribution_and_zero_overlap_with_d_e_f(tmp_path):
+    paths = suite_paths_with_synthetic_core("formal-v4", tmp_path)
     assert set(paths) == {"core", "retained_v4"}
     fixture = json.loads(paths["retained_v4"].read_text(encoding="utf-8"))
     assert [case["id"] for case in fixture] == [f"G{n:02}" for n in range(1, 13)]

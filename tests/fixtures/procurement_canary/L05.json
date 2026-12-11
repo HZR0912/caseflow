@@ -1,0 +1,84 @@
+{
+  "case": "L05",
+  "actor": "intern",
+  "flow": "dynamic-other-business-route",
+  "result": "passed",
+  "failure": null,
+  "rounds": [
+    {
+      "op": "open",
+      "input_sha256": null,
+      "asked_sha256": null,
+      "ok": true,
+      "network": [
+        { "method": "GET", "path": "/v1/workspace/capabilities", "status": 200, "result": null }
+      ],
+      "ui": {
+        "sid": null, "request": null, "bundle": null, "proposal": null,
+        "can_submit": false, "entry": true, "errors": 0, "external": 0,
+        "purpose_sha256": null, "lines": [], "signals": [], "prompts_sha256": [],
+        "text_sha256": null, "budget_cents": null
+      },
+      "before": {
+        "balance_cents": 0, "ledger_cents": 0, "purchases": 0, "seats": 0, "receipts": 0,
+        "quotes": 0, "supplier_sha256": null, "orders": [], "delivered_people": [],
+        "requests": [], "tables": []
+      },
+      "after": {
+        "balance_cents": 0, "ledger_cents": 0, "purchases": 0, "seats": 0, "receipts": 0,
+        "quotes": 0, "supplier_sha256": null, "orders": [], "delivered_people": [],
+        "requests": [], "tables": []
+      },
+      "requirement": null,
+      "workspace": null,
+      "conversation_version": null,
+      "workspace_version": null,
+      "capabilities": { "responses": 1, "expected_aborts": 0, "unexpected_status_zero": 0 }
+    },
+    {
+      "op": "send",
+      "input_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "asked_sha256": null,
+      "ok": true,
+      "network": [
+        { "method": "POST", "path": "/v1/assistant/procurement-intake", "status": 200, "result": null }
+      ],
+      "ui": {
+        "sid": null, "request": null, "bundle": null, "proposal": null,
+        "can_submit": false, "entry": true, "errors": 0, "external": 0,
+        "purpose_sha256": null, "lines": [], "signals": [], "prompts_sha256": [],
+        "text_sha256": null, "budget_cents": null
+      },
+      "before": {
+        "balance_cents": 0, "ledger_cents": 0, "purchases": 0, "seats": 0, "receipts": 0,
+        "quotes": 0, "supplier_sha256": null, "orders": [], "delivered_people": [],
+        "requests": [], "tables": []
+      },
+      "after": {
+        "balance_cents": 0, "ledger_cents": 0, "purchases": 0, "seats": 0, "receipts": 0,
+        "quotes": 0, "supplier_sha256": null, "orders": [], "delivered_people": [],
+        "requests": [], "tables": []
+      },
+      "requirement": null,
+      "workspace": null,
+      "conversation_version": null,
+      "workspace_version": null,
+      "capabilities": { "responses": 0, "expected_aborts": 0, "unexpected_status_zero": 0 }
+    },
+    {
+      "op": "teardown",
+      "input_sha256": null,
+      "asked_sha256": null,
+      "ok": true,
+      "network": [],
+      "ui": null,
+      "before": null,
+      "after": null,
+      "requirement": null,
+      "workspace": null,
+      "conversation_version": null,
+      "workspace_version": null,
+      "capabilities": { "responses": 0, "expected_aborts": 0, "unexpected_status_zero": 0 }
+    }
+  ]
+}

@@ -86,7 +86,9 @@ P95 用所有试验耗时的 nearest-rank，包含单例准备、业务与收据
 
 ## 基线与 CI
 
-当前基线为 `eval/baselines/rules-v1.1.json`，旧基线 `rules-v1.json` 保留用于历史复核。
+当前基线为 `eval/baselines/rules-v1.2.json`；`rules-v1.json` 和 `rules-v1.1.json` 保留用于历史复核。
+采购 V2 退款授权规则更新了 Rego 策略指纹（`policy_digest`）；场景与制度语料未变，
+因此用当前策略重新采集并验证了基线。
 正常运行只读取基线；输出与基线路径相同
 （包括 HTML/JSONL 同名冲突）会被拒绝，异常处理也不能覆盖它。
 场景、制度语料、Rego 策略 SHA-256，以及 profile/protocol/repeats 必须相同。

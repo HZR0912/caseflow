@@ -5,7 +5,6 @@ import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const require = createRequire(new URL('../apps/web/package.json', import.meta.url));
-const { chromium } = require('@playwright/test');
 const hash = text => createHash('sha256').update(text).digest('hex');
 let browser, origin, entry, context, page, bundle;
 let calls = [], pending = new Set(), tasks = [], errors = 0, external = 0;
@@ -547,6 +546,8 @@ async function action(cmd, nSend = null) {
 async function control(config) {
   ({ origin, entry } = JSON.parse(config));
   if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('loopback required');
+  // Projection helpers are also imported by tests without the browser dependencies.
+  const { chromium } = require('@playwright/test');
   browser = await chromium.launch({ headless: true, channel: process.platform === 'win32' ? 'msedge' : undefined,
     env: process.env, args: ['--disable-background-networking', '--proxy-server=http://127.0.0.1:1'] });
   try {

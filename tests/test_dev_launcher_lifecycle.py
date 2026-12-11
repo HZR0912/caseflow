@@ -1,6 +1,7 @@
 import copy
 import json
 import sys
+from pathlib import Path
 
 import pytest
 from scripts import procurement_conversation_acceptance as launcher
@@ -11,7 +12,8 @@ from scripts.procurement_conversation_dev_bank import (
     get_scenario,
 )
 
-ARCHIVE = launcher.AREA / "development-e9d383ae99"
+# Synthetic compatibility evidence; independent of local acceptance runs.
+ARCHIVE = Path(__file__).parent / "fixtures" / "procurement_canary"
 
 
 @pytest.fixture
@@ -20,9 +22,12 @@ def l05_report():
 
 
 def test_archived_l05_is_valid_without_rewriting_artifacts(l05_report):
+    archive_file = ARCHIVE / "L05.json"
+    before = archive_file.read_bytes()
     assert launcher.observed_canary("L05", l05_report["rounds"])
     assert launcher.evidence_verdicts(ARCHIVE, ["L05"]) == {"L05": "passed"}
     assert launcher.evidence_verdicts(ARCHIVE, ["L05"], formal=True) == {"L05": "invalid"}
+    assert archive_file.read_bytes() == before
 
 
 def _rounds(l05_report, ops):

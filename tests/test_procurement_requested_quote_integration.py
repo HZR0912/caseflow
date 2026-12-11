@@ -44,8 +44,17 @@ async def test_employee_requests_current_draft_quote_without_submitting(procurem
 @pytest.mark.parametrize(
     ("demand", "expected"),
     [
-        ("帮我买 2 席 ci-seat，用于构建。", "名单"),
-        ("优先复用，帮我采购 2 席 ci-seat，给 hr 和 emp，用于构建。", "补买"),
+        # Keep the original node IDs for comparison against CI #14.
+        pytest.param(
+            "帮我买 2 席 ci-seat，用于构建。",
+            ("ci-seat：本行还需指定 2 位使用人", "未取正式报价", "申请未提交"),
+            id="帮我买 2 席 ci-seat，用于构建。-名单",
+        ),
+        pytest.param(
+            "优先复用，帮我采购 2 席 ci-seat，给 hr 和 emp，用于构建。",
+            ("补买", "未取正式报价"),
+            id="优先复用，帮我采购 2 席 ci-seat，给 hr 和 emp，用于构建。-补买",
+        ),
     ],
 )
 async def test_quote_request_cannot_supply_missing_authority(procurement, demand, expected):
@@ -57,7 +66,7 @@ async def test_quote_request_cannot_supply_missing_authority(procurement, demand
         await post(c, f"/{sid}/runs", {"turn_key": saved["turn_key"], "expected_version": 2}, who)
     )
     answer = out["result"]["explanation"]["headline"]
-    assert expected in answer and "未取正式报价" in answer
+    assert all(fragment in answer for fragment in expected), answer
     assert out["usage"]["tool_calls"] == 0 and not out["result"]["observations"]
 
 

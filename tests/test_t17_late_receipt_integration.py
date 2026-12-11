@@ -225,6 +225,7 @@ async def test_late_receipt_rejects_unclosed_and_unmatched_evidence(procurement)
         {"active": False},
         {"delivered_at": "2026-01-01T08:01:00"},
         {"delivered_at": "not-a-time"},
+        {"delivered_at": None, "unexpected_receipt_field": "not-seat-state"},
     ):
         await _receipt_response(c, body, dict(supplier, result={**supplier["result"], **changes}))
         await unrecorded(_scan(unmatched=1))

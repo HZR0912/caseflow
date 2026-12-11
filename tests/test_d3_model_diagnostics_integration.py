@@ -46,13 +46,14 @@ async def test_both_observation_branches_and_invalid_final_response(
                 "intent": "procurement",
                 "candidate": {"action": expected, "evidence": ["e2.0" if has_license else "e2"]},
             }
-        text = '{"intent":' if invalid and len(observations) == 2 else json.dumps(output)
+        truncated_final = invalid and len(observations) == 2
+        text = '{"intent":' if truncated_final else json.dumps(output)
         return httpx.Response(
             200,
             json={
                 "choices": [
                     {
-                        "finish_reason": "length" if invalid else "stop",
+                        "finish_reason": "length" if truncated_final else "stop",
                         "message": {
                             "content": text,
                             "reasoning_content": "private-reasoning-canary",

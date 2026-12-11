@@ -1533,7 +1533,13 @@ async def test_crash_park_and_settlement_audit_reference_the_batch(procurement, 
     assert matches, "Evidence comparison failed"
 
 
-@pytest.mark.parametrize("park", [True, False], ids=["parked", "before-restart"])
+@pytest.mark.parametrize(
+    "park",
+    [
+        pytest.param(True, id="parked"),
+        pytest.param(False, id="before-restart", marks=pytest.mark.private_job_queue),
+    ],
+)
 @pytest.mark.parametrize("committed", [False, True], ids=["missing", "committed"])
 async def test_direct_original_binding_crash_parks_and_settles(procurement, committed, park):
     c = procurement
@@ -1673,6 +1679,7 @@ async def test_corrupted_direct_payment_keeps_pending_recipient(procurement):
     assert matches, "Evidence comparison failed"
 
 
+@pytest.mark.private_job_queue
 async def test_due_prioritizes_new_work_over_parked_and_checked_batches(procurement):
     c = procurement
     # Reuse the last paid seat for a distinct recipient, then queue a new SKU.

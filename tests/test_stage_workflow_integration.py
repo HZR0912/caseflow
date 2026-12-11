@@ -94,6 +94,7 @@ async def detail(c, row):
     return response.json()
 
 
+@pytest.mark.private_job_queue
 async def test_two_gates_automatically_run_only_approved_steps(closed):
     c = closed
     row = await submit_auto(c)
@@ -166,6 +167,7 @@ async def test_two_gates_automatically_run_only_approved_steps(closed):
     )
 
 
+@pytest.mark.private_job_queue
 async def test_real_arq_rebuilds_lost_wakeup_and_advances_both_stages(closed, monkeypatch):
     from tests.test_p6_personnel_integration import confirm, intake
 
@@ -376,6 +378,7 @@ async def test_paid_plan_cannot_enter_minimal_automatic_mode(closed):
     assert not c["store"].snapshot(c["tenant"])["orders"]
 
 
+@pytest.mark.private_job_queue
 @pytest.mark.parametrize(
     "point", ["suspended", "after_decision", "after_tool_commit", "after_stage_commit"]
 )

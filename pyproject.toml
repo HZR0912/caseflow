@@ -47,6 +47,7 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 markers = [
     "integration: 需要真实 postgres / opa 容器的集成测试（CI 里单独跑）",
+    "private_job_queue: requires a per-test database for global job scans",
 ]
 
 [tool.ruff]

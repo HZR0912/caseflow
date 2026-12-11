@@ -30,6 +30,7 @@ async def supplier_process(procurement):
         await live.close()
 
 
+@pytest.mark.private_job_queue
 @pytest.mark.parametrize("stop", ["none", "cancel", "revoked", "expired"])
 async def test_worker_process_crash_after_order_commit_reconciles_original_key(
     procurement, supplier_process, tmp_path, stop
@@ -135,6 +136,7 @@ async def test_worker_process_crash_after_order_commit_reconciles_original_key(
     assert page["journal_total_cents"] == state["balance_cents"]
 
 
+@pytest.mark.private_job_queue
 async def test_worker_process_crash_after_refund_commit_reconciles_original_key(
     procurement, supplier_process, tmp_path
 ):

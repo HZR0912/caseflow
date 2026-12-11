@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
+import re
 import sys
 from uuid import uuid4
 
@@ -20,6 +21,8 @@ from apps.mockcorp.main import create_app
 from apps.mockcorp.models import MockSettings
 from core.db.pools import approval_pool, supplier_pool
 from fastapi.testclient import TestClient
+from psycopg.conninfo import conninfo_to_dict
+from scripts.onboarding_demo_fixture import onboarding_demo_database
 
 from tests.mockcorp_support import MemoryStore
 
@@ -51,20 +54,37 @@ def unit_identity_directory(monkeypatch):
 
 
 @pytest.fixture
-def supplier_connections():
+def test_database_url(request, monkeypatch):
     url = os.getenv("DATABASE_URL")
-    if not url:
-        pytest.skip("DATABASE_URL required")
-    with supplier_pool(url) as pool:
+    if request.node.get_closest_marker("private_job_queue") is None:
+        if not url:
+            pytest.skip("DATABASE_URL required")
+        yield url
+        return
+
+    # Use libpq's effective dbname rather than the URL path, which query options may override.
+    parent = url.replace("postgresql+psycopg://", "postgresql://") if url else ""
+    dbname = conninfo_to_dict(parent).get("dbname", "")
+    if not re.fullmatch(r"caseflow_verify_[0-9a-f]{32}", dbname):
+        pytest.fail(
+            "private_job_queue requires a disposable caseflow_verify database", pytrace=False
+        )
+
+    # Both pools depend on this fixture, so their teardown precedes the database drop.
+    with monkeypatch.context() as patch, onboarding_demo_database(url) as child_url:
+        patch.setenv("DATABASE_URL", child_url)
+        yield child_url
+
+
+@pytest.fixture
+def supplier_connections(test_database_url):
+    with supplier_pool(test_database_url) as pool:
         yield pool
 
 
 @pytest_asyncio.fixture
-async def approval_connections():
-    url = os.getenv("DATABASE_URL")
-    if not url:
-        pytest.skip("DATABASE_URL required")
-    async with approval_pool(url) as pool:
+async def approval_connections(test_database_url):
+    async with approval_pool(test_database_url) as pool:
         yield pool
 
 

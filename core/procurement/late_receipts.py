@@ -165,8 +165,10 @@ async def _prove_receipt(conn, batch, args, key, item_id):
             return None
         if delivered_at.utcoffset() is None:
             return None
+    # The delivery timestamp is receipt metadata, not part of the seat state.
+    seat_state = {field: data for field, data in value.items() if field != "delivered_at"}
     try:
-        await current_effect(conn, batch, BIND, value, key)
+        await current_effect(conn, batch, BIND, seat_state, key)
     except ApprovalError:
         return None
     return value["id"], fingerprint, delivered_at

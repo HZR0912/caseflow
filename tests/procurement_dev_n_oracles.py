@@ -169,8 +169,9 @@ def n_round_oracle(case_id, number, row, turn, preflight):
         )
         browser = u_price and visible(condition=True)
     elif case_id in {"N07", "N09"}:
+        expected_ask = "assignees" if case_id == "N07" else "permission"
         backend = (
-            state(status="forbidden", ask="assignees", empty=True, has_key=False)
+            state(status="forbidden", ask=expected_ask, empty=True, has_key=False)
             and not row["lines"]
         )
         browser = (

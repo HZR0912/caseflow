@@ -465,7 +465,7 @@ async def test_n09_runner_projects_switch_and_recovered_wire_without_raw_text(
         status="forbidden",
         intent="start",
         requirement={},
-        ask={"type": "assignees"},
+        ask={"type": "permission"},
         inquiry={"topic": "policy", "status": "found", "items": [{}]},
     )
     text = TEXT["N09"][0]

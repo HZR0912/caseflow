@@ -316,7 +316,10 @@ async def test_unknown_products_never_substitute_ci_seat_and_affirmative_never_s
     third = await intake(c, "先买后分配，采购2席 ci-seat", unified=unified)
     assert third["status"] == "clarify", third
     assert third["ask"]["type"] == "purpose", third
-    assert third.get("intake_key")
+    if unified:
+        assert third.get("intake_key"), third
+    else:
+        assert "intake_key" not in third, third
 
     fourth = await intake(
         c,

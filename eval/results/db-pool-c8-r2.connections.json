@@ -1,8 +1,0 @@
-{
-  "counts": {
-    "sync_attempts": 10,
-    "async_attempts": 28
-  },
-  "failures": [],
-  "elapsed_s": 44.09645270000328
-}

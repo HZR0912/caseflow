@@ -127,7 +127,12 @@ def _run_in_database(args, scenario, settings, demo_url, *, seed_organization=Tr
         return proc
 
     try:
-        repo, project = seed_onboarding_resources(demo_url, tenant, project_name="入职")
+        repo, project = seed_onboarding_resources(
+            demo_url,
+            tenant,
+            project_name="入职",
+            code_seat_limit=mock_settings.code_seat_limit,
+        )
         mock = start_mock(
             {
                 "/v1/identity/users": ["429", "429"],

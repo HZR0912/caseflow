@@ -40,11 +40,15 @@ def onboarding_demo_database(database_url):
             conn.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
 
 
-def seed_onboarding_resources(database_url, tenant, *, project_name):
+def seed_onboarding_resources(database_url, tenant, *, project_name, code_seat_limit=None):
     database = conninfo_to_dict(database_url).get("dbname", "")
     if not re.fullmatch(r"caseflow_verify_[0-9a-f]{32}", database):
         raise ValueError("Onboarding demo seed requires a disposable verification database")
-    config = MockSettings(_env_file=None)
+    config = (
+        MockSettings(_env_file=None, code_seat_limit=code_seat_limit)
+        if code_seat_limit is not None
+        else MockSettings(_env_file=None)
+    )
     supplier = MockCorp(PostgresStore(database_url, config), config)
 
     def seed(operation, payload):
